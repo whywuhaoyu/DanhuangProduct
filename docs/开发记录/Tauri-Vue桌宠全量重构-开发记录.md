@@ -30,3 +30,34 @@
 ### 待用户验证
 按最终回复中的人工验收清单执行。
 <!-- workflow:module-控制面板视觉与提醒体验:end -->
+
+<!-- workflow:module-桌宠互动语义与拖动稳定性:start -->
+## 桌宠互动语义与拖动稳定性
+
+- 项目属性：个人项目
+- 技术线：Vue、Tauri、桌面端
+- Code Review：Approved
+- 用户验证：PendingUserValidation
+
+### 需求与边界
+继续审查并优化 Vue 桌宠互动，重点解决拖动、跑动和日常互动体验，并迁移 Tk 已有设置语义。
+
+### 本次实现
+修复桌宠拖动结束状态，并按 Tk 的实际语义恢复互动后静默设置：双击即时回应，自动搭话在静默期后恢复。
+
+- 修改类：PetWindow、RuntimeStore、SettingsPage
+- 修改文件：src-tauri-vue/src-tauri/src/runtime.rs、src-tauri-vue/src/api/runtime.ts、src-tauri-vue/src/apps/PetWindow.vue、src-tauri-vue/src/features/panel/SettingsPage.vue
+- 兼容边界：不修改运行镜像数据格式、Tauri 命令名称或桌宠动作资源；仅调整前端互动时序与设置范围。
+
+### 接口与数据
+本模块无新增或变更命令接口。
+
+### 审查结论
+前端构建、类型检查、Rust 格式、Clippy 严格模式和 cargo check 均通过。实施策略门禁将 TypeScript 文件误按 JavaDoc 规则检查而失败，未发现本轮逻辑或格式阻断问题。
+
+### 打包、部署与回滚
+本轮未启动窗口、未打包或发布；保留 .playwright-cli 本机截图目录且未纳入提交。
+
+### 待用户验证
+按最终回复中的人工验收清单执行。
+<!-- workflow:module-桌宠互动语义与拖动稳定性:end -->

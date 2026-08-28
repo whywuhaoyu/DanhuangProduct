@@ -99,7 +99,7 @@ async function save() {
         <label class="range-field"><span>主动说话间隔 <strong>{{ Math.round(draft.talk_interval / 60) }} 分钟</strong></span><input v-model.number="draft.talk_interval" type="range" min="20" max="1800" step="20" /></label>
         <label class="range-field"><span>空闲动作间隔 <strong>{{ Math.round(draft.idle_action_interval) }} 秒</strong></span><input v-model.number="draft.idle_action_interval" type="range" min="5" max="300" step="5" /></label>
         <label class="range-field"><span>动作速度 <strong>{{ draft.animation_speed.toFixed(1) }}×</strong></span><input v-model.number="draft.animation_speed" type="range" min="0.2" max="3" step="0.1" /></label>
-        <label class="range-field"><span>互动后开口延迟 <strong>{{ draft.talk_after_interaction_delay.toFixed(1) }} 秒</strong></span><input v-model.number="draft.talk_after_interaction_delay" type="range" min="0" max="5" step="0.1" /></label>
+        <label class="range-field"><span>互动后静默 <strong>{{ Math.round(draft.talk_after_interaction_delay) }} 秒</strong></span><input v-model.number="draft.talk_after_interaction_delay" type="range" min="0" max="120" step="5" /></label>
       </div>
     </section>
 

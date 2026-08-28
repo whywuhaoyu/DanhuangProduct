@@ -94,7 +94,8 @@ const settings: SettingsSummary = {
   bubble_duration: 5,
   talk_enabled: true,
   talk_interval: 180,
-  talk_after_interaction_delay: 0.8,
+  // 浏览器预览沿用桌宠默认的互动静默时长，避免预览与桌面端行为相反。
+  talk_after_interaction_delay: 20,
   roam_enabled: true,
   roam_interval: 22,
   roam_speed: 2.4,

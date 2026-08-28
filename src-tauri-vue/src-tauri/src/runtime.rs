@@ -187,7 +187,7 @@ impl RuntimeStore {
                 "talk_after_interaction_delay",
                 0.8,
             )
-            .clamp(0.0, 10.0),
+            .clamp(0.0, 120.0),
             roam_enabled: bool_value(&settings, "roam_enabled", true),
             roam_interval: number_value(&settings, "roam_interval", 22.0).clamp(3.0, 600.0),
             roam_speed: number_value(&settings, "roam_speed", 2.4).clamp(0.5, 12.0),
@@ -383,7 +383,7 @@ impl RuntimeStore {
             "talk_after_interaction_delay",
             patch.talk_after_interaction_delay,
             0.0,
-            10.0,
+            120.0,
         );
         set_bool(object, "roam_enabled", patch.roam_enabled);
         set_number(object, "roam_interval", patch.roam_interval, 3.0, 600.0);

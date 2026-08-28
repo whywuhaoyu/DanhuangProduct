@@ -27,6 +27,7 @@ let roamTimer = 0;
 let idleTimer = 0;
 let movementTimer = 0;
 let roamToken = 0;
+let lastInteractionAt = 0;
 let previousPosition: PhysicalPosition | null = null;
 
 const settings = computed(() => runtime.value?.settings);
@@ -90,6 +91,8 @@ async function startDrag(event: PointerEvent) {
   if (event.button !== 0 || !isTauri() || roaming.value) return;
   roamToken += 1;
   dragging.value = true;
+  lastInteractionAt = Date.now();
+  scheduleTalk();
   try {
     previousPosition = await appWindow.outerPosition();
     await runtimeApi.recordInteraction("interaction");
@@ -97,6 +100,14 @@ async function startDrag(event: PointerEvent) {
   } catch {
     dragging.value = false;
   }
+}
+
+async function finishDrag() {
+  if (!dragging.value) return;
+  dragging.value = false;
+  window.clearTimeout(movementTimer);
+  if (!roaming.value) actionId.value = "idle";
+  await saveCurrentPosition().catch(() => undefined);
 }
 
 async function saveCurrentPosition() {
@@ -133,6 +144,8 @@ async function petDoubleClick() {
     "忙累了就停一会儿，我陪你。",
     "今天也想跟在主人旁边。",
   ];
+  lastInteractionAt = Date.now();
+  scheduleTalk();
   showSpeech(phrases[Math.floor(Math.random() * phrases.length)]);
   playAction("waving");
   await runtimeApi.recordInteraction("talk").catch(() => undefined);
@@ -141,8 +154,11 @@ async function petDoubleClick() {
 function scheduleTalk() {
   window.clearTimeout(talkTimer);
   if (!settings.value?.talk_enabled) return;
+  const interval = Math.max(20, settings.value.talk_interval) * 1000;
+  const quietPeriod = Math.max(0, settings.value.talk_after_interaction_delay) * 1000;
+  const quietRemaining = Math.max(0, quietPeriod - (Date.now() - lastInteractionAt));
   talkTimer = window.setTimeout(() => {
-    if (!dragging.value && !roaming.value) {
+    if (!dragging.value && !roaming.value && Date.now() - lastInteractionAt >= quietPeriod) {
       const phrases = [
         "主人，记得喝口水。",
         "我在桌边，不会打扰你。",
@@ -152,7 +168,7 @@ function scheduleTalk() {
       showSpeech(phrases[Math.floor(Math.random() * phrases.length)]);
     }
     scheduleTalk();
-  }, Math.max(20, settings.value.talk_interval) * 1000);
+  }, Math.max(interval, quietRemaining));
 }
 
 function scheduleIdleAction() {
@@ -304,6 +320,8 @@ onBeforeUnmount(() => {
       type="button"
       :aria-label="`拖动${manifest.pet.display_name}，双击互动，右键打开菜单`"
       @pointerdown="startDrag"
+      @pointerup="finishDrag"
+      @pointercancel="finishDrag"
       @dblclick.stop="petDoubleClick"
     >
       <SpritePlayer
