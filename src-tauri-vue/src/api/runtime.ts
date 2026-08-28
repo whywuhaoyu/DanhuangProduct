@@ -1,5 +1,27 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { RuntimeApi, RuntimeAsset, RuntimeSummary } from "../types/runtime";
+import type {
+  ArchivePetSummary,
+  ChatSendResult,
+  ChatSnapshot,
+  CompanionSummary,
+  PetManifest,
+  PetProfileInput,
+  PetSummary,
+  ProviderSummary,
+  ProviderTestResult,
+  ProviderUpdateInput,
+  QuickMenuModel,
+  ReminderHistoryEvent,
+  RuntimeAsset,
+  RuntimeSummary,
+  SettingsPatch,
+  SettingsSummary,
+  StoryInput,
+  StorySummary,
+  TodoInput,
+  TodoSummary,
+  TodoUpdateInput,
+} from "../types/runtime";
 
 declare global {
   interface Window {
@@ -7,109 +29,446 @@ declare global {
   }
 }
 
-const mockRuntime: RuntimeSummary = {
-  runtime_available: false,
-  runtime_source: "browser-preview",
-  current_pet_id: "pet-20260520-112213",
-  pet_count: 5,
-  ready_pet_count: 5,
-  total_supported_actions: 54,
-  total_extension_assets: 11,
-  current_pet: {
+export const isTauri = () =>
+  typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
+
+const pets: PetSummary[] = [
+  {
     id: "pet-20260520-112213",
     display_name: "胖久",
-    species: "松狮",
+    species: "松狮犬",
+    description: "安静、黏人，会在桌边等主人回头。",
     status: "ready",
     action_pack_level: "basic",
-    supported_action_count: 11,
-    extension_action_count: 6,
+    supported_action_count: 13,
+    extension_action_count: 8,
+    reference_image_count: 1,
     identity_asset: null,
     spritesheet_asset: null,
     identity_available: false,
     spritesheet_available: false,
   },
-  pets: [
-    {
-      id: "danhuang",
-      display_name: "蛋黄",
-      species: "dog",
-      status: "ready",
-      action_pack_level: "full",
-      supported_action_count: 19,
-      extension_action_count: 0,
-      identity_asset: null,
-      spritesheet_asset: null,
-      identity_available: false,
-      spritesheet_available: false,
-    },
-    {
-      id: "pet-20260520-112213",
-      display_name: "胖久",
-      species: "松狮",
-      status: "ready",
-      action_pack_level: "basic",
-      supported_action_count: 11,
-      extension_action_count: 6,
-      identity_asset: null,
-      spritesheet_asset: null,
-      identity_available: false,
-      spritesheet_available: false,
-    },
-  ],
-  settings: {
-    scale: 0.46,
-    animation_speed: 0.5,
-    always_on_top: true,
-    bubble_style: "thought",
-    talk_enabled: true,
-    roam_enabled: true,
-    quick_menu_action_count: 14,
+  {
+    id: "danhuang",
+    display_name: "蛋黄",
+    species: "小狗",
+    description: "蛋黄桌宠的第一位家人。",
+    status: "ready",
+    action_pack_level: "full",
+    supported_action_count: 19,
+    extension_action_count: 0,
+    reference_image_count: 1,
+    identity_asset: null,
+    spritesheet_asset: null,
+    identity_available: false,
+    spritesheet_available: false,
   },
-  checks: {
-    settings_loaded: false,
-    family_loaded: false,
-    sensitive_fields_returned: false,
-    notes: ["浏览器预览使用 mock 数据；Tauri 运行时读取 E 盘 data-dev 镜像。"],
-  },
+];
+
+const companion: CompanionSummary = {
+  level: 5,
+  title: "小尾巴跟着",
+  xp: 286,
+  current_level_xp: 36,
+  next_level_xp: 400,
+  total_seconds: 126000,
+  hours: 35,
+  streak_days: 7,
+  interactions: 82,
+  talks: 36,
+  roams: 21,
+  manual_actions: 25,
 };
 
-const isTauri = () => typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
+const settings: SettingsSummary = {
+  scale: 0.72,
+  opacity: 1,
+  animation_speed: 1,
+  always_on_top: true,
+  keep_on_screen: true,
+  lock_size_across_monitors: true,
+  bubble_style: "thought",
+  bubble_fill: "#fffaf0",
+  bubble_outline: "#d59a4d",
+  bubble_text: "#473629",
+  bubble_duration: 5,
+  talk_enabled: true,
+  talk_interval: 180,
+  talk_after_interaction_delay: 0.8,
+  roam_enabled: true,
+  roam_interval: 22,
+  roam_speed: 2.4,
+  roam_distance: 180,
+  roam_allow_center: false,
+  roam_current_monitor_only: false,
+  multi_monitor_roam: true,
+  primary_monitor_edge_only: true,
+  secondary_monitor_full_roam: true,
+  drag_sensitivity: 0.9,
+  inertia: 0.72,
+  idle_action_interval: 45,
+  panel_theme: "clear",
+  panel_advanced: false,
+  quick_menu_actions: ["waving", "jumping", "sleeping", "rolling"],
+  position_x: null,
+  position_y: null,
+  ai_enabled: true,
+  ai_fallback_enabled: true,
+};
 
-export const runtimeApi: RuntimeApi = {
-  async getRuntimeSummary() {
-    if (!isTauri()) return mockRuntime;
-    return invoke<RuntimeSummary>("get_runtime_summary");
+let currentPetId = pets[0].id;
+let messages: ChatSnapshot["messages"] = [
+  {
+    id: "welcome",
+    role: "pet",
+    content: "主人，我在这里。今天想先做什么？",
+    time: "2026-08-27T09:00:00",
+    source: "local-fallback",
+    status: "sent",
   },
-
-  async getRuntimeAsset(assetPath: string) {
-    if (!isTauri()) {
-      throw new Error("浏览器预览不读取本机运行镜像图片");
-    }
-    return invoke<RuntimeAsset>("get_runtime_asset", { assetPath });
+];
+let todos: TodoSummary[] = [
+  {
+    id: "mock-todo",
+    title: "把桌宠窗口拖到顺手的位置",
+    note: "完成后可以在行为页调整巡游范围。",
+    category: "桌宠",
+    priority: "普通",
+    due_at: "2026-08-27T18:30",
+    repeat: "none",
+    status: "open",
+    pinned: true,
+    important_interval_minutes: 0,
+    snooze_until: "",
+    created_at: "2026-08-27T09:00:00",
+    updated_at: "2026-08-27T09:00:00",
+    completed_at: "",
+    deleted_at: "",
+    last_reminded_at: "",
+    remind_count: 0,
   },
-
-  async showPanel() {
-    if (!isTauri()) return;
-    await invoke("show_panel");
+];
+const providers: ProviderSummary[] = [
+  {
+    id: "deepseek",
+    display_name: "DeepSeek",
+    api_format: "chat_completions",
+    base_url: "https://api.deepseek.com",
+    model: "deepseek-chat",
+    default_model: "deepseek-chat",
+    models: ["deepseek-chat", "deepseek-reasoner"],
+    enabled: true,
+    active: true,
+    key_configured: false,
+    recommendation: "适合日常陪伴对话",
+    diagnostic_hint: "请检查接口密钥、账户额度与接口地址。",
   },
-
-  async showPet() {
-    if (!isTauri()) return;
-    await invoke("show_pet");
+  {
+    id: "openai",
+    display_name: "OpenAI",
+    api_format: "responses",
+    base_url: "https://api.openai.com/v1",
+    model: "gpt-5-mini",
+    default_model: "gpt-5-mini",
+    models: ["gpt-5-mini"],
+    enabled: true,
+    active: false,
+    key_configured: false,
+    recommendation: "适合自然对话与复杂理解",
+    diagnostic_hint: "请检查接口密钥、模型权限与接口地址。",
   },
-
-  async hidePet() {
-    if (!isTauri()) return;
-    await invoke("hide_pet");
+];
+const stories: StorySummary[] = [
+  {
+    id: "story-welcome",
+    story_type: "story",
+    title: "回到桌边的第一天",
+    content: "胖久在屏幕边安静趴下，等主人忙完再回头。",
+    image_count: 0,
+    created_at: "2026-08-20T20:10:00",
+    updated_at: "2026-08-20T20:10:00",
+    pinned: true,
   },
+];
 
-  async setPetAlwaysOnTop(enabled: boolean) {
-    if (!isTauri()) return;
-    await invoke("set_pet_always_on_top", { enabled });
+function currentPet() {
+  return pets.find((pet) => pet.id === currentPetId) ?? pets[0];
+}
+
+function mockSummary(): RuntimeSummary {
+  const openTodos = todos.filter((todo) => todo.status === "open" && !todo.deleted_at);
+  return {
+    runtime_available: false,
+    runtime_source: "浏览器设计预览",
+    current_pet_id: currentPetId,
+    pet_count: pets.length,
+    ready_pet_count: pets.filter((pet) => pet.status === "ready").length,
+    total_supported_actions: pets.reduce((total, pet) => total + pet.supported_action_count, 0),
+    total_extension_assets: pets.reduce((total, pet) => total + pet.extension_action_count, 0),
+    current_pet: currentPet(),
+    pets,
+    settings,
+    companion,
+    ai: {
+      enabled: settings.ai_enabled,
+      fallback_enabled: settings.ai_fallback_enabled,
+      active_provider_id: "deepseek",
+      active_provider_name: "DeepSeek",
+      model: "deepseek-chat",
+      key_configured: false,
+      status_text: "未配置云端接口密钥，当前使用本地陪伴",
+    },
+    reminders: {
+      open_count: openTodos.length,
+      today_count: openTodos.length,
+      overdue_count: 0,
+      important_count: openTodos.filter((todo) => todo.priority === "重要").length,
+    },
+    checks: {
+      settings_loaded: false,
+      family_loaded: false,
+      sensitive_fields_returned: false,
+      notes: ["浏览器只用于设计预览；桌宠窗口、托盘和本机数据在 Tauri 软件中运行。"],
+    },
+  };
+}
+
+function mockManifest(): PetManifest {
+  const action = (id: string, label: string, row: number, frames = 6) => ({
+    id,
+    label,
+    source: "atlas" as const,
+    asset_path: "",
+    row,
+    frame_count: frames,
+    durations: Array.from({ length: frames }, () => 170),
+    in_quick_menu: settings.quick_menu_actions.includes(id),
+    base_action: ["idle", "running-right", "running-left", "waving", "jumping", "waiting"].includes(id),
+    playable: true,
+  });
+  return {
+    pet: currentPet(),
+    cell_width: 192,
+    cell_height: 208,
+    atlas_columns: 8,
+    atlas_rows: 19,
+    actions: [
+      action("idle", "待机", 0),
+      action("running-right", "向右跑", 1, 8),
+      action("running-left", "向左跑", 2, 8),
+      action("waving", "挥爪", 3, 4),
+      action("jumping", "跳一下", 4, 5),
+      action("waiting", "等一下", 6),
+      action("sleeping", "打个盹", 13, 8),
+      action("rolling", "打个滚", 15, 8),
+    ],
+  };
+}
+
+function nowText() {
+  return new Date().toISOString().slice(0, 19);
+}
+
+export const runtimeApi = {
+  async getRuntimeSummary(): Promise<RuntimeSummary> {
+    return isTauri() ? invoke("get_runtime_summary") : mockSummary();
   },
-
-  async quitApp() {
-    if (!isTauri()) return;
-    await invoke("quit_app");
+  async getPetManifest(petId?: string): Promise<PetManifest> {
+    return isTauri() ? invoke("get_pet_manifest", { petId: petId || null }) : mockManifest();
+  },
+  async getRuntimeAsset(assetPath: string): Promise<RuntimeAsset> {
+    if (!isTauri()) throw new Error("浏览器设计预览不读取本机宠物图片");
+    return invoke("get_runtime_asset", { assetPath });
+  },
+  async updateSettings(patch: SettingsPatch): Promise<SettingsSummary> {
+    if (isTauri()) return invoke("update_runtime_settings", { patch });
+    Object.assign(settings, patch);
+    return settings;
+  },
+  async savePetPosition(x: number, y: number): Promise<void> {
+    if (isTauri()) await invoke("save_pet_position", { x, y });
+  },
+  async switchPet(petId: string): Promise<PetManifest> {
+    if (isTauri()) return invoke("switch_pet", { petId });
+    currentPetId = petId;
+    return mockManifest();
+  },
+  async updatePetProfile(input: PetProfileInput): Promise<PetSummary> {
+    if (isTauri()) return invoke("update_pet_profile", { input });
+    const pet = pets.find((item) => item.id === input.pet_id) ?? pets[0];
+    Object.assign(pet, {
+      display_name: input.display_name,
+      species: input.species,
+      description: input.description,
+    });
+    return pet;
+  },
+  async recordInteraction(kind: string): Promise<CompanionSummary> {
+    if (isTauri()) return invoke("record_pet_interaction", { kind });
+    companion.interactions += 1;
+    if (kind === "talk") companion.talks += 1;
+    if (kind === "roam") companion.roams += 1;
+    if (kind === "manual_action") companion.manual_actions += 1;
+    return companion;
+  },
+  async playAction(actionId: string): Promise<void> {
+    if (isTauri()) await invoke("play_pet_action", { actionId });
+  },
+  async speak(text: string): Promise<void> {
+    if (isTauri()) await invoke("speak_pet_phrase", { text });
+  },
+  async getQuickMenu(): Promise<QuickMenuModel> {
+    if (isTauri()) return invoke("get_quick_menu_model");
+    return {
+      pet: currentPet(),
+      companion,
+      hidden_extension_count: 0,
+      sections: [
+        {
+          id: "common",
+          label: "常用",
+          items: [
+            { id: "chat", label: "说说话", command: "chat", action_id: "", page: "", enabled: true, variant: "default" },
+            { id: "reminders", label: "提醒与待办", command: "page", action_id: "", page: "reminders", enabled: true, variant: "default" },
+          ],
+        },
+        {
+          id: "actions",
+          label: "互动",
+          items: mockManifest().actions.slice(3, 7).map((action) => ({
+            id: action.id,
+            label: action.label,
+            command: "action",
+            action_id: action.id,
+            page: "",
+            enabled: true,
+            variant: "default",
+          })),
+        },
+      ],
+    };
+  },
+  async getChatSnapshot(): Promise<ChatSnapshot> {
+    if (isTauri()) return invoke("get_chat_snapshot");
+    return {
+      pet_id: currentPetId,
+      pet_name: currentPet().display_name,
+      messages,
+      cloud_status: "未配置云端接口密钥，当前使用本地陪伴",
+      cloud_available: false,
+      local_fallback_available: true,
+      todo_count: todos.filter((todo) => todo.status === "open").length,
+      role_skill: "温柔陪伴",
+    };
+  },
+  async sendChatMessage(text: string): Promise<ChatSendResult> {
+    if (isTauri()) return invoke("send_chat_message", { text });
+    const userMessage = { id: crypto.randomUUID(), role: "owner", content: text, time: nowText(), source: "owner", status: "sent" };
+    const petMessage = { id: crypto.randomUUID(), role: "pet", content: `我听见了，主人。${text.length > 18 ? "慢慢来，我会陪着你。" : "我在这里陪你。"}`, time: nowText(), source: "local-fallback", status: "sent" };
+    messages = [...messages, userMessage, petMessage];
+    return { user_message: userMessage, pet_message: petMessage, fallback_reason: "", reminder_created: null };
+  },
+  async listTodos(includeDeleted = false): Promise<TodoSummary[]> {
+    return isTauri()
+      ? invoke("list_todos", { includeDeleted })
+      : todos.filter((todo) => includeDeleted || !todo.deleted_at);
+  },
+  async createTodo(input: TodoInput): Promise<TodoSummary> {
+    if (isTauri()) return invoke("create_todo", { input });
+    const todo: TodoSummary = {
+      id: crypto.randomUUID(), title: input.title, note: input.note ?? "", category: input.category ?? "生活",
+      priority: input.priority ?? "普通", due_at: input.due_at ?? "", repeat: input.repeat ?? "none", status: "open",
+      pinned: false, important_interval_minutes: input.important_interval_minutes ?? 0, snooze_until: "", created_at: nowText(),
+      updated_at: nowText(), completed_at: "", deleted_at: "", last_reminded_at: "", remind_count: 0,
+    };
+    todos = [todo, ...todos];
+    return todo;
+  },
+  async updateTodo(input: TodoUpdateInput): Promise<TodoSummary> {
+    if (isTauri()) return invoke("update_todo", { input });
+    const todo = todos.find((item) => item.id === input.id)!;
+    Object.assign(todo, input, { updated_at: nowText() });
+    return todo;
+  },
+  async setTodoStatus(todoId: string, status: "open" | "done"): Promise<TodoSummary> {
+    if (isTauri()) return invoke("set_todo_status", { todoId, status });
+    const todo = todos.find((item) => item.id === todoId)!;
+    todo.status = status;
+    todo.completed_at = status === "done" ? nowText() : "";
+    return todo;
+  },
+  async setTodoPinned(todoId: string, pinned: boolean): Promise<TodoSummary> {
+    if (isTauri()) return invoke("set_todo_pinned", { todoId, pinned });
+    const todo = todos.find((item) => item.id === todoId)!;
+    todo.pinned = pinned;
+    return todo;
+  },
+  async snoozeTodo(todoId: string, minutes: number): Promise<TodoSummary> {
+    if (isTauri()) return invoke("snooze_todo", { todoId, minutes });
+    return todos.find((item) => item.id === todoId)!;
+  },
+  async softDeleteTodo(todoId: string): Promise<TodoSummary> {
+    if (isTauri()) return invoke("soft_delete_todo", { todoId });
+    const todo = todos.find((item) => item.id === todoId)!;
+    todo.deleted_at = nowText();
+    return todo;
+  },
+  async getReminderHistory(limit = 80): Promise<ReminderHistoryEvent[]> {
+    if (isTauri()) return invoke("get_reminder_history", { limit });
+    return [];
+  },
+  async listProviders(): Promise<ProviderSummary[]> {
+    return isTauri() ? invoke("list_providers") : providers;
+  },
+  async updateProvider(input: ProviderUpdateInput): Promise<ProviderSummary[]> {
+    if (isTauri()) return invoke("update_provider", { input });
+    const provider = providers.find((item) => item.id === input.provider_id);
+    if (provider) Object.assign(provider, input);
+    return providers;
+  },
+  async testProvider(providerId: string): Promise<ProviderTestResult> {
+    if (isTauri()) return invoke("test_provider", { providerId });
+    return { success: false, message: "浏览器预览不会连接真实 AI 服务。", provider_id: providerId, model: "" };
+  },
+  async listArchives(): Promise<ArchivePetSummary[]> {
+    if (isTauri()) return invoke("list_archives");
+    return pets.map((pet) => ({ pet, companion, chat_message_count: messages.length, story_count: stories.length, recent_messages: messages.slice(-4) }));
+  },
+  async listStories(petId: string): Promise<StorySummary[]> {
+    return isTauri() ? invoke("list_stories", { petId }) : stories;
+  },
+  async upsertStory(input: StoryInput): Promise<StorySummary> {
+    if (isTauri()) return invoke("upsert_story", { input });
+    const story = stories.find((item) => item.id === input.story_id) ?? {
+      id: crypto.randomUUID(), story_type: input.story_type ?? "story", title: input.title, content: input.content,
+      image_count: 0, created_at: nowText(), updated_at: nowText(), pinned: input.pinned ?? false,
+    };
+    Object.assign(story, { title: input.title, content: input.content, story_type: input.story_type ?? "story", pinned: input.pinned ?? false, updated_at: nowText() });
+    if (!stories.includes(story)) stories.unshift(story);
+    return story;
+  },
+  async showWindow(label: string, focus = true): Promise<void> {
+    if (isTauri()) await invoke("show_window", { label, focus });
+  },
+  async hideWindow(label: string): Promise<void> {
+    if (isTauri()) await invoke("hide_window", { label });
+  },
+  async showPanelPage(page: string): Promise<void> {
+    if (isTauri()) await invoke("show_panel_page", { page });
+  },
+  async showChatWindow(): Promise<void> {
+    if (isTauri()) await invoke("show_chat_window");
+  },
+  async showReminderWindow(): Promise<void> {
+    if (isTauri()) await invoke("show_reminder_window");
+  },
+  async showQuickMenu(screenX: number, screenY: number): Promise<void> {
+    if (isTauri()) await invoke("show_quick_menu", { screenX, screenY });
+  },
+  async setPetAlwaysOnTop(enabled: boolean): Promise<void> {
+    if (isTauri()) await invoke("set_pet_always_on_top", { enabled });
+  },
+  async quitApp(): Promise<void> {
+    if (isTauri()) await invoke("quit_app");
   },
 };

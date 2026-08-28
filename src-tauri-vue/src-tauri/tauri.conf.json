@@ -13,12 +13,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "蛋黄桌宠控制面板",
+        "title": "桌宠控制面板",
         "url": "index.html?window=panel",
-        "width": 1040,
-        "height": 700,
-        "minWidth": 900,
-        "minHeight": 620,
+        "width": 920,
+        "height": 640,
+        "minWidth": 760,
+        "minHeight": 520,
         "center": true,
         "resizable": true
       },
@@ -32,13 +32,55 @@
         "minHeight": 260,
         "decorations": false,
         "transparent": true,
+        "shadow": false,
+        "backgroundColor": "#00000000",
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false
+      },
+      {
+        "label": "quick-menu",
+        "title": "桌宠快捷菜单",
+        "url": "index.html?window=quick-menu",
+        "width": 320,
+        "height": 500,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "backgroundColor": "#00000000",
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": false
+      },
+      {
+        "label": "chat",
+        "title": "和桌宠说说话",
+        "url": "index.html?window=chat",
+        "width": 520,
+        "height": 660,
+        "minWidth": 420,
+        "minHeight": 500,
+        "center": true,
+        "resizable": true,
+        "visible": false
+      },
+      {
+        "label": "reminder",
+        "title": "桌宠提醒",
+        "url": "index.html?window=reminder",
+        "width": 420,
+        "height": 360,
+        "minWidth": 380,
+        "minHeight": 320,
+        "center": true,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "visible": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://ipc.localhost"
     }
   },
   "bundle": {

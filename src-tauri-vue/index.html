@@ -1,10 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="/tauri.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri + Vue + Typescript App</title>
+    <title>蛋黄桌宠</title>
+    <script>
+      const windowMode = new URLSearchParams(window.location.search).get("window") ?? "panel";
+      document.documentElement.dataset.window = windowMode;
+    </script>
+    <style>
+      html[data-window="pet"],
+      html[data-window="pet"] body,
+      html[data-window="pet"] #app,
+      html[data-window="quick-menu"],
+      html[data-window="quick-menu"] body,
+      html[data-window="quick-menu"] #app {
+        background: transparent !important;
+      }
+    </style>
   </head>
 
   <body>
