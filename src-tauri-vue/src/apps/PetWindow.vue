@@ -113,7 +113,40 @@ async function finishDrag() {
 async function saveCurrentPosition() {
   if (!isTauri()) return;
   const position = await appWindow.outerPosition();
-  await runtimeApi.savePetPosition(position.x, position.y);
+  const nextPosition = await keepPositionVisible(position);
+  if (nextPosition.x !== position.x || nextPosition.y !== position.y) {
+    await appWindow.setPosition(nextPosition);
+  }
+  await runtimeApi.savePetPosition(nextPosition.x, nextPosition.y);
+}
+
+async function keepPositionVisible(position: PhysicalPosition) {
+  if (!settings.value?.keep_on_screen) return position;
+  const [size, current, primary, monitors] = await Promise.all([
+    appWindow.outerSize(),
+    currentMonitor(),
+    primaryMonitor(),
+    availableMonitors(),
+  ]);
+  const target = monitors.find((monitor) => {
+    const monitorPosition = monitor.position;
+    const monitorSize = monitor.size;
+    return position.x >= monitorPosition.x
+      && position.x < monitorPosition.x + monitorSize.width
+      && position.y >= monitorPosition.y
+      && position.y < monitorPosition.y + monitorSize.height;
+  }) ?? current ?? primary;
+  if (!target) return position;
+
+  const padding = 8;
+  const minX = target.position.x + padding;
+  const minY = target.position.y + padding;
+  const maxX = Math.max(minX, target.position.x + target.size.width - size.width - padding);
+  const maxY = Math.max(minY, target.position.y + target.size.height - size.height - padding);
+  return new PhysicalPosition(
+    Math.min(Math.max(position.x, minX), maxX),
+    Math.min(Math.max(position.y, minY), maxY),
+  );
 }
 
 function markMovement(position: PhysicalPosition) {
