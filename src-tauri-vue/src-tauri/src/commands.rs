@@ -1,20 +1,110 @@
+use crate::content;
 use crate::features;
 use crate::models::{
-    ArchivePetSummary, ChatSendResult, ChatSnapshot, CompanionSummary, PetManifest,
-    PetProfileInput, PetSummary, ProviderSummary, ProviderTestResult, ProviderUpdateInput,
-    QuickMenuItem, QuickMenuModel, QuickMenuSection, ReminderHistoryEvent, RuntimeAsset,
-    RuntimeSummary, SettingsPatch, SettingsSummary, StoryInput, StorySummary, TodoInput,
-    TodoSummary, TodoUpdateInput,
+    ArchiveDetail, ArchivePetSummary, AssetImportRequest, BackupInspection, BackupRequest,
+    BackupSummary, ChatAppearance, ChatAppearancePatch, ChatRoleSkill, ChatSendRequest,
+    ChatSendResult, ChatSnapshot, CommandError, CompanionSummary, CreatePetDraftInput,
+    ImportedAsset, PetManifest, PetProfileInput, PetSetupStatus, PetSummary,
+    ProviderDraftTestInput, ProviderSummary, ProviderTestResult, ProviderUpdateInput,
+    QuickMenuItem, QuickMenuModel, QuickMenuSection, ReminderHistoryEvent, ResearchResult,
+    RestoreSummary, RuntimeAsset, RuntimeSummary, SettingsPatch, SettingsSummary, StoryInput,
+    StorySummary, TodoInput, TodoSummary, TodoUpdateInput, WindowState,
 };
 use crate::runtime::{clean_text, RuntimeStore};
 use crate::windows;
 use serde_json::json;
-use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, State};
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use tauri::{Manager, AppHandle, Emitter, State};
+
+type CommandResult<T> = Result<T, CommandError>;
+
+#[tauri::command]
+pub fn set_pet_window_regions(
+    app: AppHandle,
+    regions: Vec<crate::models::PetWindowRegion>,
+) -> CommandResult<()> {
+    Ok(windows::set_pet_window_regions(&app, regions)?)
+}
 
 #[derive(Default)]
 pub struct AppState {
-    io_lock: Mutex<()>,
+    io_lock: Arc<Mutex<()>>,
+    in_flight_reminders: Mutex<VecDeque<String>>,
+    restore_grants: Mutex<HashMap<String, RestoreGrant>>,
+}
+
+struct RestoreGrant {
+    path: PathBuf,
+    expires_at: Instant,
+}
+
+impl AppState {
+    pub(crate) fn lock_io(&self, message: &str) -> Result<MutexGuard<'_, ()>, String> {
+        self.io_lock.lock().map_err(|_| message.to_string())
+    }
+
+    fn io_lock_handle(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.io_lock)
+    }
+
+    fn register_restore_grant(&self, path: PathBuf) -> Result<String, String> {
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let mut grants = self
+            .restore_grants
+            .lock()
+            .map_err(|_| "恢复授权暂时不可用".to_string())?;
+        let now = Instant::now();
+        grants.retain(|_, grant| grant.expires_at > now);
+        grants.insert(
+            token.clone(),
+            RestoreGrant {
+                path,
+                expires_at: now + Duration::from_secs(600),
+            },
+        );
+        Ok(token)
+    }
+
+    fn take_restore_grant(&self, token: &str) -> Result<PathBuf, String> {
+        let mut grants = self
+            .restore_grants
+            .lock()
+            .map_err(|_| "恢复授权暂时不可用".to_string())?;
+        let grant = grants
+            .remove(token)
+            .ok_or_else(|| "恢复授权已失效，请重新检查备份".to_string())?;
+        if grant.expires_at <= Instant::now() {
+            return Err("恢复授权已过期，请重新检查备份".to_string());
+        }
+        Ok(grant.path)
+    }
+
+    pub(crate) fn sync_due(&self, items: Vec<TodoSummary>) -> Result<Vec<TodoSummary>, String> {
+        let mut in_flight = self
+            .in_flight_reminders
+            .lock()
+            .map_err(|_| "提醒队列锁不可用".to_string())?;
+        let current_ids = items
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        in_flight.retain(|id| current_ids.contains(id.as_str()));
+        for item in &items {
+            if !in_flight.iter().any(|id| id == &item.id) {
+                in_flight.push_back(item.id.clone());
+            }
+        }
+        Ok(items)
+    }
+
+    pub(crate) fn release_due(&self, todo_id: &str) {
+        if let Ok(mut in_flight) = self.in_flight_reminders.lock() {
+            in_flight.retain(|id| id != todo_id);
+        }
+    }
 }
 
 fn store(app: &AppHandle) -> Result<RuntimeStore, String> {
@@ -25,23 +115,40 @@ fn emit_runtime_changed(app: &AppHandle) {
     let _ = app.emit("runtime-changed", ());
 }
 
+fn emit_pet_manifest_changed(app: &AppHandle, manifest: &PetManifest) -> Result<(), String> {
+    windows::update_pet_titles(app, &manifest.pet.display_name);
+    app.emit_to("pet", "pet-manifest-changed", manifest)
+        .map_err(|err| err.to_string())?;
+    let _ = app.emit_to("quick-menu", "pet-manifest-changed", manifest);
+    Ok(())
+}
+
+fn refresh_current_pet_manifest(app: &AppHandle, pet_id: &str) -> Result<(), String> {
+    let store = store(app)?;
+    if store.current_pet_id()? != pet_id {
+        return Ok(());
+    }
+    let manifest = store.manifest(None)?;
+    emit_pet_manifest_changed(app, &manifest)
+}
+
 #[tauri::command]
-pub fn get_runtime_summary(app: AppHandle) -> Result<RuntimeSummary, String> {
+pub fn get_runtime_summary(app: AppHandle) -> CommandResult<RuntimeSummary> {
     let store = store(&app)?;
-    store.summary(
+    Ok(store.summary(
         features::ai_status(&store)?,
         features::reminder_stats(&store)?,
-    )
+    )?)
 }
 
 #[tauri::command]
-pub fn get_pet_manifest(app: AppHandle, pet_id: Option<String>) -> Result<PetManifest, String> {
-    store(&app)?.manifest(pet_id.as_deref())
+pub fn get_pet_manifest(app: AppHandle, pet_id: Option<String>) -> CommandResult<PetManifest> {
+    Ok(store(&app)?.manifest(pet_id.as_deref())?)
 }
 
 #[tauri::command]
-pub fn get_runtime_asset(app: AppHandle, asset_path: String) -> Result<RuntimeAsset, String> {
-    store(&app)?.runtime_asset(&asset_path)
+pub fn get_runtime_asset(app: AppHandle, asset_path: String) -> CommandResult<RuntimeAsset> {
+    Ok(store(&app)?.runtime_asset(&asset_path)?)
 }
 
 #[tauri::command]
@@ -49,7 +156,7 @@ pub fn update_runtime_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     patch: SettingsPatch,
-) -> Result<SettingsSummary, String> {
+) -> CommandResult<SettingsSummary> {
     let _guard = state
         .io_lock
         .lock()
@@ -66,12 +173,12 @@ pub fn save_pet_position(
     state: State<'_, AppState>,
     x: i32,
     y: i32,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let _guard = state
         .io_lock
         .lock()
         .map_err(|_| "位置写入锁不可用".to_string())?;
-    store(&app)?.save_pet_position(x, y)
+    Ok(store(&app)?.save_pet_position(x, y)?)
 }
 
 #[tauri::command]
@@ -79,17 +186,20 @@ pub fn switch_pet(
     app: AppHandle,
     state: State<'_, AppState>,
     pet_id: String,
-) -> Result<PetManifest, String> {
+) -> CommandResult<PetManifest> {
     let _guard = state
         .io_lock
         .lock()
         .map_err(|_| "形象写入锁不可用".to_string())?;
-    let manifest = store(&app)?.switch_pet(&pet_id)?;
-    windows::update_pet_titles(&app, &manifest.pet.display_name);
-    app.emit_to("pet", "pet-manifest-changed", &manifest)
-        .map_err(|err| err.to_string())?;
-    let _ = app.emit_to("quick-menu", "pet-manifest-changed", &manifest);
+    let store = store(&app)?;
+    let is_first_pet = store.current_pet_id()?.is_empty();
+    let manifest = store.switch_pet(&pet_id)?;
+    emit_pet_manifest_changed(&app, &manifest)?;
     emit_runtime_changed(&app);
+    let _ = app.emit("chat-changed", ());
+    if is_first_pet {
+        windows::show_window(&app, "pet", false)?;
+    }
     Ok(manifest)
 }
 
@@ -98,7 +208,7 @@ pub fn update_pet_profile(
     app: AppHandle,
     state: State<'_, AppState>,
     input: PetProfileInput,
-) -> Result<PetSummary, String> {
+) -> CommandResult<PetSummary> {
     let _guard = state
         .io_lock
         .lock()
@@ -114,7 +224,7 @@ pub fn record_pet_interaction(
     app: AppHandle,
     state: State<'_, AppState>,
     kind: String,
-) -> Result<CompanionSummary, String> {
+) -> CommandResult<CompanionSummary> {
     let _guard = state
         .io_lock
         .lock()
@@ -131,7 +241,7 @@ pub fn play_pet_action(
     app: AppHandle,
     state: State<'_, AppState>,
     action_id: String,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let store = store(&app)?;
     let manifest = store.manifest(None)?;
     let action = manifest
@@ -151,34 +261,34 @@ pub fn play_pet_action(
 }
 
 #[tauri::command]
-pub fn speak_pet_phrase(app: AppHandle, text: String) -> Result<(), String> {
+pub fn speak_pet_phrase(app: AppHandle, text: String) -> CommandResult<()> {
     let phrase = clean_text(&text, 180, "说话内容不能为空")?;
     app.emit_to("pet", "pet-speech", json!({ "text": phrase }))
-        .map_err(|err| err.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
-pub fn get_quick_menu_model(app: AppHandle) -> Result<QuickMenuModel, String> {
+pub fn get_quick_menu_model(app: AppHandle) -> CommandResult<QuickMenuModel> {
     let store = store(&app)?;
     let manifest = store.manifest(None)?;
     let companion = store.companion_summary(&manifest.pet.id)?;
-    let base_ids = ["waving", "jumping", "running", "waiting"];
-    let base_items = base_ids
+    let base_actions: Vec<_> = manifest
+        .actions
         .iter()
-        .filter_map(|id| {
-            manifest
-                .actions
-                .iter()
-                .find(|action| action.id == *id && action.playable)
-        })
+        .filter(|action| action.in_quick_menu && action.base_action && action.playable)
+        .collect();
+    let base_items = base_actions
+        .iter()
+        .take(4)
         .map(|action| menu_action(&action.id, &action.label))
         .collect();
-    let extension_actions: Vec<_> = manifest
+    let favorite_actions: Vec<_> = manifest
         .actions
         .iter()
         .filter(|action| action.in_quick_menu && !action.base_action && action.playable)
         .collect();
-    let extension_items = extension_actions
+    let favorite_items = favorite_actions
         .iter()
         .take(5)
         .map(|action| menu_action(&action.id, &action.label))
@@ -206,7 +316,7 @@ pub fn get_quick_menu_model(app: AppHandle) -> Result<QuickMenuModel, String> {
             QuickMenuSection {
                 id: "favorites".to_string(),
                 label: "我的动作".to_string(),
-                items: extension_items,
+                items: favorite_items,
             },
             QuickMenuSection {
                 id: "window".to_string(),
@@ -218,7 +328,8 @@ pub fn get_quick_menu_model(app: AppHandle) -> Result<QuickMenuModel, String> {
                 ],
             },
         ],
-        hidden_extension_count: extension_actions.len().saturating_sub(5),
+        hidden_extension_count: base_actions.len().saturating_sub(4)
+            + favorite_actions.len().saturating_sub(5),
     })
 }
 
@@ -264,13 +375,77 @@ fn menu_window(id: &str, label: &str, command: &str) -> QuickMenuItem {
 }
 
 #[tauri::command]
-pub fn get_chat_snapshot(app: AppHandle) -> Result<ChatSnapshot, String> {
-    features::chat_snapshot(&store(&app)?)
+pub fn get_chat_snapshot(app: AppHandle) -> CommandResult<ChatSnapshot> {
+    Ok(features::chat_snapshot(&store(&app)?)?)
 }
 
 #[tauri::command]
-pub async fn send_chat_message(app: AppHandle, text: String) -> Result<ChatSendResult, String> {
-    let result = features::send_chat_message(&store(&app)?, &text).await?;
+pub fn list_chat_role_skills() -> Vec<ChatRoleSkill> {
+    features::list_chat_role_skills()
+}
+
+#[tauri::command]
+pub fn set_chat_role_skill(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    role_id: String,
+) -> CommandResult<ChatRoleSkill> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "聊天设置写入锁不可用".to_string())?;
+    let result = features::set_chat_role_skill(&store(&app)?, &role_id)?;
+    let _ = app.emit("chat-changed", ());
+    emit_runtime_changed(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn get_chat_appearance(app: AppHandle) -> CommandResult<ChatAppearance> {
+    let store = store(&app)?;
+    let pet_id = store.current_pet_id()?;
+    Ok(features::chat_appearance(&store, &pet_id)?)
+}
+
+#[tauri::command]
+pub fn update_chat_appearance(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    patch: ChatAppearancePatch,
+) -> CommandResult<ChatAppearance> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "聊天外观写入锁不可用".to_string())?;
+    let store = store(&app)?;
+    let pet_id = store.current_pet_id()?;
+    let result = features::update_chat_appearance(&store, &pet_id, patch)?;
+    let _ = app.emit("chat-changed", ());
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn search_knowledge(query: String) -> CommandResult<ResearchResult> {
+    Ok(features::search_knowledge(&query).await?)
+}
+
+#[tauri::command]
+pub async fn send_chat_message(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ChatSendRequest,
+) -> CommandResult<ChatSendResult> {
+    let runtime_store = store(&app)?;
+    let prepared = {
+        let _guard = state.lock_io("聊天上下文读取锁不可用")?;
+        match features::prepare_chat_message(&runtime_store, request)? {
+            features::PreparedChatRequest::Existing(result) => return Ok(*result),
+            features::PreparedChatRequest::Pending(context) => *context,
+        }
+    };
+    let prepared = features::execute_chat_message(prepared).await?;
+    let _guard = state.lock_io("聊天记录写入锁不可用")?;
+    let result = features::persist_chat_message(&runtime_store, prepared)?;
     let _ = app.emit_to(
         "pet",
         "pet-speech",
@@ -288,8 +463,11 @@ pub async fn send_chat_message(app: AppHandle, text: String) -> Result<ChatSendR
 pub fn list_todos(
     app: AppHandle,
     include_deleted: Option<bool>,
-) -> Result<Vec<TodoSummary>, String> {
-    features::list_todos(&store(&app)?, include_deleted.unwrap_or(false))
+) -> CommandResult<Vec<TodoSummary>> {
+    Ok(features::list_todos(
+        &store(&app)?,
+        include_deleted.unwrap_or(false),
+    )?)
 }
 
 #[tauri::command]
@@ -297,7 +475,7 @@ pub fn create_todo(
     app: AppHandle,
     state: State<'_, AppState>,
     input: TodoInput,
-) -> Result<TodoSummary, String> {
+) -> CommandResult<TodoSummary> {
     let _guard = state
         .io_lock
         .lock()
@@ -313,12 +491,13 @@ pub fn update_todo(
     app: AppHandle,
     state: State<'_, AppState>,
     input: TodoUpdateInput,
-) -> Result<TodoSummary, String> {
+) -> CommandResult<TodoSummary> {
     let _guard = state
         .io_lock
         .lock()
         .map_err(|_| "待办写入锁不可用".to_string())?;
     let result = features::update_todo(&store(&app)?, input)?;
+    state.release_due(&result.id);
     let _ = app.emit("reminders-changed", ());
     emit_runtime_changed(&app);
     Ok(result)
@@ -330,12 +509,13 @@ pub fn set_todo_status(
     state: State<'_, AppState>,
     todo_id: String,
     status: String,
-) -> Result<TodoSummary, String> {
+) -> CommandResult<TodoSummary> {
     let _guard = state
         .io_lock
         .lock()
         .map_err(|_| "待办写入锁不可用".to_string())?;
     let result = features::set_todo_status(&store(&app)?, &todo_id, &status)?;
+    state.release_due(&todo_id);
     let _ = app.emit("reminders-changed", ());
     emit_runtime_changed(&app);
     Ok(result)
@@ -347,7 +527,7 @@ pub fn set_todo_pinned(
     state: State<'_, AppState>,
     todo_id: String,
     pinned: bool,
-) -> Result<TodoSummary, String> {
+) -> CommandResult<TodoSummary> {
     let _guard = state
         .io_lock
         .lock()
@@ -363,12 +543,13 @@ pub fn snooze_todo(
     state: State<'_, AppState>,
     todo_id: String,
     minutes: u64,
-) -> Result<TodoSummary, String> {
+) -> CommandResult<TodoSummary> {
     let _guard = state
         .io_lock
         .lock()
         .map_err(|_| "待办写入锁不可用".to_string())?;
     let result = features::snooze_todo(&store(&app)?, &todo_id, minutes)?;
+    state.release_due(&todo_id);
     let _ = app.emit("reminders-changed", ());
     Ok(result)
 }
@@ -378,12 +559,50 @@ pub fn soft_delete_todo(
     app: AppHandle,
     state: State<'_, AppState>,
     todo_id: String,
-) -> Result<TodoSummary, String> {
+) -> CommandResult<TodoSummary> {
     let _guard = state
         .io_lock
         .lock()
         .map_err(|_| "待办写入锁不可用".to_string())?;
     let result = features::soft_delete_todo(&store(&app)?, &todo_id)?;
+    state.release_due(&todo_id);
+    let _ = app.emit("reminders-changed", ());
+    emit_runtime_changed(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn restore_todo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    todo_id: String,
+) -> CommandResult<TodoSummary> {
+    let _guard = state.lock_io("待办写入锁不可用")?;
+    let result = features::restore_todo(&store(&app)?, &todo_id)?;
+    let _ = app.emit("reminders-changed", ());
+    emit_runtime_changed(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn get_due_reminders(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<TodoSummary>> {
+    let _guard = state.lock_io("提醒读取锁不可用")?;
+    Ok(features::due_reminders(&store(&app)?)?)
+}
+
+#[tauri::command]
+pub fn resolve_due_reminder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    todo_id: String,
+    action: String,
+) -> CommandResult<TodoSummary> {
+    let _guard = state.lock_io("提醒写入锁不可用")?;
+    let result = features::resolve_due_reminder(&store(&app)?, &todo_id, &action)?;
+    state.release_due(&todo_id);
     let _ = app.emit("reminders-changed", ());
     emit_runtime_changed(&app);
     Ok(result)
@@ -393,13 +612,16 @@ pub fn soft_delete_todo(
 pub fn get_reminder_history(
     app: AppHandle,
     limit: Option<usize>,
-) -> Result<Vec<ReminderHistoryEvent>, String> {
-    features::reminder_history(&store(&app)?, limit.unwrap_or(80))
+) -> CommandResult<Vec<ReminderHistoryEvent>> {
+    Ok(features::reminder_history(
+        &store(&app)?,
+        limit.unwrap_or(80),
+    )?)
 }
 
 #[tauri::command]
-pub fn list_providers(app: AppHandle) -> Result<Vec<ProviderSummary>, String> {
-    features::list_providers(&store(&app)?)
+pub fn list_providers(app: AppHandle) -> CommandResult<Vec<ProviderSummary>> {
+    Ok(features::list_providers(&store(&app)?)?)
 }
 
 #[tauri::command]
@@ -407,7 +629,7 @@ pub fn update_provider(
     app: AppHandle,
     state: State<'_, AppState>,
     input: ProviderUpdateInput,
-) -> Result<Vec<ProviderSummary>, String> {
+) -> CommandResult<Vec<ProviderSummary>> {
     let _guard = state
         .io_lock
         .lock()
@@ -421,18 +643,31 @@ pub fn update_provider(
 pub async fn test_provider(
     app: AppHandle,
     provider_id: String,
-) -> Result<ProviderTestResult, String> {
-    features::test_provider(&store(&app)?, &provider_id).await
+) -> CommandResult<ProviderTestResult> {
+    Ok(features::test_provider(&store(&app)?, &provider_id).await?)
 }
 
 #[tauri::command]
-pub fn list_archives(app: AppHandle) -> Result<Vec<ArchivePetSummary>, String> {
-    features::archive_summaries(&store(&app)?)
+pub async fn test_provider_draft(
+    app: AppHandle,
+    input: ProviderDraftTestInput,
+) -> CommandResult<ProviderTestResult> {
+    Ok(features::test_provider_draft(&store(&app)?, input).await?)
 }
 
 #[tauri::command]
-pub fn list_stories(app: AppHandle, pet_id: String) -> Result<Vec<StorySummary>, String> {
-    features::list_stories(&store(&app)?, &pet_id)
+pub fn list_archives(app: AppHandle) -> CommandResult<Vec<ArchivePetSummary>> {
+    Ok(features::archive_summaries(&store(&app)?)?)
+}
+
+#[tauri::command]
+pub fn get_archive_detail(app: AppHandle, pet_id: String) -> CommandResult<ArchiveDetail> {
+    Ok(features::archive_detail(&store(&app)?, &pet_id)?)
+}
+
+#[tauri::command]
+pub fn list_stories(app: AppHandle, pet_id: String) -> CommandResult<Vec<StorySummary>> {
+    Ok(features::list_stories(&store(&app)?, &pet_id)?)
 }
 
 #[tauri::command]
@@ -440,7 +675,7 @@ pub fn upsert_story(
     app: AppHandle,
     state: State<'_, AppState>,
     input: StoryInput,
-) -> Result<StorySummary, String> {
+) -> CommandResult<StorySummary> {
     let _guard = state
         .io_lock
         .lock()
@@ -451,31 +686,189 @@ pub fn upsert_story(
 }
 
 #[tauri::command]
-pub fn show_window(app: AppHandle, label: String, focus: Option<bool>) -> Result<(), String> {
-    if !matches!(label.as_str(), "main" | "pet" | "chat" | "reminder") {
-        return Err("不允许打开这个窗口".to_string());
-    }
-    windows::show_window(&app, &label, focus.unwrap_or(true))
+pub fn create_pet_draft(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: CreatePetDraftInput,
+) -> CommandResult<PetSetupStatus> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "宠物资料写入锁不可用".to_string())?;
+    let result = content::create_pet_draft(&store(&app)?, input)?;
+    emit_runtime_changed(&app);
+    Ok(result)
 }
 
 #[tauri::command]
-pub fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
+pub fn discard_pet_draft(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pet_id: String,
+) -> CommandResult<()> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "宠物资料写入锁不可用".to_string())?;
+    content::discard_pet_draft(&store(&app)?, &pet_id)?;
+    emit_runtime_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_pet_setup_status(app: AppHandle, pet_id: String) -> CommandResult<PetSetupStatus> {
+    Ok(content::pet_setup_status(&store(&app)?, &pet_id)?)
+}
+
+#[tauri::command]
+pub async fn pick_and_import_assets(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: AssetImportRequest,
+) -> CommandResult<Vec<ImportedAsset>> {
+    let pet_id = request.pet_id.clone();
+    let kind = request.kind.clone();
+    let runtime = store(&app)?;
+    let io_lock = state.io_lock_handle();
+    // 原生选择窗口有自己的消息循环，不能阻塞 WebView 主线程或持有数据写入锁。
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let selected = content::select_asset_files(&runtime, &request)?;
+        if selected.is_empty() { return Ok::<_, String>(Vec::new()); }
+        let _guard = io_lock.lock().map_err(|_| "素材写入锁不可用".to_string())?;
+        content::import_asset_files(&runtime, &request, selected)
+    }).await.map_err(|_| "素材导入任务没有完成")??;
+    if matches!(kind.as_str(), "identity" | "action") {
+        refresh_current_pet_manifest(&app, &pet_id)?;
+    }
+    if kind == "chat_background" {
+        let _ = app.emit_to("chat", "chat-changed", ());
+    }
+    emit_runtime_changed(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn delete_story(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pet_id: String,
+    story_id: String,
+) -> CommandResult<()> {
+    let _guard = state
+        .io_lock
+        .lock()
+        .map_err(|_| "故事写入锁不可用".to_string())?;
+    content::delete_story(&store(&app)?, &pet_id, &story_id)?;
+    emit_runtime_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn create_personal_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: BackupRequest,
+) -> CommandResult<BackupSummary> {
+    let runtime = store(&app)?;
+    let io_lock = state.io_lock_handle();
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        let _guard = io_lock.lock().map_err(|_| "备份写入锁不可用".to_string())?;
+        content::create_personal_backup(&runtime, request)
+    })
+    .await
+    .map_err(|_| "个人备份任务没有完成".to_string())??)
+}
+
+#[tauri::command]
+pub async fn prepare_clean_runtime_template(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<BackupSummary> {
+    let runtime = store(&app)?;
+    let io_lock = state.io_lock_handle();
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        let _guard = io_lock.lock().map_err(|_| "模板写入锁不可用".to_string())?;
+        content::prepare_clean_runtime_template(&runtime)
+    })
+    .await
+    .map_err(|_| "干净模板任务没有完成".to_string())??)
+}
+
+#[tauri::command]
+pub async fn inspect_personal_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<BackupInspection> {
+    let runtime = store(&app)?;
+    let (mut inspection, path) =
+        tauri::async_runtime::spawn_blocking(move || content::inspect_personal_backup(&runtime))
+            .await
+            .map_err(|_| "备份检查任务没有完成".to_string())??;
+    inspection.token = state.register_restore_grant(path)?;
+    Ok(inspection)
+}
+
+#[tauri::command]
+pub async fn restore_personal_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    token: String,
+) -> CommandResult<RestoreSummary> {
+    let path = state.take_restore_grant(&token)?;
+    let runtime = store(&app)?;
+    let io_lock = state.io_lock_handle();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let _guard = io_lock.lock().map_err(|_| "恢复写入锁不可用".to_string())?;
+        content::restore_personal_backup(&runtime, &path)
+    })
+    .await
+    .map_err(|_| "备份恢复任务没有完成".to_string())??;
+    if let Ok(manifest) = store(&app)?.manifest(None) {
+        let _ = emit_pet_manifest_changed(&app, &manifest);
+    }
+    let _ = app.emit_to("chat", "chat-changed", ());
+    let _ = app.emit("reminders-changed", ());
+    emit_runtime_changed(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn reveal_backup_folder(app: AppHandle) -> CommandResult<()> {
+    Ok(content::reveal_backup_folder(&store(&app)?)?)
+}
+
+#[tauri::command]
+pub fn show_window(app: AppHandle, label: String, focus: Option<bool>) -> CommandResult<()> {
+    if !matches!(label.as_str(), "main" | "pet" | "chat" | "reminder") {
+        return Err("不允许打开这个窗口".into());
+    }
+    Ok(windows::show_window(&app, &label, focus.unwrap_or(true))?)
+}
+
+#[tauri::command]
+pub fn hide_window(app: AppHandle, label: String) -> CommandResult<()> {
     if !matches!(
         label.as_str(),
-        "main" | "pet" | "chat" | "reminder" | "quick-menu"
+        "main" | "pet" | "chat" | "reminder" | "quick-menu" | "butterfly" | "speech"
     ) {
-        return Err("不允许隐藏这个窗口".to_string());
+        return Err("不允许隐藏这个窗口".into());
     }
-    windows::hide_window(&app, &label)
+    Ok(windows::hide_window(&app, &label)?)
 }
 
 #[tauri::command]
-pub fn show_panel_page(app: AppHandle, page: String) -> Result<(), String> {
+pub fn get_window_state(app: AppHandle) -> WindowState {
+    windows::window_state(&app)
+}
+
+#[tauri::command]
+pub fn show_panel_page(app: AppHandle, page: String) -> CommandResult<()> {
     const PAGES: &[&str] = &[
         "home",
         "chat",
         "reminders",
         "operations",
+        "pet",
         "identity",
         "archives",
         "stories",
@@ -488,29 +881,64 @@ pub fn show_panel_page(app: AppHandle, page: String) -> Result<(), String> {
         "settings",
     ];
     if !PAGES.contains(&page.as_str()) {
-        return Err("控制面板页面不存在".to_string());
+        return Err("控制面板页面不存在".into());
     }
-    windows::show_panel_page(&app, &page)
+    Ok(windows::show_panel_page(&app, &page)?)
 }
 
 #[tauri::command]
-pub fn show_chat_window(app: AppHandle) -> Result<(), String> {
-    windows::show_chat(&app)
+pub fn show_chat_window(app: AppHandle) -> CommandResult<()> {
+    Ok(windows::show_chat(&app)?)
 }
 
 #[tauri::command]
-pub fn show_reminder_window(app: AppHandle) -> Result<(), String> {
-    windows::show_reminder(&app)
+pub fn show_reminder_window(app: AppHandle) -> CommandResult<()> {
+    Ok(windows::show_reminder(&app)?)
 }
 
 #[tauri::command]
-pub fn show_quick_menu(app: AppHandle, screen_x: i32, screen_y: i32) -> Result<(), String> {
-    windows::show_quick_menu(&app, screen_x, screen_y)
+pub fn show_butterfly(app: AppHandle, direction: String) -> CommandResult<()> {
+    if !matches!(direction.as_str(), "left" | "right") {
+        return Err("蝴蝶移动方向不正确".into());
+    }
+    Ok(windows::show_butterfly(&app, &direction)?)
 }
 
 #[tauri::command]
-pub fn set_pet_always_on_top(app: AppHandle, enabled: bool) -> Result<(), String> {
-    windows::set_pet_always_on_top(&app, enabled)
+pub fn show_pet_speech(app: AppHandle, text: String) -> CommandResult<()> {
+    let settings = store(&app)?.settings_summary()?;
+    if text.trim().is_empty() { return Ok(()); }
+    if text.chars().count() > 1200 { return Err("气泡文字过长".into()); }
+    if !windows::window_state(&app).pet_visible { return Ok(()); }
+    app.emit_to("speech", "speech-content", serde_json::json!({
+        "text": text, "duration": settings.bubble_duration,
+        "style": settings.bubble_style, "fill": settings.bubble_fill,
+        "outline": settings.bubble_outline, "color": settings.bubble_text
+    })).map_err(|_| "气泡暂时无法显示")?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn place_speech_bubble(app: AppHandle, width: f64, height: f64) -> CommandResult<()> {
+    if !width.is_finite() || !height.is_finite() || !(24.0..=360.0).contains(&width) || !(24.0..=480.0).contains(&height) {
+        return Err("气泡尺寸不正确".into());
+    }
+    let bubble = app.get_webview_window("speech").ok_or("气泡窗口不可用")?;
+    bubble.set_size(tauri::LogicalSize::new(width, height)).map_err(|_| "无法调整气泡大小")?;
+    bubble.set_ignore_cursor_events(true).map_err(|_| "无法设置气泡鼠标穿透")?;
+    windows::position_speech_bubble(&app)?;
+    if windows::window_state(&app).pet_visible { bubble.show().map_err(|_| "无法显示气泡")?; }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_quick_menu(app: AppHandle, screen_x: i32, screen_y: i32) -> CommandResult<()> {
+    Ok(windows::show_quick_menu(&app, screen_x, screen_y)?)
+}
+
+#[tauri::command]
+pub fn set_pet_always_on_top(app: AppHandle, enabled: bool) -> CommandResult<()> {
+    Ok(windows::set_pet_always_on_top(&app, enabled)?)
 }
 
 #[tauri::command]

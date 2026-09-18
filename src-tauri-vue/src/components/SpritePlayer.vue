@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Heart } from "@lucide/vue";
+import { ImageOff, RefreshCw } from "@lucide/vue";
 import { runtimeApi } from "../api/runtime";
 import type { ActionSpec, PetManifest } from "../types/runtime";
 
@@ -12,17 +12,68 @@ const props = withDefaults(
     speed?: number;
     opacity?: number;
     loop?: boolean;
+    alphaHitTest?: boolean;
   }>(),
-  { scale: 0.7, speed: 1, opacity: 1, loop: false },
+  { scale: 0.7, speed: 1, opacity: 1, loop: false, alphaHitTest: false },
 );
 
-const emit = defineEmits<{ finished: [actionId: string] }>();
+type HitRegion = { x: number; y: number; width: number; height: number };
+const emit = defineEmits<{ finished: [actionId: string]; shape: [regions: HitRegion[]] }>();
+const decodedAssets = new Map<string, HTMLImageElement>();
+let shapeRevision = 0;
+
+async function updateShape() {
+  if (!props.alphaHitTest || !assetUrl.value) return;
+  const revision = ++shapeRevision;
+  const url = assetUrl.value;
+  let image = decodedAssets.get(url);
+  try {
+    if (!image) {
+      image = new Image();
+      image.src = url;
+      await image.decode();
+      decodedAssets.set(url, image);
+    }
+    if (revision !== shapeRevision) return;
+    const width = Math.max(1, Math.ceil(props.manifest.cell_width * props.scale));
+    const height = Math.max(1, Math.ceil(props.manifest.cell_height * props.scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return;
+    context.drawImage(image, frame.value * props.manifest.cell_width, (action.value.row ?? 0) * props.manifest.cell_height, props.manifest.cell_width, props.manifest.cell_height, 0, 0, width, height);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    const regions: HitRegion[] = [];
+    let previous = new Map<string, HitRegion>();
+    for (let y = 0; y < height; y++) {
+      const current = new Map<string, HitRegion>();
+      for (let x = 0; x < width;) {
+        if (pixels[(y * width + x) * 4 + 3] < 24) { x++; continue; }
+        const start = x++;
+        while (x < width && pixels[(y * width + x) * 4 + 3] >= 24) x++;
+        const key = `${start}:${x - start}`;
+        const old = previous.get(key);
+        const region = old ?? { x: start, y, width: x - start, height: 0 };
+        region.height++;
+        if (!old) regions.push(region);
+        current.set(key, region);
+      }
+      previous = current;
+    }
+    // Blank or corrupt frames keep a reachable recovery area instead of disappearing.
+    emit("shape", regions.length ? regions : [{ x: 0, y: 0, width, height }]);
+  } catch {
+    emit("shape", [{ x: 0, y: 0, width: Math.ceil(props.manifest.cell_width * props.scale), height: Math.ceil(props.manifest.cell_height * props.scale) }]);
+  }
+}
 const assetCache = new Map<string, string>();
 const assetUrl = ref("");
 const frame = ref(0);
 const loadError = ref("");
+const loading = ref(false);
 let frameTimer = 0;
 let loadToken = 0;
+let assetManifest: PetManifest | null = null;
 
 const action = computed<ActionSpec>(() => {
   const requested = props.manifest.actions.find(
@@ -52,6 +103,12 @@ const spriteStyle = computed(() => {
   };
 });
 
+const recoveryLabel = computed(() => {
+  if (loadError.value) return "素材未加载，点击重试";
+  if (!action.value.asset_path) return "当前动作没有可播放素材";
+  return "正在读取素材…";
+});
+
 function stopTimer() {
   window.clearTimeout(frameTimer);
 }
@@ -78,18 +135,27 @@ function isContinuousAction(actionId: string) {
 }
 
 async function loadActionAsset() {
+  stopTimer();
   const token = ++loadToken;
+  if (assetManifest !== props.manifest) {
+    assetCache.clear();
+    decodedAssets.clear();
+    assetManifest = props.manifest;
+  }
   frame.value = 0;
   loadError.value = "";
+  loading.value = true;
   const path = action.value.asset_path;
   if (!path) {
     assetUrl.value = "";
+    loading.value = false;
     scheduleFrame();
     return;
   }
   const cached = assetCache.get(path);
   if (cached) {
     assetUrl.value = cached;
+    loading.value = false;
     scheduleFrame();
     return;
   }
@@ -103,24 +169,40 @@ async function loadActionAsset() {
     assetUrl.value = "";
     loadError.value = reason instanceof Error ? reason.message : String(reason);
   }
-  scheduleFrame();
+  if (token === loadToken) {
+    loading.value = false;
+    scheduleFrame();
+  }
 }
 
 watch(
-  () => [props.actionId, props.manifest.pet.id, props.speed],
+  () => [props.actionId, props.manifest, props.speed],
   loadActionAsset,
   { immediate: true },
 );
 
-onBeforeUnmount(stopTimer);
+watch(() => [assetUrl.value, frame.value, props.scale, action.value], updateShape, { flush: "post" });
+onBeforeUnmount(() => { shapeRevision++; loadToken++; stopTimer(); });
 </script>
 
 <template>
-  <div class="sprite-stage" :style="stageStyle" :title="loadError || action.label">
+  <div
+    class="sprite-stage"
+    :style="stageStyle"
+    :title="loadError ? '素材未加载，可点击重试' : action.label"
+  >
     <div v-if="assetUrl" class="sprite-frame" :style="spriteStyle" />
-    <div v-else class="sprite-placeholder" aria-hidden="true">
-      <Heart :size="52" />
-      <strong>{{ manifest.pet.display_name.slice(0, 1) }}</strong>
-    </div>
+    <button
+      v-else
+      class="sprite-recovery"
+      type="button"
+      :disabled="loading || !action.asset_path"
+      :aria-label="recoveryLabel"
+      @click="loadActionAsset"
+    >
+      <ImageOff :size="22" aria-hidden="true" />
+      <span>{{ recoveryLabel }}</span>
+      <RefreshCw v-if="loadError" :size="14" aria-hidden="true" />
+    </button>
   </div>
 </template>

@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from "vue";
+import ColorField from "../../components/ColorField.vue";
+import AppSelect from "../../components/AppSelect.vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { Check, Save, ShieldCheck } from "@lucide/vue";
+import DataManagementPanel from "./DataManagementPanel.vue";
 import { runtimeApi } from "../../api/runtime";
+import { toUserFacingError } from "../../composables/userError";
 import type { PanelTheme, SettingsPatch, SettingsSummary } from "../../types/runtime";
 
 const props = defineProps<{
   mode: "behavior" | "patrol" | "appearance" | "security" | "settings";
   settings: SettingsSummary;
   notes?: string[];
+  advanced?: boolean;
 }>();
-const emit = defineEmits<{ saved: [] }>();
+const emit = defineEmits<{ saved: []; dirtyChanged: [value: boolean] }>();
 const draft = reactive<SettingsSummary>({ ...props.settings, quick_menu_actions: [...props.settings.quick_menu_actions] });
 const saving = ref(false);
 const message = ref("");
+const messageIsError = ref(false);
 
 const themes: Array<{ id: PanelTheme; label: string; note: string }> = [
   { id: "dawn", label: "晨光纸页", note: "柔和暖白与蜂蜜棕" },
@@ -23,7 +29,13 @@ const themes: Array<{ id: PanelTheme; label: string; note: string }> = [
 
 watch(
   () => props.settings,
-  (settings) => Object.assign(draft, settings, { quick_menu_actions: [...settings.quick_menu_actions] }),
+  (settings, previousSettings) => {
+    for (const key of Object.keys(settings) as Array<keyof SettingsSummary>) {
+      if (JSON.stringify(draft[key]) !== JSON.stringify(previousSettings[key])) continue;
+      const value = settings[key];
+      Object.assign(draft, { [key]: Array.isArray(value) ? [...value] : value });
+    }
+  },
   { deep: true },
 );
 
@@ -75,15 +87,21 @@ function patchForMode(): SettingsPatch {
   };
 }
 
+const dirty = computed(() => Object.entries(patchForMode()).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(props.settings[key as keyof SettingsSummary])));
+watch(dirty, value => emit("dirtyChanged", value), { immediate: true });
+onBeforeUnmount(() => emit("dirtyChanged", false));
+
 async function save() {
   saving.value = true;
   message.value = "";
+  messageIsError.value = false;
   try {
     await runtimeApi.updateSettings(patchForMode());
     message.value = "设置已保存";
     emit("saved");
   } catch (reason) {
-    message.value = reason instanceof Error ? reason.message : String(reason);
+    message.value = toUserFacingError(reason, "设置没有保存，请稍后重试。");
+    messageIsError.value = true;
   } finally {
     saving.value = false;
   }
@@ -91,7 +109,7 @@ async function save() {
 </script>
 
 <template>
-  <form class="settings-form page-flow" @submit.prevent="save">
+  <form class="settings-form page-flow" :data-settings-mode="mode" @submit.prevent="save">
     <section v-if="mode === 'behavior'" class="content-section">
       <header class="section-heading"><div><span class="eyebrow">互动节奏</span><h2>它什么时候开口、什么时候活动</h2></div></header>
       <label class="switch-row"><span><strong>偶尔主动说话</strong><small>关闭后仍可双击互动和打开对话</small></span><input v-model="draft.talk_enabled" type="checkbox" role="switch" /></label>
@@ -113,11 +131,14 @@ async function save() {
       </div>
       <div class="settings-list">
         <label class="check-row"><input v-model="draft.roam_allow_center" type="checkbox" /><span>允许走到屏幕中央区域</span></label>
+      </div>
+      <div v-if="advanced" class="settings-list advanced-settings">
         <label class="check-row"><input v-model="draft.multi_monitor_roam" type="checkbox" /><span>允许跨显示器巡游</span></label>
         <label class="check-row"><input v-model="draft.roam_current_monitor_only" type="checkbox" /><span>始终限制在当前显示器</span></label>
         <label class="check-row"><input v-model="draft.primary_monitor_edge_only" type="checkbox" /><span>主屏只沿边缘活动</span></label>
         <label class="check-row"><input v-model="draft.secondary_monitor_full_roam" type="checkbox" /><span>副屏允许完整区域活动</span></label>
       </div>
+      <p v-else class="settings-helper">多显示器和边缘巡游属于高级选项，可在“通用”中打开“显示高级设置”后调整。</p>
     </section>
 
     <template v-else-if="mode === 'appearance'">
@@ -136,11 +157,12 @@ async function save() {
           <label class="range-field"><span>桌宠透明度 <strong>{{ Math.round(draft.opacity * 100) }}%</strong></span><input v-model.number="draft.opacity" type="range" min="0.2" max="1" step="0.02" /></label>
           <label class="range-field"><span>气泡停留 <strong>{{ draft.bubble_duration.toFixed(1) }} 秒</strong></span><input v-model.number="draft.bubble_duration" type="range" min="1.5" max="20" step="0.5" /></label>
         </div>
-        <div class="form-row">
-          <label class="field"><span>气泡样式</span><select v-model="draft.bubble_style"><option value="thought">想法气泡</option><option value="rounded">圆角对白</option><option value="comic">漫画对白</option><option value="minimal">极简</option><option value="pixel">像素</option><option value="cloud">云朵</option></select></label>
-          <label class="color-field"><span>填充</span><input v-model="draft.bubble_fill" type="color" /></label>
-          <label class="color-field"><span>边线</span><input v-model="draft.bubble_outline" type="color" /></label>
-          <label class="color-field"><span>文字</span><input v-model="draft.bubble_text" type="color" /></label>
+        <div class="bubble-design-preview" aria-label="气泡样式预览"><div class="bubble-preview-copy" :data-style="draft.bubble_style" :style="{ backgroundColor: draft.bubble_fill, borderColor: draft.bubble_outline, color: draft.bubble_text }">我在这里，慢慢来就好。</div><span>气泡预览 · 保存后生效</span></div>
+        <div class="form-row bubble-controls">
+          <label class="field"><span>气泡样式</span><AppSelect label="气泡样式" v-model="draft.bubble_style" :options="[{ id: 'thought', label: '想法气泡' }, { id: 'rounded', label: '圆角对白' }, { id: 'comic', label: '漫画对白' }, { id: 'minimal', label: '极简' }, { id: 'pixel', label: '像素' }, { id: 'cloud', label: '云朵' }]" /></label>
+          <div class="color-field"><span>填充</span><ColorField v-model="draft.bubble_fill" label="填充" /></div>
+          <div class="color-field"><span>边线</span><ColorField v-model="draft.bubble_outline" label="边线" /></div>
+          <div class="color-field"><span>文字</span><ColorField v-model="draft.bubble_text" label="文字" /></div>
         </div>
       </section>
     </template>
@@ -152,6 +174,7 @@ async function save() {
       </div>
       <label class="switch-row"><span><strong>允许云端 AI 对话</strong><small>只有主动发送消息时才会调用当前服务</small></span><input v-model="draft.ai_enabled" type="checkbox" role="switch" /></label>
       <label class="switch-row"><span><strong>云端失败时使用本地陪伴</strong><small>不会把失败请求重复发送给其他服务</small></span><input v-model="draft.ai_fallback_enabled" type="checkbox" role="switch" /></label>
+      <DataManagementPanel />
     </section>
 
     <section v-else class="content-section">
@@ -159,7 +182,7 @@ async function save() {
       <div class="settings-list">
         <label class="switch-row"><span><strong>桌宠始终置顶</strong><small>保持在普通应用窗口上方</small></span><input v-model="draft.always_on_top" type="checkbox" role="switch" /></label>
         <label class="switch-row"><span><strong>限制在屏幕可见范围</strong><small>拖动和巡游都不会把桌宠留在屏幕外</small></span><input v-model="draft.keep_on_screen" type="checkbox" role="switch" /></label>
-        <label class="switch-row"><span><strong>跨屏保持相同大小</strong><small>不同 DPI 显示器之间不改变视觉尺寸</small></span><input v-model="draft.lock_size_across_monitors" type="checkbox" role="switch" /></label>
+        <label class="switch-row"><span><strong>跨屏保持相同大小</strong><small>开启后保持相同像素大小，关闭后跟随显示器缩放</small></span><input v-model="draft.lock_size_across_monitors" type="checkbox" role="switch" /></label>
         <label class="switch-row"><span><strong>显示高级设置</strong><small>在相关页面展示更多细节选项</small></span><input v-model="draft.panel_advanced" type="checkbox" role="switch" /></label>
       </div>
       <div class="range-grid">
@@ -168,6 +191,6 @@ async function save() {
       </div>
     </section>
 
-    <footer class="sticky-form-actions"><span>{{ message }}</span><button class="button primary" type="submit" :disabled="saving"><Save :size="16" />{{ saving ? "保存中" : "保存设置" }}</button></footer>
+    <footer class="sticky-form-actions"><span :class="{ 'message-error': messageIsError }" role="status">{{ message || (dirty ? "有未保存修改" : "") }}</span><button class="button primary" type="submit" :disabled="saving"><Save :size="16" />{{ saving ? "保存中" : "保存设置" }}</button></footer>
   </form>
 </template>

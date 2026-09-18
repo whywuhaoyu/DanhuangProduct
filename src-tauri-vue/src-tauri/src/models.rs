@@ -1,5 +1,79 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Serialize)]
+pub struct CommandError {
+    pub code: String,
+    pub message: String,
+    pub retryable: bool,
+}
+
+impl CommandError {
+    pub fn new(code: &str, message: impl Into<String>, retryable: bool) -> Self {
+        let message = message.into();
+        let safe_message = if contains_sensitive_error_detail(&message) {
+            "操作没有完成，请重试。".to_string()
+        } else {
+            message
+        };
+        Self {
+            code: code.to_string(),
+            message: safe_message,
+            retryable,
+        }
+    }
+}
+
+impl From<String> for CommandError {
+    fn from(message: String) -> Self {
+        let lower = message.to_lowercase();
+        let (code, retryable) = if lower.contains("网络")
+            || lower.contains("连接")
+            || lower.contains("请求")
+            || lower.contains("超时")
+        {
+            ("network_error", true)
+        } else if lower.contains("锁")
+            || lower.contains("任务没有完成")
+            || lower.contains("暂时不可用")
+        {
+            ("busy", true)
+        } else if lower.contains("不能为空")
+            || lower.contains("不允许")
+            || lower.contains("不正确")
+            || lower.contains("只能")
+            || lower.contains("超过")
+            || lower.contains("缺少")
+            || lower.contains("已失效")
+            || lower.contains("已过期")
+        {
+            ("validation_error", false)
+        } else {
+            ("operation_failed", true)
+        };
+        Self::new(code, message, retryable)
+    }
+}
+
+impl From<&str> for CommandError {
+    fn from(message: &str) -> Self {
+        Self::from(message.to_string())
+    }
+}
+
+fn contains_sensitive_error_detail(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    message.contains(":\\")
+        || message.contains(":/")
+        || message.starts_with("\\\\")
+        || lower.contains("/users/")
+        || lower.contains("/home/")
+        || lower.contains("/var/")
+        || lower.contains("/tmp/")
+        || lower.contains("panicked at")
+        || lower.contains("stack trace")
+        || lower.contains(".rs:")
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct PetFamilyFile {
     #[serde(default)]
@@ -16,6 +90,14 @@ pub struct PetEntryFile {
     pub display_name: String,
     #[serde(default)]
     pub species: String,
+    #[serde(default)]
+    pub category_group: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub category_subtype: String,
+    #[serde(default)]
+    pub category_detail: String,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
@@ -71,6 +153,10 @@ pub struct PetSummary {
     pub id: String,
     pub display_name: String,
     pub species: String,
+    pub category_group: String,
+    pub category: String,
+    pub category_subtype: String,
+    pub category_detail: String,
     pub description: String,
     pub status: String,
     pub action_pack_level: String,
@@ -237,6 +323,42 @@ pub struct ChatMessage {
     pub time: String,
     pub source: String,
     pub status: String,
+    pub sources: Vec<ResearchSource>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ResearchSource {
+    pub label: String,
+    pub url: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ResearchResult {
+    pub query: String,
+    pub sources: Vec<ResearchSource>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatRoleSkill {
+    pub id: String,
+    pub label: String,
+    pub short: String,
+    pub best_for: String,
+    pub boundary: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatAppearance {
+    pub background_asset: Option<String>,
+    pub background_opacity: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ChatAppearancePatch {
+    pub background_opacity: Option<f64>,
+    pub clear_background: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -248,7 +370,10 @@ pub struct ChatSnapshot {
     pub cloud_available: bool,
     pub local_fallback_available: bool,
     pub todo_count: usize,
+    pub role_skill_id: String,
     pub role_skill: String,
+    pub role_skills: Vec<ChatRoleSkill>,
+    pub chat_appearance: ChatAppearance,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -257,6 +382,15 @@ pub struct ChatSendResult {
     pub pet_message: ChatMessage,
     pub fallback_reason: String,
     pub reminder_created: Option<TodoSummary>,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatSendRequest {
+    pub text: String,
+    pub client_request_id: String,
+    #[serde(default)]
+    pub retry_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -289,6 +423,8 @@ pub struct TodoInput {
     pub due_at: Option<String>,
     pub repeat: Option<String>,
     pub important_interval_minutes: Option<u64>,
+    #[serde(default)]
+    pub source_request_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -342,6 +478,15 @@ pub struct ProviderUpdateInput {
     pub make_active: Option<bool>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProviderDraftTestInput {
+    pub provider_id: String,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: Option<String>,
+    pub clear_saved_key: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProviderTestResult {
     pub success: bool,
@@ -360,12 +505,38 @@ pub struct ArchivePetSummary {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ArchiveMonthSummary {
+    pub month: String,
+    pub message_count: usize,
+    pub active_dates: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatMemoryDetail {
+    pub reply_count: u64,
+    pub last_mood: String,
+    pub learned_phrases: Vec<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ArchiveDetail {
+    pub summary: ArchivePetSummary,
+    pub messages: Vec<ChatMessage>,
+    pub months: Vec<ArchiveMonthSummary>,
+    pub memory: ChatMemoryDetail,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct StorySummary {
     pub id: String,
     pub story_type: String,
     pub title: String,
     pub content: String,
+    pub summary: String,
+    pub role_prompt: String,
     pub image_count: usize,
+    pub image_assets: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
     pub pinned: bool,
@@ -378,7 +549,93 @@ pub struct StoryInput {
     pub story_type: Option<String>,
     pub title: String,
     pub content: String,
+    pub summary: Option<String>,
+    pub role_prompt: Option<String>,
     pub pinned: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AssetImportRequest {
+    pub pet_id: String,
+    pub kind: String,
+    pub action_id: Option<String>,
+    pub action_label: Option<String>,
+    pub story_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportedAsset {
+    pub resource_id: String,
+    pub asset_path: String,
+    pub file_name: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+    pub qa_status: String,
+    pub warnings: Vec<String>,
+    pub action_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreatePetDraftInput {
+    pub display_name: String,
+    pub species: String,
+    pub description: String,
+    #[serde(default)]
+    pub category_group: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub category_subtype: String,
+    #[serde(default)]
+    pub category_detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PetSetupStatus {
+    pub pet: PetSummary,
+    pub has_identity: bool,
+    pub reference_count: usize,
+    pub basic_action_count: usize,
+    pub completed_basic_actions: Vec<String>,
+    pub required_basic_action_count: usize,
+    pub ready_for_activation: bool,
+    pub qa_status: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BackupRequest {
+    pub include_chats: Option<bool>,
+    pub include_reminders: Option<bool>,
+    pub include_companion: Option<bool>,
+    pub include_stories: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BackupSummary {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub created_at: String,
+    pub byte_count: u64,
+    pub includes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BackupInspection {
+    pub token: String,
+    pub label: String,
+    pub created_at: String,
+    pub file_count: usize,
+    pub byte_count: u64,
+    pub includes: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RestoreSummary {
+    pub restored_files: usize,
+    pub restored_sections: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -387,6 +644,14 @@ pub struct PetProfileInput {
     pub display_name: String,
     pub species: String,
     pub description: String,
+    #[serde(default)]
+    pub category_group: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub category_subtype: String,
+    #[serde(default)]
+    pub category_detail: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -416,6 +681,22 @@ pub struct QuickMenuModel {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct DueReminderPayload {
-    pub todo: TodoSummary,
+pub struct DueReminderBatch {
+    pub items: Vec<TodoSummary>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WindowState {
+    pub pet_visible: bool,
+    pub panel_visible: bool,
+    pub chat_visible: bool,
+    pub reminder_visible: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PetWindowRegion {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
 }

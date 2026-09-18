@@ -1,22 +1,160 @@
+use crate::content::story_summary_from_value;
 use crate::models::{
-    AiStatusSummary, ArchivePetSummary, ChatMessage, ChatSendResult, ChatSnapshot, ProviderSummary,
-    ProviderTestResult, ProviderUpdateInput, ReminderHistoryEvent, ReminderStats, StoryInput,
-    StorySummary, TodoInput, TodoSummary, TodoUpdateInput,
+    AiStatusSummary, ArchiveDetail, ArchiveMonthSummary, ArchivePetSummary, ChatAppearance,
+    ChatAppearancePatch, ChatMemoryDetail, ChatMessage, ChatRoleSkill, ChatSendRequest,
+    ChatSendResult, ChatSnapshot, ProviderDraftTestInput, ProviderSummary, ProviderTestResult,
+    ProviderUpdateInput, ReminderHistoryEvent, ReminderStats, ResearchResult, ResearchSource,
+    StoryInput, StorySummary, TodoInput, TodoSummary, TodoUpdateInput,
 };
 use crate::runtime::{clean_optional_text, clean_text, now_text, validate_pet_id, RuntimeStore};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use chrono::{Duration as ChronoDuration, Local, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDateTime, NaiveTime};
+use regex::Regex;
 use reqwest::Client;
 use serde_json::{json, Value};
 use std::cmp::Reverse;
 use std::env;
 use std::time::Duration;
+use url::Url;
 use uuid::Uuid;
 
 const PROVIDERS_FILE: &str = "danhuang-ai-providers.json";
 const TODOS_FILE: &str = "danhuang-todos.json";
 const REMINDER_HISTORY_FILE: &str = "danhuang-reminder-history.json";
+
+struct RoleDefinition {
+    id: &'static str,
+    label: &'static str,
+    short: &'static str,
+    best_for: &'static str,
+    boundary: &'static str,
+    prompt: &'static str,
+}
+
+pub(crate) enum PreparedChatRequest {
+    Existing(Box<ChatSendResult>),
+    Pending(Box<ChatReadContext>),
+}
+
+pub(crate) struct ChatReadContext {
+    pet_id: String,
+    text: String,
+    client_request_id: String,
+    retry_of: Option<String>,
+    user_message: ChatMessage,
+    reply_plan: ChatReplyPlan,
+}
+
+enum ChatReplyPlan {
+    Ready {
+        reply: String,
+        source: String,
+        reminder_input: Option<TodoInput>,
+    },
+    Research {
+        provider: Option<ChatProviderContext>,
+    },
+    Companion {
+        provider: Option<ChatProviderContext>,
+        pet_name: String,
+    },
+}
+
+struct ChatProviderContext {
+    provider_id: String,
+    provider: Value,
+    system: String,
+    prompt_context: UserPromptContext,
+    fallback_enabled: bool,
+    timeout_seconds: f64,
+}
+
+struct UserPromptContext {
+    current_time: String,
+    todo_context: String,
+    story_context: String,
+    memory_context: String,
+    recent: String,
+}
+
+pub(crate) struct PreparedChatMessage {
+    pet_id: String,
+    text: String,
+    client_request_id: String,
+    retry_of: Option<String>,
+    user_message: ChatMessage,
+    pet_message: ChatMessage,
+    fallback_reason: String,
+    reminder_input: Option<TodoInput>,
+}
+
+const CHAT_ROLE_SKILLS: &[RoleDefinition] = &[
+    RoleDefinition {
+        id: "danhuang",
+        label: "温柔陪伴",
+        short: "安静听你说",
+        best_for: "日常陪伴、情绪安放、轻松聊天",
+        boundary: "不替代医疗、心理或法律专业意见。",
+        prompt: "把陪伴放在第一位。先接住情绪，再给简短、具体且不过度承诺的回应。",
+    },
+    RoleDefinition {
+        id: "tech_mentor",
+        label: "技术陪练",
+        short: "一起拆开问题",
+        best_for: "代码思路、排障步骤、学习计划",
+        boundary: "不伪造运行结果，也不声称已经执行过用户未提供的操作。",
+        prompt: "用工程师伙伴的方式协助：先明确问题，再给可验证的下一步，避免空泛术语。",
+    },
+    RoleDefinition {
+        id: "product_thinker",
+        label: "产品思考",
+        short: "看清取舍",
+        best_for: "需求澄清、体验取舍、优先级判断",
+        boundary: "不把推测写成用户事实，关键前提要说清楚。",
+        prompt: "从用户价值、成本与风险出发，给出一到两个清楚的取舍，不堆砌框架。",
+    },
+    RoleDefinition {
+        id: "knowledge_creator",
+        label: "知识整理",
+        short: "把线索理清",
+        best_for: "笔记整理、提纲、学习复盘",
+        boundary: "没有来源的事实要标明不确定，不补写不存在的资料。",
+        prompt: "先归纳已有信息，再输出便于行动或复用的结构，语言保持朴素。",
+    },
+    RoleDefinition {
+        id: "video_director",
+        label: "内容策划",
+        short: "把想法讲出来",
+        best_for: "短视频、图文、表达结构",
+        boundary: "不模仿具体创作者或公众人物的独特表达。",
+        prompt: "帮助把内容目标、受众、结构和镜头或段落安排说清楚，避免套路化文案。",
+    },
+    RoleDefinition {
+        id: "researcher",
+        label: "资料助手",
+        short: "只给可核对线索",
+        best_for: "公开资料检索、来源梳理、事实核对",
+        boundary: "联网仅在主人明确请求时进行；找不到来源就直接说明。",
+        prompt: "优先区分事实、推断和未知。涉及资料时附上可打开的来源，不夸大搜索结果。",
+    },
+    RoleDefinition {
+        id: "straight_coach",
+        label: "直接建议",
+        short: "说重点",
+        best_for: "决策卡住、行动拖延、优先级取舍",
+        boundary: "保持尊重，不羞辱、不施压，也不替主人做最终决定。",
+        prompt: "直说关键矛盾和最小行动，但语气稳定，不用攻击性表达。",
+    },
+    RoleDefinition {
+        id: "content_writer",
+        label: "文字润色",
+        short: "写得自然一些",
+        best_for: "中文表达、改写、标题与消息草稿",
+        boundary: "不代写虚假经历、评价或需要署名负责的内容。",
+        prompt: "先保留原意和语气，再压缩废话，让中文自然、具体、能直接使用。",
+    },
+];
 
 pub fn ai_status(store: &RuntimeStore) -> Result<AiStatusSummary, String> {
     let providers = providers_value(store)?;
@@ -25,7 +163,7 @@ pub fn ai_status(store: &RuntimeStore) -> Result<AiStatusSummary, String> {
     let provider = provider_value(&providers, &active_id).unwrap_or(&Value::Null);
     let name = value_string(provider, "display_name", &active_id);
     let model = provider_model(provider);
-    let key_configured = provider_key_configured(provider);
+    let key_configured = provider_key_configured(&active_id, provider);
     let status_text = if !settings.ai_enabled {
         "本地陪伴模式".to_string()
     } else if key_configured {
@@ -63,7 +201,7 @@ pub fn list_providers(store: &RuntimeStore) -> Result<Vec<ProviderSummary>, Stri
             models: value_string_array(provider, "models"),
             enabled: value_bool(provider, "enabled", true),
             active: id == &active,
-            key_configured: provider_key_configured(provider),
+            key_configured: provider_key_configured(id, provider),
             recommendation: value_string(provider, "model_recommendation", ""),
             diagnostic_hint: value_string(
                 provider,
@@ -108,6 +246,7 @@ pub fn update_provider(
         object.insert("enabled".to_string(), Value::Bool(enabled));
     }
     if input.clear_saved_key.unwrap_or(false) {
+        delete_provider_key(&input.provider_id)?;
         object.insert(
             "encrypted_api_key".to_string(),
             Value::String(String::new()),
@@ -116,9 +255,10 @@ pub fn update_provider(
     if let Some(api_key) = input.api_key {
         let key = api_key.trim();
         if !key.is_empty() {
+            store_provider_key(&input.provider_id, key)?;
             object.insert(
                 "encrypted_api_key".to_string(),
-                Value::String(dpapi_encrypt(key)?),
+                Value::String(String::new()),
             );
         }
     }
@@ -163,34 +303,184 @@ pub async fn test_provider(
     })
 }
 
+pub async fn test_provider_draft(
+    store: &RuntimeStore,
+    input: ProviderDraftTestInput,
+) -> Result<ProviderTestResult, String> {
+    let providers = providers_value(store)?;
+    let mut provider = provider_value(&providers, &input.provider_id)
+        .cloned()
+        .ok_or_else(|| "没有找到这个 AI 服务".to_string())?;
+    let object = provider
+        .as_object_mut()
+        .ok_or_else(|| "AI 服务配置格式不正确".to_string())?;
+    let base_url = input.base_url.trim().trim_end_matches('/').to_string();
+    if base_url.is_empty() || !allowed_base_url(&base_url) {
+        return Err("接口地址必须使用 HTTPS；本机服务只允许 localhost 或 127.0.0.1".to_string());
+    }
+    let model = clean_optional_text(&input.model, 120);
+    if model.is_empty() {
+        return Err("请填写要测试的模型".to_string());
+    }
+    object.insert("base_url".to_string(), Value::String(base_url));
+    object.insert("model".to_string(), Value::String(model.clone()));
+    object.insert("enabled".to_string(), Value::Bool(true));
+    if input.clear_saved_key.unwrap_or(false) {
+        object.insert("_draft_no_saved_key".to_string(), Value::Bool(true));
+    }
+    if let Some(api_key) = input.api_key {
+        let key = api_key.trim();
+        if !key.is_empty() {
+            object.insert("_draft_api_key".to_string(), Value::String(key.to_string()));
+        }
+    }
+    let response = call_provider(
+        store,
+        &input.provider_id,
+        &provider,
+        "你是桌宠连接检查。请只回复“连接成功”。",
+        "请只回复：连接成功。",
+        64,
+    )
+    .await?;
+    Ok(ProviderTestResult {
+        success: !response.trim().is_empty(),
+        message: "连接成功，当前未保存配置可以收到回复。".to_string(),
+        provider_id: input.provider_id,
+        model,
+    })
+}
+
+pub fn list_chat_role_skills() -> Vec<ChatRoleSkill> {
+    CHAT_ROLE_SKILLS
+        .iter()
+        .map(role_skill_from_definition)
+        .collect()
+}
+
+pub fn set_chat_role_skill(store: &RuntimeStore, role_id: &str) -> Result<ChatRoleSkill, String> {
+    let role = chat_role_definition(role_id).ok_or_else(|| "没有找到这个陪伴角色".to_string())?;
+    store.set_chat_role_skill(role.id)?;
+    Ok(role_skill_from_definition(role))
+}
+
+pub fn chat_appearance(store: &RuntimeStore, pet_id: &str) -> Result<ChatAppearance, String> {
+    validate_pet_id(pet_id)?;
+    let _ = store.manifest(Some(pet_id))?;
+    let value = chat_ui_value(store, pet_id)?;
+    let configured_asset = value_string(&value, "background_image", "");
+    Ok(ChatAppearance {
+        background_asset: store.existing_asset_relative(&configured_asset),
+        background_opacity: value
+            .get("background_opacity")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.26)
+            .clamp(0.08, 0.9),
+    })
+}
+
+pub fn update_chat_appearance(
+    store: &RuntimeStore,
+    pet_id: &str,
+    patch: ChatAppearancePatch,
+) -> Result<ChatAppearance, String> {
+    validate_pet_id(pet_id)?;
+    let _ = store.manifest(Some(pet_id))?;
+    let mut value = chat_ui_value(store, pet_id)?;
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "聊天外观数据格式不正确".to_string())?;
+    if let Some(opacity) = patch.background_opacity {
+        object.insert(
+            "background_opacity".to_string(),
+            json!(opacity.clamp(0.08, 0.9)),
+        );
+    }
+    if patch.clear_background.unwrap_or(false) {
+        object.remove("background_image");
+    }
+    object.insert("version".to_string(), json!(1));
+    object.insert("updated_at".to_string(), json!(now_text()));
+    store.write_value(&chat_ui_relative(pet_id), &value)?;
+    chat_appearance(store, pet_id)
+}
+
+pub async fn search_knowledge(query: &str) -> Result<ResearchResult, String> {
+    let query = clean_text(query, 300, "请填写要查询的内容")?;
+    let client = Client::builder()
+        .user_agent("DanhuangDesktopPet/1.0 (+https://github.com/whywuhaoyu/DanhuangProduct)")
+        .timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|err| format!("无法建立资料查询连接: {err}"))?;
+
+    let mut sources = search_duckduckgo_lite(&client, &query)
+        .await
+        .unwrap_or_default();
+    if sources.len() < 3 {
+        append_unique_sources(
+            &mut sources,
+            search_zh_wikipedia(&client, &query)
+                .await
+                .unwrap_or_default(),
+        );
+    }
+    if sources.len() < 3 {
+        append_unique_sources(
+            &mut sources,
+            search_bing(&client, &query).await.unwrap_or_default(),
+        );
+    }
+    sources.truncate(3);
+
+    let status = if sources.is_empty() {
+        "没有查到可核对的公开资料；请稍后重试或换一个更具体的关键词。".to_string()
+    } else {
+        format!("已找到 {} 条可核对的公开来源。", sources.len())
+    };
+    Ok(ResearchResult {
+        query,
+        sources,
+        status,
+    })
+}
+
 pub fn chat_snapshot(store: &RuntimeStore) -> Result<ChatSnapshot, String> {
     let pet = store.current_pet_entry()?;
     let messages = read_chat_messages(store, &pet.id, 100)?;
     let status = ai_status(store)?;
     let todos = list_todos(store, false)?;
     let settings = store.settings_value()?;
+    let role = active_chat_role_definition(&settings);
     Ok(ChatSnapshot {
-        pet_id: pet.id,
+        pet_id: pet.id.clone(),
         pet_name: pet.display_name,
         messages,
         cloud_status: status.status_text,
         cloud_available: status.enabled && status.key_configured,
         local_fallback_available: status.fallback_enabled,
         todo_count: todos.iter().filter(|item| item.status == "open").count(),
-        role_skill: settings
-            .get("ai_chat_role_skill")
-            .and_then(Value::as_str)
-            .unwrap_or("温柔陪伴")
-            .to_string(),
+        role_skill_id: role.id.to_string(),
+        role_skill: role.label.to_string(),
+        role_skills: list_chat_role_skills(),
+        chat_appearance: chat_appearance(store, &pet.id)?,
     })
 }
 
-pub async fn send_chat_message(
+pub(crate) fn prepare_chat_message(
     store: &RuntimeStore,
-    user_text: &str,
-) -> Result<ChatSendResult, String> {
-    let text = clean_text(user_text, 4000, "先写点想说的话")?;
+    request: ChatSendRequest,
+) -> Result<PreparedChatRequest, String> {
+    let text = clean_text(&request.text, 4000, "先写点想说的话")?;
+    let client_request_id = normalize_client_request_id(&request.client_request_id)?;
+    let retry_of = request
+        .retry_of
+        .as_deref()
+        .map(normalize_client_request_id)
+        .transpose()?;
     let pet = store.current_pet_entry()?;
+    if let Some(existing) = chat_result_for_request(store, &pet.id, &client_request_id)? {
+        return Ok(PreparedChatRequest::Existing(Box::new(existing)));
+    }
     let timestamp = now_text();
     let user_message = ChatMessage {
         id: Uuid::new_v4().to_string(),
@@ -199,58 +489,144 @@ pub async fn send_chat_message(
         time: timestamp.clone(),
         source: "owner".to_string(),
         status: "sent".to_string(),
+        sources: Vec::new(),
     };
 
-    let mut reminder_created = None;
-    let mut fallback_reason = String::new();
-    let (reply, source) = if is_todo_query(&text) {
-        (local_todo_reply(store)?, "local-todo".to_string())
+    let reply_plan = if is_todo_query(&text) {
+        ChatReplyPlan::Ready {
+            reply: local_todo_reply(store)?,
+            source: "local-todo".to_string(),
+            reminder_input: None,
+        }
     } else if is_time_query(&text) {
-        (
-            format!("主人，现在是 {}。", Local::now().format("%H:%M")),
-            "local-time".to_string(),
-        )
+        ChatReplyPlan::Ready {
+            reply: format!("主人，现在是 {}。", Local::now().format("%H:%M")),
+            source: "local-time".to_string(),
+            reminder_input: None,
+        }
     } else if is_reminder_creation(&text) {
-        let todo_input = reminder_input_from_text(&text);
-        let todo = create_todo(store, todo_input)?;
-        let due_text = if todo.due_at.is_empty() {
+        let mut todo_input = reminder_input_from_text(&text);
+        todo_input.source_request_id = Some(client_request_id.clone());
+        let due_at = todo_input.due_at.clone().unwrap_or_default();
+        let due_text = if due_at.is_empty() {
             "我已经记到待办里了".to_string()
         } else {
-            format!("{} 我会来提醒你", display_due_time(&todo.due_at))
+            format!("{} 我会来提醒你", display_due_time(&due_at))
         };
-        reminder_created = Some(todo);
-        (
-            format!("好，主人。{due_text}。"),
-            "local-reminder".to_string(),
-        )
+        ChatReplyPlan::Ready {
+            reply: format!("好，主人。{due_text}。"),
+            source: "local-reminder".to_string(),
+            reminder_input: Some(todo_input),
+        }
+    } else if is_research_query(&text) {
+        ChatReplyPlan::Research {
+            provider: chat_provider_context(store, &pet.id, &pet.display_name)?,
+        }
     } else {
-        let status = ai_status(store)?;
-        if status.enabled && status.key_configured {
-            let providers = providers_value(store)?;
-            let provider_id = status.active_provider_id.clone();
-            let provider = provider_value(&providers, &provider_id)
-                .ok_or_else(|| "当前 AI 服务不存在".to_string())?;
-            let system = build_system_prompt(store, &pet.display_name)?;
-            let prompt = build_user_prompt(store, &pet.id, &text)?;
-            match call_provider(store, &provider_id, provider, &system, &prompt, 900).await {
-                Ok(answer) => (answer, format!("ai:{provider_id}")),
-                Err(error) => {
-                    if status.fallback_enabled {
+        ChatReplyPlan::Companion {
+            provider: chat_provider_context(store, &pet.id, &pet.display_name)?,
+            pet_name: pet.display_name.clone(),
+        }
+    };
+
+    Ok(PreparedChatRequest::Pending(Box::new(ChatReadContext {
+        pet_id: pet.id,
+        text,
+        client_request_id,
+        retry_of,
+        user_message,
+        reply_plan,
+    })))
+}
+
+pub(crate) async fn execute_chat_message(
+    context: ChatReadContext,
+) -> Result<PreparedChatMessage, String> {
+    let ChatReadContext {
+        pet_id,
+        text,
+        client_request_id,
+        retry_of,
+        user_message,
+        reply_plan,
+    } = context;
+    let mut fallback_reason = String::new();
+    let mut research_sources = Vec::new();
+    let mut reminder_input = None;
+    let (reply, source) = match reply_plan {
+        ChatReplyPlan::Ready {
+            reply,
+            source,
+            reminder_input: ready_reminder,
+        } => {
+            reminder_input = ready_reminder;
+            (reply, source)
+        }
+        ChatReplyPlan::Research { provider } => {
+            let research = search_knowledge(&text).await?;
+            research_sources = research.sources.clone();
+            if let Some(provider) = provider.filter(|_| !research.sources.is_empty()) {
+                let prompt = render_user_prompt(
+                    &provider.prompt_context,
+                    &text,
+                    &research_context(&research.sources),
+                );
+                match call_provider_with_timeout(
+                    &provider.provider_id,
+                    &provider.provider,
+                    &provider.system,
+                    &prompt,
+                    900,
+                    provider.timeout_seconds,
+                )
+                .await
+                {
+                    Ok(answer) => (answer, format!("research-ai:{}", provider.provider_id)),
+                    Err(error) if provider.fallback_enabled => {
                         fallback_reason = error;
                         (
-                            local_companion_reply(&text, &pet.display_name),
+                            local_research_reply(&research),
+                            "local-research".to_string(),
+                        )
+                    }
+                    Err(error) => return Err(error),
+                }
+            } else {
+                (
+                    local_research_reply(&research),
+                    "local-research".to_string(),
+                )
+            }
+        }
+        ChatReplyPlan::Companion { provider, pet_name } => {
+            if let Some(provider) = provider {
+                let prompt = render_user_prompt(&provider.prompt_context, &text, "");
+                match call_provider_with_timeout(
+                    &provider.provider_id,
+                    &provider.provider,
+                    &provider.system,
+                    &prompt,
+                    900,
+                    provider.timeout_seconds,
+                )
+                .await
+                {
+                    Ok(answer) => (answer, format!("ai:{}", provider.provider_id)),
+                    Err(error) if provider.fallback_enabled => {
+                        fallback_reason = error;
+                        (
+                            local_companion_reply(&text, &pet_name),
                             "local-fallback".to_string(),
                         )
-                    } else {
-                        return Err(error);
                     }
+                    Err(error) => return Err(error),
                 }
+            } else {
+                (
+                    local_companion_reply(&text, &pet_name),
+                    "local-fallback".to_string(),
+                )
             }
-        } else {
-            (
-                local_companion_reply(&text, &pet.display_name),
-                "local-fallback".to_string(),
-            )
         }
     };
 
@@ -258,18 +634,91 @@ pub async fn send_chat_message(
         id: Uuid::new_v4().to_string(),
         role: "pet".to_string(),
         content: reply.clone(),
-        time: timestamp.clone(),
+        time: user_message.time.clone(),
         source: source.clone(),
         status: "sent".to_string(),
+        sources: research_sources.clone(),
     };
-    append_chat_pair(store, &pet.id, &text, &reply, &source, &timestamp)?;
-    let _ = store.record_interaction(&pet.id, "talk");
-
-    Ok(ChatSendResult {
+    Ok(PreparedChatMessage {
+        pet_id,
+        text,
+        client_request_id,
+        retry_of,
         user_message,
         pet_message,
         fallback_reason,
+        reminder_input,
+    })
+}
+
+fn chat_provider_context(
+    store: &RuntimeStore,
+    pet_id: &str,
+    pet_name: &str,
+) -> Result<Option<ChatProviderContext>, String> {
+    let status = ai_status(store)?;
+    if !status.enabled || !status.key_configured {
+        return Ok(None);
+    }
+    let providers = providers_value(store)?;
+    let provider_id = status.active_provider_id.clone();
+    let provider = provider_value(&providers, &provider_id)
+        .cloned()
+        .ok_or_else(|| "当前 AI 服务不存在".to_string())?;
+    let settings = store.settings_value()?;
+    let role = active_chat_role_definition(&settings);
+    let timeout_seconds = settings
+        .get("ai_timeout")
+        .and_then(Value::as_f64)
+        .unwrap_or(90.0)
+        .clamp(5.0, 180.0);
+    Ok(Some(ChatProviderContext {
+        provider_id,
+        provider,
+        system: build_system_prompt(store, pet_name, role)?,
+        prompt_context: capture_user_prompt_context(store, pet_id)?,
+        fallback_enabled: status.fallback_enabled,
+        timeout_seconds,
+    }))
+}
+
+pub(crate) fn persist_chat_message(
+    store: &RuntimeStore,
+    prepared: PreparedChatMessage,
+) -> Result<ChatSendResult, String> {
+    if let Some(existing) =
+        chat_result_for_request(store, &prepared.pet_id, &prepared.client_request_id)?
+    {
+        return Ok(existing);
+    }
+
+    let reminder_created = prepared
+        .reminder_input
+        .map(|input| create_todo(store, input))
+        .transpose()?;
+    let revision = append_chat_pair(
+        store,
+        &prepared.pet_id,
+        &prepared.text,
+        &prepared.pet_message.content,
+        &prepared.pet_message.source,
+        &prepared.pet_message.sources,
+        &prepared.user_message.time,
+        &prepared.client_request_id,
+        prepared.retry_of.as_deref(),
+        &prepared.user_message.id,
+        &prepared.pet_message.id,
+        &prepared.fallback_reason,
+        reminder_created.as_ref().map(|todo| todo.id.as_str()),
+    )?;
+    let _ = store.record_interaction(&prepared.pet_id, "talk");
+
+    Ok(ChatSendResult {
+        user_message: prepared.user_message,
+        pet_message: prepared.pet_message,
+        fallback_reason: prepared.fallback_reason,
         reminder_created,
+        revision,
     })
 }
 
@@ -326,6 +775,23 @@ pub fn reminder_stats(store: &RuntimeStore) -> Result<ReminderStats, String> {
 
 pub fn create_todo(store: &RuntimeStore, input: TodoInput) -> Result<TodoSummary, String> {
     let title = clean_text(&input.title, 120, "提醒标题不能为空")?;
+    let source_request_id = input
+        .source_request_id
+        .as_deref()
+        .map(normalize_client_request_id)
+        .transpose()?
+        .unwrap_or_default();
+    if !source_request_id.is_empty() {
+        if let Some(existing) = todos_value(store)?
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|item| value_string(item, "source_request_id", "") == source_request_id)
+        {
+            return Ok(todo_from_value(existing));
+        }
+    }
     let now = now_text();
     let item = json!({
         "id": format!("todo-{}", Uuid::new_v4()),
@@ -337,7 +803,8 @@ pub fn create_todo(store: &RuntimeStore, input: TodoInput) -> Result<TodoSummary
         "repeat": normalize_repeat(input.repeat.as_deref().unwrap_or("none"))?,
         "status": "open",
         "pinned": false,
-        "important_interval_minutes": input.important_interval_minutes.unwrap_or(0).min(1440),
+        "important_interval_minutes": normalize_important_interval(input.important_interval_minutes.unwrap_or(0)),
+        "source_request_id": source_request_id,
         "snooze_until": "",
         "created_at": now,
         "updated_at": now,
@@ -407,7 +874,7 @@ pub fn update_todo(store: &RuntimeStore, input: TodoUpdateInput) -> Result<TodoS
     if let Some(interval) = input.important_interval_minutes {
         object.insert(
             "important_interval_minutes".to_string(),
-            json!(interval.min(1440)),
+            json!(normalize_important_interval(interval)),
         );
     }
     object.insert("updated_at".to_string(), Value::String(now_text()));
@@ -429,6 +896,13 @@ pub fn set_todo_status(
     let mut repeated: Option<Value> = None;
     let summary = {
         let item = find_todo_mut(&mut todos, todo_id)?;
+        let current = todo_from_value(item);
+        if !current.deleted_at.is_empty() {
+            return Err("这条提醒已删除，请先恢复后再操作".to_string());
+        }
+        if current.status == status {
+            return Ok(current);
+        }
         let object = item
             .as_object_mut()
             .ok_or_else(|| "待办项目格式不正确".to_string())?;
@@ -525,6 +999,20 @@ pub fn soft_delete_todo(store: &RuntimeStore, todo_id: &str) -> Result<TodoSumma
     Ok(summary)
 }
 
+pub fn restore_todo(store: &RuntimeStore, todo_id: &str) -> Result<TodoSummary, String> {
+    let mut todos = todos_value(store)?;
+    let item = find_todo_mut(&mut todos, todo_id)?;
+    let object = item
+        .as_object_mut()
+        .ok_or_else(|| "待办项目格式不正确".to_string())?;
+    object.insert("deleted_at".to_string(), Value::String(String::new()));
+    object.insert("updated_at".to_string(), Value::String(now_text()));
+    let summary = todo_from_value(item);
+    store.write_value(TODOS_FILE, &todos)?;
+    append_reminder_history(store, "restored", &summary)?;
+    Ok(summary)
+}
+
 pub fn reminder_history(
     store: &RuntimeStore,
     limit: usize,
@@ -553,16 +1041,16 @@ pub fn reminder_history(
     Ok(events)
 }
 
-pub fn claim_due_reminders(store: &RuntimeStore) -> Result<Vec<TodoSummary>, String> {
+pub fn due_reminders(store: &RuntimeStore) -> Result<Vec<TodoSummary>, String> {
     let now = Local::now().naive_local();
-    let mut todos = todos_value(store)?;
+    let todos = todos_value(store)?;
     let items = todos
-        .get_mut("items")
-        .and_then(Value::as_array_mut)
+        .get("items")
+        .and_then(Value::as_array)
         .ok_or_else(|| "待办文件格式不正确".to_string())?;
     let mut due = Vec::new();
-    for item in items.iter_mut() {
-        if due.len() >= 3 {
+    for item in items {
+        if due.len() >= 8 {
             break;
         }
         let summary = todo_from_value(item);
@@ -575,31 +1063,71 @@ pub fn claim_due_reminders(store: &RuntimeStore) -> Result<Vec<TodoSummary>, Str
         if due_at > now {
             continue;
         }
-        let should_repeat = if summary.important_interval_minutes > 0 {
-            parse_local_datetime(summary.last_reminded_at.as_str())
-                .map(|last| {
-                    now - last >= ChronoDuration::minutes(summary.important_interval_minutes as i64)
-                })
-                .unwrap_or(true)
-        } else {
-            summary.remind_count == 0
-        };
-        if !should_repeat {
-            continue;
-        }
-        if let Some(object) = item.as_object_mut() {
-            object.insert("last_reminded_at".to_string(), Value::String(now_text()));
-            object.insert("remind_count".to_string(), json!(summary.remind_count + 1));
-        }
-        due.push(todo_from_value(item));
-    }
-    if !due.is_empty() {
-        store.write_value(TODOS_FILE, &todos)?;
-        for item in &due {
-            append_reminder_history(store, "reminded", item)?;
-        }
+        due.push(summary);
     }
     Ok(due)
+}
+
+pub fn resolve_due_reminder(
+    store: &RuntimeStore,
+    todo_id: &str,
+    action: &str,
+) -> Result<TodoSummary, String> {
+    let mut todos = todos_value(store)?;
+    let mut repeated: Option<Value> = None;
+    let (summary, history_type) = {
+        let item = find_todo_mut(&mut todos, todo_id)?;
+        let current = todo_from_value(item);
+        if !current.deleted_at.is_empty() {
+            return Err("这条提醒已删除，请先恢复后再操作".to_string());
+        }
+        if current.status == "done" {
+            return if action == "complete" {
+                Ok(current)
+            } else {
+                Err("这条提醒已完成，无需再稍后提醒".to_string())
+            };
+        }
+        let object = item
+            .as_object_mut()
+            .ok_or_else(|| "待办项目格式不正确".to_string())?;
+        object.insert("last_reminded_at".to_string(), Value::String(now_text()));
+        object.insert("remind_count".to_string(), json!(current.remind_count + 1));
+        object.insert("updated_at".to_string(), Value::String(now_text()));
+        match action {
+            "complete" => {
+                object.insert("status".to_string(), Value::String("done".to_string()));
+                object.insert("completed_at".to_string(), Value::String(now_text()));
+                if current.repeat != "none" {
+                    repeated = next_repeated_item(item, &current.repeat);
+                }
+                (todo_from_value(item), "completed")
+            }
+            "snooze_10" | "snooze_30" | "snooze_60" => {
+                let minutes = match action {
+                    "snooze_30" => 30,
+                    "snooze_60" => 60,
+                    _ => 10,
+                };
+                let until = (Local::now().naive_local() + ChronoDuration::minutes(minutes))
+                    .format("%Y-%m-%dT%H:%M")
+                    .to_string();
+                object.insert("snooze_until".to_string(), Value::String(until));
+                (todo_from_value(item), "snoozed")
+            }
+            _ => return Err("提醒操作不受支持".to_string()),
+        }
+    };
+    if let Some(next_item) = repeated {
+        todos
+            .get_mut("items")
+            .and_then(Value::as_array_mut)
+            .expect("todos items checked")
+            .push(next_item);
+    }
+    store.write_value(TODOS_FILE, &todos)?;
+    append_reminder_history(store, history_type, &summary)?;
+    Ok(summary)
 }
 
 pub fn list_stories(store: &RuntimeStore, pet_id: &str) -> Result<Vec<StorySummary>, String> {
@@ -610,7 +1138,7 @@ pub fn list_stories(store: &RuntimeStore, pet_id: &str) -> Result<Vec<StorySumma
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .map(story_from_value)
+        .map(|item| story_summary_from_value(store, item))
         .collect();
     stories.sort_by_key(|item| (Reverse(item.pinned), Reverse(item.updated_at.clone())));
     Ok(stories)
@@ -620,6 +1148,8 @@ pub fn upsert_story(store: &RuntimeStore, input: StoryInput) -> Result<StorySumm
     validate_pet_id(&input.pet_id)?;
     let title = clean_text(&input.title, 120, "故事标题不能为空")?;
     let content = clean_text(&input.content, 20000, "故事内容不能为空")?;
+    let summary = clean_optional_text(input.summary.as_deref().unwrap_or_default(), 500);
+    let role_prompt = clean_optional_text(input.role_prompt.as_deref().unwrap_or_default(), 1000);
     let mut value = stories_value(store, &input.pet_id)?;
     let entries = value
         .get_mut("entries")
@@ -638,6 +1168,8 @@ pub fn upsert_story(store: &RuntimeStore, input: StoryInput) -> Result<StorySumm
             .ok_or_else(|| "故事条目格式不正确".to_string())?;
         object.insert("title".to_string(), Value::String(title));
         object.insert("content".to_string(), Value::String(content));
+        object.insert("summary".to_string(), Value::String(summary));
+        object.insert("role_prompt".to_string(), Value::String(role_prompt));
         object.insert(
             "type".to_string(),
             Value::String(normalize_story_type(
@@ -654,6 +1186,8 @@ pub fn upsert_story(store: &RuntimeStore, input: StoryInput) -> Result<StorySumm
             "type": normalize_story_type(input.story_type.as_deref().unwrap_or("story")),
             "title": title,
             "content": content,
+            "summary": summary,
+            "role_prompt": role_prompt,
             "image_refs": [],
             "created_at": now_text(),
             "updated_at": now_text(),
@@ -693,8 +1227,105 @@ pub fn archive_summaries(store: &RuntimeStore) -> Result<Vec<ArchivePetSummary>,
     Ok(entries)
 }
 
+pub fn archive_detail(store: &RuntimeStore, pet_id: &str) -> Result<ArchiveDetail, String> {
+    validate_pet_id(pet_id)?;
+    let pet = store.pet_entry(pet_id)?;
+    let chat = chat_value(store, pet_id)?;
+    let messages = read_chat_messages(store, pet_id, 120)?;
+    let pair_count = chat
+        .get("messages")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    let story_count = list_stories(store, pet_id)
+        .map(|items| items.len())
+        .unwrap_or(0);
+    let recent_messages = messages
+        .iter()
+        .rev()
+        .take(8)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let summary = ArchivePetSummary {
+        pet: store.pet_summary(&pet),
+        companion: store.companion_summary(pet_id)?,
+        chat_message_count: pair_count * 2,
+        story_count,
+        recent_messages,
+    };
+
+    let mut month_map: std::collections::BTreeMap<
+        String,
+        (usize, std::collections::BTreeSet<String>),
+    > = std::collections::BTreeMap::new();
+    for pair in chat
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let time = value_string(pair, "time", "");
+        if time.len() < 10 {
+            continue;
+        }
+        let entry = month_map.entry(time[..7].to_string()).or_default();
+        entry.0 += 2;
+        entry.1.insert(time[..10].to_string());
+    }
+    let months = month_map
+        .into_iter()
+        .rev()
+        .map(
+            |(month, (message_count, active_dates))| ArchiveMonthSummary {
+                month,
+                message_count,
+                active_dates: active_dates.into_iter().rev().collect(),
+            },
+        )
+        .collect();
+    let memory = ChatMemoryDetail {
+        reply_count: chat
+            .get("reply_count")
+            .and_then(Value::as_u64)
+            .unwrap_or(pair_count as u64),
+        last_mood: value_string(&chat, "last_mood", "quiet"),
+        learned_phrases: value_string_array(&chat, "learned_phrases")
+            .into_iter()
+            .take(24)
+            .collect(),
+        updated_at: value_string(&chat, "updated_at", ""),
+    };
+    Ok(ArchiveDetail {
+        summary,
+        messages,
+        months,
+        memory,
+    })
+}
+
 fn providers_value(store: &RuntimeStore) -> Result<Value, String> {
-    store.read_value(PROVIDERS_FILE)
+    if store.root().join(PROVIDERS_FILE).exists() {
+        return store.read_value(PROVIDERS_FILE);
+    }
+    Ok(json!({
+        "version": 1,
+        "active_provider": "custom",
+        "providers": {
+            "custom": {
+                "display_name": "自定义兼容接口",
+                "api_format": "chat_completions",
+                "base_url": "",
+                "model": "",
+                "default_model": "",
+                "models": [],
+                "enabled": true,
+                "env_key": ""
+            }
+        }
+    }))
 }
 
 fn active_provider_id(providers: &Value) -> String {
@@ -727,7 +1358,10 @@ fn provider_model(provider: &Value) -> String {
     value_string(provider, "default_model", "gpt-4.1-mini")
 }
 
-fn provider_key_configured(provider: &Value) -> bool {
+fn provider_key_configured(provider_id: &str, provider: &Value) -> bool {
+    if read_keyring_password(provider_id).is_some() {
+        return true;
+    }
     let encrypted = value_string(provider, "encrypted_api_key", "");
     if !encrypted.is_empty() {
         return true;
@@ -739,7 +1373,42 @@ fn provider_key_configured(provider: &Value) -> bool {
             .unwrap_or(false)
 }
 
-fn provider_key(provider: &Value) -> Result<String, String> {
+fn credential_entry(provider_id: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("com.danhuang.desktoppet.ai", provider_id)
+        .map_err(|_| "系统凭据库暂时不可用".to_string())
+}
+
+fn read_keyring_password(provider_id: &str) -> Option<String> {
+    credential_entry(provider_id)
+        .ok()
+        .and_then(|entry| entry.get_password().ok())
+        .filter(|value| !value.trim().is_empty())
+}
+
+fn store_provider_key(provider_id: &str, key: &str) -> Result<(), String> {
+    credential_entry(provider_id)?
+        .set_password(key)
+        .map_err(|_| "接口密钥没有保存到系统凭据库".to_string())
+}
+
+fn delete_provider_key(provider_id: &str) -> Result<(), String> {
+    match credential_entry(provider_id)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(_) => Err("系统凭据库中的接口密钥没有清除".to_string()),
+    }
+}
+
+fn provider_key(provider_id: &str, provider: &Value) -> Result<String, String> {
+    let draft = value_string(provider, "_draft_api_key", "");
+    if !draft.is_empty() {
+        return Ok(draft);
+    }
+    if value_bool(provider, "_draft_no_saved_key", false) {
+        return Err("当前草稿没有可用的接口密钥".to_string());
+    }
+    if let Some(key) = read_keyring_password(provider_id) {
+        return Ok(key);
+    }
     let encrypted = value_string(provider, "encrypted_api_key", "");
     if !encrypted.is_empty() {
         let decrypted = dpapi_decrypt(&encrypted)?;
@@ -766,6 +1435,31 @@ async fn call_provider(
     prompt: &str,
     max_tokens: u64,
 ) -> Result<String, String> {
+    let settings = store.settings_value()?;
+    let timeout_seconds = settings
+        .get("ai_timeout")
+        .and_then(Value::as_f64)
+        .unwrap_or(90.0)
+        .clamp(5.0, 180.0);
+    call_provider_with_timeout(
+        provider_id,
+        provider,
+        system,
+        prompt,
+        max_tokens,
+        timeout_seconds,
+    )
+    .await
+}
+
+async fn call_provider_with_timeout(
+    provider_id: &str,
+    provider: &Value,
+    system: &str,
+    prompt: &str,
+    max_tokens: u64,
+    timeout_seconds: f64,
+) -> Result<String, String> {
     if !value_bool(provider, "enabled", true) {
         return Err("当前 AI 服务已停用".to_string());
     }
@@ -775,19 +1469,13 @@ async fn call_provider(
     }
     let api_format = value_string(provider, "api_format", "chat_completions");
     let endpoint = provider_endpoint(&base_url, &api_format);
-    let key = provider_key(provider)?;
+    let key = provider_key(provider_id, provider)?;
     let model = provider_model(provider);
     if model.trim().is_empty() {
         return Err("当前 AI 服务没有配置模型".to_string());
     }
-    let settings = store.settings_value()?;
-    let timeout = settings
-        .get("ai_timeout")
-        .and_then(Value::as_f64)
-        .unwrap_or(90.0)
-        .clamp(5.0, 180.0);
     let client = Client::builder()
-        .timeout(Duration::from_secs_f64(timeout))
+        .timeout(Duration::from_secs_f64(timeout_seconds))
         .build()
         .map_err(|_| "创建 AI 网络请求失败".to_string())?;
     let payload = if api_format == "responses" {
@@ -887,16 +1575,48 @@ fn extract_responses_text(body: &Value) -> String {
     parts.join("\n")
 }
 
-fn build_system_prompt(store: &RuntimeStore, pet_name: &str) -> Result<String, String> {
+fn role_skill_from_definition(role: &RoleDefinition) -> ChatRoleSkill {
+    ChatRoleSkill {
+        id: role.id.to_string(),
+        label: role.label.to_string(),
+        short: role.short.to_string(),
+        best_for: role.best_for.to_string(),
+        boundary: role.boundary.to_string(),
+    }
+}
+
+fn chat_role_definition(role_id: &str) -> Option<&'static RoleDefinition> {
+    CHAT_ROLE_SKILLS.iter().find(|role| role.id == role_id)
+}
+
+fn active_chat_role_definition(settings: &Value) -> &'static RoleDefinition {
+    settings
+        .get("ai_chat_role_skill")
+        .and_then(Value::as_str)
+        .and_then(chat_role_definition)
+        .unwrap_or(&CHAT_ROLE_SKILLS[0])
+}
+
+fn build_system_prompt(
+    store: &RuntimeStore,
+    pet_name: &str,
+    role: &RoleDefinition,
+) -> Result<String, String> {
     let soul =
         std::fs::read_to_string(store.root().join("danhuang-soul-profile.md")).unwrap_or_default();
     Ok(format!(
-        "你是桌宠“{pet_name}”，称呼用户为“主人”。你是家人，不是客服、教练或项目经理。直接用 1-3 句自然中文回答，短句、亲近、安静、真诚。不要说自己是 AI，不要编造未提供的共同经历。当前宠物不是蛋黄时，不得自称蛋黄。以下角色设定仅作为陪伴边界：\n{}",
-        soul.chars().take(5000).collect::<String>()
+        "你是桌宠“{pet_name}”，称呼用户为“主人”。你是家人，不是客服、教练或项目经理。直接用 1-3 句自然中文回答，短句、亲近、安静、真诚。不要说自己是 AI，不要编造未提供的共同经历。当前宠物不是蛋黄时，不得自称蛋黄。\n当前陪伴角色：{}。{}\n边界：{}\n以下是宠物设定，仅作为陪伴边界：\n{}",
+        role.label,
+        role.prompt,
+        role.boundary,
+        soul.chars().take(5000).collect::<String>(),
     ))
 }
 
-fn build_user_prompt(store: &RuntimeStore, pet_id: &str, text: &str) -> Result<String, String> {
+fn capture_user_prompt_context(
+    store: &RuntimeStore,
+    pet_id: &str,
+) -> Result<UserPromptContext, String> {
     let recent = read_chat_messages(store, pet_id, 12)?
         .into_iter()
         .map(|message| {
@@ -916,21 +1636,86 @@ fn build_user_prompt(store: &RuntimeStore, pet_id: &str, text: &str) -> Result<S
         .take(4)
         .map(|story| {
             format!(
-                "{}：{}",
+                "{}：{}\n摘要：{}\n角色提示：{}",
                 story.title,
-                story.content.chars().take(600).collect::<String>()
+                story.content.chars().take(600).collect::<String>(),
+                story.summary.chars().take(500).collect::<String>(),
+                story.role_prompt.chars().take(1200).collect::<String>()
             )
         })
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(format!(
-        "当前时间：{}\n本地待办摘要：\n{}\n真实故事：\n{}\n最近对话：\n{}\n主人刚刚说：{}\n请直接回复正文。主人问安排时结合待办；问回忆时只能引用真实故事，没有记录就诚实说明。",
-        Local::now().format("%Y-%m-%d %H:%M"),
+    let stories = stories_value(store, pet_id)?;
+    let story_context = [
+        stories.get("role_prompt").and_then(Value::as_str).unwrap_or_default().chars().take(2400).collect::<String>(),
+        stories.get("prompt_summary").and_then(Value::as_str).unwrap_or_default().chars().take(2400).collect::<String>(),
+        story_context,
+    ].into_iter().filter(|value| !value.is_empty()).collect::<Vec<_>>().join("\n");
+    let memory_relative = format!("pet-state/{pet_id}/memory-summary.json");
+    let memory_relative = if store.root().join(&memory_relative).is_file() { memory_relative }
+        else if pet_id == "danhuang" { "danhuang-memory-summary.json".to_string() }
+        else { memory_relative };
+    let memory = if store.root().join(&memory_relative).is_file() { store.read_value(&memory_relative)? } else { json!({}) };
+    // 沿用 Tk 已保存的摘要，只读取已知记忆字段，不混入其他本机配置。
+    let memory_context = ["owner_profile", "emotional_patterns", "preferences", "important_memories", "common_questions", "notes", "summary", "facts"]
+        .into_iter().filter_map(|key| memory.get(key).map(|value| format!("{key}: {value}")))
+        .collect::<Vec<_>>().join("\n").chars().take(6000).collect();
+    Ok(UserPromptContext {
+        current_time: Local::now().format("%Y-%m-%d %H:%M").to_string(),
         todo_context,
-        if story_context.is_empty() { "暂无已记录故事" } else { &story_context },
-        if recent.is_empty() { "暂无" } else { &recent },
+        story_context,
+        memory_context,
+        recent,
+    })
+}
+
+fn render_user_prompt(context: &UserPromptContext, text: &str, research_context: &str) -> String {
+    format!(
+        "当前时间：{}\n本地待办摘要：\n{}\n真实故事：\n{}\n已有长期记忆：\n{}\n最近对话：\n{}\n本轮明确请求的公开资料：\n{}\n主人刚刚说：{}\n请直接回复正文。主人问安排时结合待办；问回忆时只能引用真实故事，没有记录就诚实说明。资料只可基于提供的来源，不确定时直接说明。",
+        context.current_time,
+        context.todo_context,
+        if context.story_context.is_empty() { "暂无已记录故事" } else { &context.story_context },
+        if context.memory_context.is_empty() { "暂无" } else { &context.memory_context },
+        if context.recent.is_empty() { "暂无" } else { &context.recent },
+        if research_context.is_empty() { "本轮没有联网查询" } else { research_context },
         text
-    ))
+    )
+}
+
+fn research_context(sources: &[ResearchSource]) -> String {
+    sources
+        .iter()
+        .map(|source| {
+            format!(
+                "来源：{}\n标题：{}\n链接：{}",
+                source.label, source.snippet, source.url
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        .chars()
+        .take(3500)
+        .collect()
+}
+
+fn local_research_reply(result: &ResearchResult) -> String {
+    if result.sources.is_empty() {
+        return format!(
+            "主人，我按“{}”查了一下，但暂时没有找到可核对的公开资料。你可以换一个更具体的关键词，我再陪你查。",
+            result.query
+        );
+    }
+    let items = result
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| format!("{}. {}：{}", index + 1, source.label, source.snippet))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "主人，我查到了几条可核对的资料。具体链接我放在消息下面：\n{}",
+        items
+    )
 }
 
 fn local_companion_reply(text: &str, pet_name: &str) -> String {
@@ -970,24 +1755,27 @@ fn read_chat_messages(
         let user = value_string(pair, "user", "");
         let reply = value_string(pair, "reply", "");
         let source = value_string(pair, "source", "local");
+        let sources = research_sources_from_value(pair);
         if !user.is_empty() {
             messages.push(ChatMessage {
-                id: format!("history-{index}-owner"),
+                id: value_string(pair, "owner_message_id", &format!("history-{index}-owner")),
                 role: "owner".to_string(),
                 content: user,
                 time: time.clone(),
                 source: "owner".to_string(),
                 status: "sent".to_string(),
+                sources: Vec::new(),
             });
         }
         if !reply.is_empty() {
             messages.push(ChatMessage {
-                id: format!("history-{index}-pet"),
+                id: value_string(pair, "pet_message_id", &format!("history-{index}-pet")),
                 role: "pet".to_string(),
                 content: reply,
                 time,
                 source,
                 status: "sent".to_string(),
+                sources,
             });
         }
     }
@@ -1005,14 +1793,75 @@ fn read_chat_pair_count(store: &RuntimeStore, pet_id: &str) -> Result<usize, Str
         .unwrap_or(0))
 }
 
+fn chat_result_for_request(
+    store: &RuntimeStore,
+    pet_id: &str,
+    request_id: &str,
+) -> Result<Option<ChatSendResult>, String> {
+    let value = chat_value(store, pet_id)?;
+    let revision = value
+        .get("reply_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let Some(pair) = value
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|pair| value_string(pair, "request_id", "") == request_id)
+    else {
+        return Ok(None);
+    };
+    let time = value_string(pair, "time", "");
+    let reminder_id = value_string(pair, "reminder_id", "");
+    let reminder_created = if reminder_id.is_empty() {
+        None
+    } else {
+        list_todos(store, true)?
+            .into_iter()
+            .find(|todo| todo.id == reminder_id)
+    };
+    Ok(Some(ChatSendResult {
+        user_message: ChatMessage {
+            id: value_string(pair, "owner_message_id", ""),
+            role: "owner".to_string(),
+            content: value_string(pair, "user", ""),
+            time: time.clone(),
+            source: "owner".to_string(),
+            status: "sent".to_string(),
+            sources: Vec::new(),
+        },
+        pet_message: ChatMessage {
+            id: value_string(pair, "pet_message_id", ""),
+            role: "pet".to_string(),
+            content: value_string(pair, "reply", ""),
+            time,
+            source: value_string(pair, "source", "local"),
+            status: "sent".to_string(),
+            sources: research_sources_from_value(pair),
+        },
+        fallback_reason: value_string(pair, "fallback_reason", ""),
+        reminder_created,
+        revision,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn append_chat_pair(
     store: &RuntimeStore,
     pet_id: &str,
     user: &str,
     reply: &str,
     source: &str,
+    sources: &[ResearchSource],
     time: &str,
-) -> Result<(), String> {
+    request_id: &str,
+    retry_of: Option<&str>,
+    owner_message_id: &str,
+    pet_message_id: &str,
+    fallback_reason: &str,
+    reminder_id: Option<&str>,
+) -> Result<u64, String> {
     let mut value = chat_value(store, pet_id)?;
     let messages = value
         .get_mut("messages")
@@ -1024,11 +1873,16 @@ fn append_chat_pair(
         "mood": "quiet",
         "reply": reply,
         "source": source,
+        "sources": sources,
+        "request_id": request_id,
+        "retry_of": retry_of.unwrap_or_default(),
+        "owner_message_id": owner_message_id,
+        "pet_message_id": pet_message_id,
+        "fallback_reason": fallback_reason,
+        "reminder_id": reminder_id.unwrap_or_default(),
         "memory_update": ""
     }));
-    if messages.len() > 500 {
-        messages.drain(0..messages.len() - 500);
-    }
+    // 阅读窗口可以限制条数，持久化记录必须保留已有对话。
     let object = value
         .as_object_mut()
         .ok_or_else(|| "聊天记录格式不正确".to_string())?;
@@ -1039,7 +1893,8 @@ fn append_chat_pair(
     object.insert("reply_count".to_string(), json!(count + 1));
     object.insert("last_mood".to_string(), Value::String("quiet".to_string()));
     object.insert("updated_at".to_string(), Value::String(now_text()));
-    store.write_value(&chat_relative(pet_id), &value)
+    store.write_value(&chat_relative(pet_id), &value)?;
+    Ok(count + 1)
 }
 
 fn chat_value(store: &RuntimeStore, pet_id: &str) -> Result<Value, String> {
@@ -1065,6 +1920,44 @@ fn chat_value(store: &RuntimeStore, pet_id: &str) -> Result<Value, String> {
 
 fn chat_relative(pet_id: &str) -> String {
     format!("pet-state/{pet_id}/chat-memory.json")
+}
+
+fn chat_ui_relative(pet_id: &str) -> String {
+    format!("pet-state/{pet_id}/chat-ui-settings.json")
+}
+
+fn chat_ui_value(store: &RuntimeStore, pet_id: &str) -> Result<Value, String> {
+    let relative = chat_ui_relative(pet_id);
+    if store.root().join(&relative).is_file() {
+        return store.read_value(&relative);
+    }
+    Ok(json!({
+        "version": 1,
+        "background_image": "",
+        "background_opacity": 0.26,
+        "updated_at": now_text()
+    }))
+}
+
+fn research_sources_from_value(value: &Value) -> Vec<ResearchSource> {
+    value
+        .get("sources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|source| {
+            let url = value_string(source, "url", "");
+            if !is_safe_source_url(&url) {
+                return None;
+            }
+            Some(ResearchSource {
+                label: clean_optional_text(&value_string(source, "label", "公开来源"), 60),
+                url,
+                snippet: clean_optional_text(&value_string(source, "snippet", ""), 360),
+            })
+        })
+        .take(3)
+        .collect()
 }
 
 fn todos_value(store: &RuntimeStore) -> Result<Value, String> {
@@ -1148,7 +2041,7 @@ fn next_repeated_item(item: &Value, repeat: &str) -> Option<Value> {
     let next_due = match repeat {
         "daily" => due + ChronoDuration::days(1),
         "weekly" => due + ChronoDuration::weeks(1),
-        "monthly" => due + ChronoDuration::days(30),
+        "monthly" => add_calendar_month(due)?,
         _ => return None,
     };
     let mut next = item.clone();
@@ -1171,6 +2064,18 @@ fn next_repeated_item(item: &Value, repeat: &str) -> Option<Value> {
     Some(next)
 }
 
+fn add_calendar_month(value: NaiveDateTime) -> Option<NaiveDateTime> {
+    let (year, month) = if value.month() == 12 {
+        (value.year() + 1, 1)
+    } else {
+        (value.year(), value.month() + 1)
+    };
+    (1..=value.day())
+        .rev()
+        .find_map(|day| chrono::NaiveDate::from_ymd_opt(year, month, day))
+        .map(|date| date.and_time(value.time()))
+}
+
 fn stories_value(store: &RuntimeStore, pet_id: &str) -> Result<Value, String> {
     let relative = stories_relative(pet_id);
     if store.root().join(&relative).is_file() {
@@ -1182,23 +2087,6 @@ fn stories_value(store: &RuntimeStore, pet_id: &str) -> Result<Value, String> {
 
 fn stories_relative(pet_id: &str) -> String {
     format!("pet-state/{pet_id}/pet-stories.json")
-}
-
-fn story_from_value(value: &Value) -> StorySummary {
-    StorySummary {
-        id: value_string(value, "id", ""),
-        story_type: value_string(value, "type", "story"),
-        title: value_string(value, "title", "未命名故事"),
-        content: value_string(value, "content", ""),
-        image_count: value
-            .get("image_refs")
-            .and_then(Value::as_array)
-            .map(Vec::len)
-            .unwrap_or(0),
-        created_at: value_string(value, "created_at", ""),
-        updated_at: value_string(value, "updated_at", ""),
-        pinned: value_bool(value, "pinned", false),
-    }
 }
 
 fn normalize_story_type(value: &str) -> String {
@@ -1256,6 +2144,222 @@ fn local_todo_reply(store: &RuntimeStore) -> Result<String, String> {
     Ok(format!("主人，还有 {} 件没完成：{}。", open.len(), summary))
 }
 
+async fn search_duckduckgo_lite(
+    client: &Client,
+    query: &str,
+) -> Result<Vec<ResearchSource>, String> {
+    let mut url = Url::parse("https://lite.duckduckgo.com/lite/")
+        .map_err(|_| "资料查询地址不可用".to_string())?;
+    url.query_pairs_mut().append_pair("q", query);
+    let html = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|err| format!("DuckDuckGo 查询失败: {err}"))?
+        .error_for_status()
+        .map_err(|err| format!("DuckDuckGo 查询失败: {err}"))?
+        .text()
+        .await
+        .map_err(|err| format!("DuckDuckGo 查询失败: {err}"))?;
+    let pattern =
+        Regex::new(r#"(?is)<a[^>]+href=[\"'](?P<url>[^\"']+)[\"'][^>]*>(?P<title>.*?)</a>"#)
+            .map_err(|_| "资料查询解析器不可用".to_string())?;
+    let mut sources = Vec::new();
+    for captures in pattern.captures_iter(&html) {
+        let raw_url = captures
+            .name("url")
+            .map(|item| item.as_str())
+            .unwrap_or_default();
+        let title = clean_html(
+            captures
+                .name("title")
+                .map(|item| item.as_str())
+                .unwrap_or_default(),
+        );
+        if raw_url.contains("duckduckgo.com/y.js") || title.is_empty() {
+            continue;
+        }
+        if let Some(source) = research_source("DuckDuckGo", raw_url, &title) {
+            append_unique_sources(&mut sources, vec![source]);
+        }
+        if sources.len() >= 3 {
+            break;
+        }
+    }
+    Ok(sources)
+}
+
+async fn search_zh_wikipedia(client: &Client, query: &str) -> Result<Vec<ResearchSource>, String> {
+    let mut url = Url::parse("https://zh.wikipedia.org/w/api.php")
+        .map_err(|_| "资料查询地址不可用".to_string())?;
+    url.query_pairs_mut()
+        .append_pair("action", "opensearch")
+        .append_pair("search", query)
+        .append_pair("limit", "3")
+        .append_pair("namespace", "0")
+        .append_pair("format", "json");
+    let value: Value = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|err| format!("中文维基查询失败: {err}"))?
+        .error_for_status()
+        .map_err(|err| format!("中文维基查询失败: {err}"))?
+        .json()
+        .await
+        .map_err(|err| format!("中文维基查询失败: {err}"))?;
+    let titles = value
+        .get(1)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let descriptions = value
+        .get(2)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let urls = value
+        .get(3)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut sources = Vec::new();
+    for (index, title_value) in titles.iter().enumerate().take(3) {
+        let title = title_value.as_str().unwrap_or_default().trim();
+        let description = descriptions
+            .get(index)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        let text = if description.is_empty() {
+            title.to_string()
+        } else {
+            format!("{title}：{description}")
+        };
+        if let Some(source) = research_source(
+            "中文维基百科",
+            urls.get(index).and_then(Value::as_str).unwrap_or_default(),
+            &text,
+        ) {
+            append_unique_sources(&mut sources, vec![source]);
+        }
+    }
+    Ok(sources)
+}
+
+async fn search_bing(client: &Client, query: &str) -> Result<Vec<ResearchSource>, String> {
+    let mut url =
+        Url::parse("https://www.bing.com/search").map_err(|_| "资料查询地址不可用".to_string())?;
+    url.query_pairs_mut().append_pair("q", query);
+    let html = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|err| format!("Bing 查询失败: {err}"))?
+        .error_for_status()
+        .map_err(|err| format!("Bing 查询失败: {err}"))?
+        .text()
+        .await
+        .map_err(|err| format!("Bing 查询失败: {err}"))?;
+    let pattern = Regex::new(
+        r#"(?is)<h2[^>]*>\s*<a[^>]+href=[\"'](?P<url>[^\"']+)[\"'][^>]*>(?P<title>.*?)</a>"#,
+    )
+    .map_err(|_| "资料查询解析器不可用".to_string())?;
+    let mut sources = Vec::new();
+    for captures in pattern.captures_iter(&html) {
+        let raw_url = captures
+            .name("url")
+            .map(|item| item.as_str())
+            .unwrap_or_default();
+        let title = clean_html(
+            captures
+                .name("title")
+                .map(|item| item.as_str())
+                .unwrap_or_default(),
+        );
+        if let Some(source) = research_source("Bing", raw_url, &title) {
+            append_unique_sources(&mut sources, vec![source]);
+        }
+        if sources.len() >= 3 {
+            break;
+        }
+    }
+    Ok(sources)
+}
+
+fn append_unique_sources(target: &mut Vec<ResearchSource>, candidates: Vec<ResearchSource>) {
+    for candidate in candidates {
+        if target.iter().any(|item| item.url == candidate.url) {
+            continue;
+        }
+        target.push(candidate);
+        if target.len() >= 3 {
+            break;
+        }
+    }
+}
+
+fn research_source(label: &str, raw_url: &str, snippet: &str) -> Option<ResearchSource> {
+    let url = normalize_source_url(raw_url)?;
+    let snippet = clean_optional_text(&clean_html(snippet), 360);
+    if snippet.is_empty() {
+        return None;
+    }
+    Some(ResearchSource {
+        label: label.to_string(),
+        url,
+        snippet,
+    })
+}
+
+fn normalize_source_url(raw_url: &str) -> Option<String> {
+    let decoded = raw_url
+        .replace("&amp;", "&")
+        .replace("&#x2F;", "/")
+        .replace("&#x2f;", "/");
+    let resolved = if decoded.starts_with('/') {
+        Url::parse("https://duckduckgo.com")
+            .ok()?
+            .join(&decoded)
+            .ok()?
+    } else {
+        Url::parse(&decoded).ok()?
+    };
+    let candidate =
+        if resolved.host_str() == Some("duckduckgo.com") && resolved.path().starts_with("/l/") {
+            resolved
+                .query_pairs()
+                .find(|(key, _)| key == "uddg")
+                .and_then(|(_, value)| Url::parse(&value).ok())?
+        } else {
+            resolved
+        };
+    if !matches!(candidate.scheme(), "https" | "http") || candidate.host_str().is_none() {
+        return None;
+    }
+    Some(candidate.to_string())
+}
+
+fn is_safe_source_url(raw_url: &str) -> bool {
+    normalize_source_url(raw_url).is_some()
+}
+
+fn clean_html(value: &str) -> String {
+    let tags = Regex::new(r"(?is)<[^>]+>").expect("static HTML tag regex is valid");
+    let decoded = value
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">");
+    tags.replace_all(&decoded, " ")
+        .to_string()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn is_time_query(text: &str) -> bool {
     text.contains("几点") || text.contains("现在时间") || text.contains("现在是几")
 }
@@ -1265,6 +2369,8 @@ fn is_todo_query(text: &str) -> bool {
         && (text.contains("有哪些")
             || text.contains("还有")
             || text.contains("查看")
+            || text.contains("看看")
+            || text.contains("看一下")
             || text.contains("什么")
             || text.contains("今天"))
 }
@@ -1274,6 +2380,32 @@ fn is_reminder_creation(text: &str) -> bool {
         && ["提醒我", "帮我记", "记一下", "添加待办"]
             .iter()
             .any(|trigger| text.contains(trigger))
+}
+
+fn is_research_query(text: &str) -> bool {
+    let explicit_triggers = [
+        "查资料",
+        "查一下",
+        "查一查",
+        "帮我查",
+        "查询",
+        "搜索",
+        "搜一下",
+        "搜一搜",
+        "帮我搜",
+        "检索",
+        "找资料",
+        "查找",
+        "最新",
+        "实时",
+        "新闻",
+        "天气",
+        "股价",
+        "汇率",
+    ];
+    explicit_triggers
+        .iter()
+        .any(|trigger| text.contains(trigger))
 }
 
 fn reminder_input_from_text(text: &str) -> TodoInput {
@@ -1290,6 +2422,7 @@ fn reminder_input_from_text(text: &str) -> TodoInput {
         due_at: parse_reminder_due(text),
         repeat: Some("none".to_string()),
         important_interval_minutes: Some(0),
+        source_request_id: None,
     }
 }
 
@@ -1449,6 +2582,27 @@ fn normalize_repeat(value: &str) -> Result<String, String> {
     }
 }
 
+fn normalize_important_interval(value: u64) -> u64 {
+    if value == 0 {
+        0
+    } else {
+        value.clamp(5, 10080)
+    }
+}
+
+fn normalize_client_request_id(value: &str) -> Result<String, String> {
+    let clean = value.trim();
+    if clean.is_empty()
+        || clean.len() > 80
+        || !clean
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+    {
+        return Err("消息请求标识不合法".to_string());
+    }
+    Ok(clean.to_string())
+}
+
 fn allowed_base_url(value: &str) -> bool {
     value.starts_with("https://")
         || value.starts_with("http://localhost")
@@ -1490,51 +2644,6 @@ fn value_string_array(value: &Value, key: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-#[cfg(windows)]
-fn dpapi_encrypt(text: &str) -> Result<String, String> {
-    use std::ptr::{null, null_mut};
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{
-        CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-    };
-
-    let mut input = text.as_bytes().to_vec();
-    let input_blob = CRYPT_INTEGER_BLOB {
-        cbData: input.len() as u32,
-        pbData: input.as_mut_ptr(),
-    };
-    let mut output_blob = CRYPT_INTEGER_BLOB {
-        cbData: 0,
-        pbData: null_mut(),
-    };
-    let success = unsafe {
-        CryptProtectData(
-            &input_blob,
-            null(),
-            null(),
-            null_mut(),
-            null(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output_blob,
-        )
-    };
-    if success == 0 {
-        return Err("Windows 本机加密失败".to_string());
-    }
-    let encrypted = unsafe {
-        let bytes = std::slice::from_raw_parts(output_blob.pbData, output_blob.cbData as usize);
-        let value = BASE64.encode(bytes);
-        LocalFree(output_blob.pbData.cast());
-        value
-    };
-    Ok(format!("dpapi:{encrypted}"))
-}
-
-#[cfg(not(windows))]
-fn dpapi_encrypt(_text: &str) -> Result<String, String> {
-    Err("当前平台暂不支持保存本机加密密钥，请使用环境变量".to_string())
 }
 
 #[cfg(windows)]

@@ -1,4 +1,4 @@
-use crate::models::SettingsSummary;
+use crate::models::{PetWindowRegion, SettingsSummary, WindowState};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position};
@@ -7,10 +7,14 @@ pub fn show_window(app: &AppHandle, label: &str, focus: bool) -> Result<(), Stri
     let window = app
         .get_webview_window(label)
         .ok_or_else(|| format!("窗口不存在: {label}"))?;
+    if label == "pet" { recover_pet_position(app)?; }
+    window.unminimize().map_err(|err| err.to_string())?;
     window.show().map_err(|err| err.to_string())?;
+    if label == "pet" { app.emit_to("pet", "pet-shown", ()).map_err(|err| err.to_string())?; }
     if focus {
         window.set_focus().map_err(|err| err.to_string())?;
     }
+    emit_window_state(app)?;
     Ok(())
 }
 
@@ -18,7 +22,96 @@ pub fn hide_window(app: &AppHandle, label: &str) -> Result<(), String> {
     let window = app
         .get_webview_window(label)
         .ok_or_else(|| format!("窗口不存在: {label}"))?;
-    window.hide().map_err(|err| err.to_string())
+    window.hide().map_err(|err| err.to_string())?;
+    if label == "pet" {
+        if let Some(speech) = app.get_webview_window("speech") { let _ = speech.hide(); }
+        if let Some(butterfly) = app.get_webview_window("butterfly") {
+            let _ = butterfly.hide();
+        }
+        if let Some(menu) = app.get_webview_window("quick-menu") {
+            let _ = menu.hide();
+        }
+    }
+    emit_window_state(app)
+}
+
+pub fn set_pet_window_regions(
+    app: &AppHandle,
+    regions: Vec<PetWindowRegion>,
+) -> Result<(), String> {
+    if regions.len() > 8192
+        || regions.iter().any(|region| {
+            region.x < 0
+                || region.y < 0
+                || region.width <= 0
+                || region.height <= 0
+                || region.x.saturating_add(region.width) > 16_384
+                || region.y.saturating_add(region.height) > 16_384
+        })
+    {
+        return Err("宠物交互范围不正确".to_string());
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{
+            CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR,
+        };
+        let window = app.get_webview_window("pet").ok_or("桌宠窗口不可用")?;
+        let hwnd = window.hwnd().map_err(|_| "桌宠窗口不可用")?;
+        // 合并各个可见块，透明间隙不属于原生窗口，鼠标可直接到达下层应用。
+        unsafe {
+            let combined = CreateRectRgn(0, 0, 0, 0);
+            if combined.is_null() {
+                return Err("无法设置宠物交互范围".to_string());
+            }
+            for region in regions {
+                let part = CreateRectRgn(
+                    region.x,
+                    region.y,
+                    region.x + region.width,
+                    region.y + region.height,
+                );
+                if part.is_null() {
+                    DeleteObject(combined);
+                    return Err("无法设置宠物交互范围".to_string());
+                }
+                let result = CombineRgn(combined, combined, part, RGN_OR);
+                DeleteObject(part);
+                if result == 0 {
+                    DeleteObject(combined);
+                    return Err("无法设置宠物交互范围".to_string());
+                }
+            }
+            if SetWindowRgn(hwnd.0 as _, combined, 1) == 0 {
+                DeleteObject(combined);
+                return Err("无法设置宠物交互范围".to_string());
+            }
+            // SetWindowRgn 成功后由系统持有并释放 combined。
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, regions);
+    Ok(())
+}
+
+pub fn window_state(app: &AppHandle) -> WindowState {
+    WindowState {
+        pet_visible: is_visible(app, "pet"),
+        panel_visible: is_visible(app, "main"),
+        chat_visible: is_visible(app, "chat"),
+        reminder_visible: is_visible(app, "reminder"),
+    }
+}
+
+pub fn emit_window_state(app: &AppHandle) -> Result<(), String> {
+    app.emit("window-state-changed", window_state(app))
+        .map_err(|err| err.to_string())
+}
+
+fn is_visible(app: &AppHandle, label: &str) -> bool {
+    app.get_webview_window(label)
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false)
 }
 
 pub fn show_panel_page(app: &AppHandle, page: &str) -> Result<(), String> {
@@ -33,6 +126,49 @@ pub fn show_chat(app: &AppHandle) -> Result<(), String> {
 
 pub fn show_reminder(app: &AppHandle) -> Result<(), String> {
     show_window(app, "reminder", true)
+}
+
+pub fn show_butterfly(app: &AppHandle, direction: &str) -> Result<(), String> {
+    let pet = app
+        .get_webview_window("pet")
+        .ok_or_else(|| "桌宠窗口不可用".to_string())?;
+    let butterfly = app
+        .get_webview_window("butterfly")
+        .ok_or_else(|| "蝴蝶窗口不可用".to_string())?;
+    let pet_position = pet
+        .outer_position()
+        .map_err(|_| "无法读取桌宠位置".to_string())?;
+    let pet_size = pet
+        .outer_size()
+        .map_err(|_| "无法读取桌宠大小".to_string())?;
+    let butterfly_size = butterfly
+        .outer_size()
+        .map_err(|_| "无法读取蝴蝶窗口大小".to_string())?;
+    let right = direction != "left";
+    let x = if right {
+        pet_position.x + pet_size.width as i32 - butterfly_size.width as i32 - 20
+    } else {
+        pet_position.x + 20
+    };
+    let y = pet_position.y + 34;
+    butterfly
+        .set_shadow(false)
+        .map_err(|_| "无法准备蝴蝶窗口".to_string())?;
+    butterfly
+        .set_ignore_cursor_events(true)
+        .map_err(|_| "无法准备蝴蝶窗口".to_string())?;
+    butterfly
+        .set_position(Position::Physical(PhysicalPosition::new(x, y)))
+        .map_err(|_| "无法放置蝴蝶窗口".to_string())?;
+    butterfly
+        .show()
+        .map_err(|_| "无法显示蝴蝶窗口".to_string())?;
+    app.emit_to(
+        "butterfly",
+        "butterfly-chase",
+        serde_json::json!({ "direction": if right { "right" } else { "left" } }),
+    )
+    .map_err(|_| "无法启动追蝴蝶动作".to_string())
 }
 
 pub fn show_quick_menu(app: &AppHandle, screen_x: i32, screen_y: i32) -> Result<(), String> {
@@ -74,9 +210,11 @@ pub fn set_pet_always_on_top(app: &AppHandle, enabled: bool) -> Result<(), Strin
     let window = app
         .get_webview_window("pet")
         .ok_or_else(|| "窗口不存在: pet".to_string())?;
-    window
-        .set_always_on_top(enabled)
-        .map_err(|err| err.to_string())
+    window.set_always_on_top(enabled).map_err(|err| err.to_string())?;
+    if let Some(speech) = app.get_webview_window("speech") {
+        speech.set_always_on_top(enabled).map_err(|err| err.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn restore_pet_window(app: &AppHandle, settings: &SettingsSummary) -> Result<(), String> {
@@ -85,8 +223,9 @@ pub fn restore_pet_window(app: &AppHandle, settings: &SettingsSummary) -> Result
         .ok_or_else(|| "窗口不存在: pet".to_string())?;
     window.set_shadow(false).map_err(|err| err.to_string())?;
     window
-        .set_always_on_top(settings.always_on_top)
+        .set_decorations(false)
         .map_err(|err| err.to_string())?;
+    set_pet_always_on_top(app, settings.always_on_top)?;
     if let (Some(x), Some(y)) = (settings.position_x, settings.position_y) {
         window
             .set_position(Position::Physical(PhysicalPosition::new(x, y)))
@@ -140,5 +279,52 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         builder = builder.icon(icon);
     }
     builder.build(app)?;
+    Ok(())
+}
+
+// All placement uses physical coordinates so negative monitor origins and DPI stay consistent.
+pub fn recover_pet_position(app: &AppHandle) -> Result<(), String> {
+    let pet = app.get_webview_window("pet").ok_or("桌宠窗口不可用")?;
+    let position = pet.outer_position().map_err(|e| e.to_string())?;
+    let size = pet.outer_size().map_err(|e| e.to_string())?;
+    let monitors = pet.available_monitors().map_err(|e| e.to_string())?;
+    let monitor = monitors.iter().find(|m| {
+        let a = m.work_area();
+        position.x + size.width as i32 > a.position.x && position.x < a.position.x + a.size.width as i32
+            && position.y + size.height as i32 > a.position.y && position.y < a.position.y + a.size.height as i32
+    }).or_else(|| monitors.first());
+    if let Some(monitor) = monitor {
+        let area = monitor.work_area();
+        let x = position.x.clamp(area.position.x, (area.position.x + area.size.width as i32 - size.width as i32).max(area.position.x));
+        let y = position.y.clamp(area.position.y, (area.position.y + area.size.height as i32 - size.height as i32).max(area.position.y));
+        pet.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn follow_speech_bubble(app: &AppHandle) -> Result<(), String> {
+    if app.get_webview_window("speech").and_then(|w| w.is_visible().ok()).unwrap_or(false) {
+        position_speech_bubble(app)?;
+    }
+    Ok(())
+}
+
+pub fn position_speech_bubble(app: &AppHandle) -> Result<(), String> {
+    let pet = app.get_webview_window("pet").ok_or("桌宠窗口不可用")?;
+    let bubble = app.get_webview_window("speech").ok_or("气泡窗口不可用")?;
+    let position = pet.outer_position().map_err(|e| e.to_string())?;
+    let size = pet.outer_size().map_err(|e| e.to_string())?;
+    let bubble_size = bubble.outer_size().map_err(|e| e.to_string())?;
+    let monitor = pet.current_monitor().map_err(|e| e.to_string())?.ok_or("显示器不可用")?;
+    let area = monitor.work_area();
+    let gap = (1.0 * pet.scale_factor().map_err(|e| e.to_string())?).round() as i32;
+    let x = (position.x + (size.width as i32 - bubble_size.width as i32) / 2)
+        .clamp(area.position.x, (area.position.x + area.size.width as i32 - bubble_size.width as i32).max(area.position.x));
+    let above = position.y - bubble_size.height as i32 - gap;
+    let below = above < area.position.y;
+    let y = if below { position.y + size.height as i32 + gap } else { above };
+    let y = y.clamp(area.position.y, (area.position.y + area.size.height as i32 - bubble_size.height as i32).max(area.position.y));
+    bubble.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    bubble.emit("speech-placement", below).map_err(|e| e.to_string())?;
     Ok(())
 }

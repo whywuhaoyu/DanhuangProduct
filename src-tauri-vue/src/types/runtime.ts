@@ -4,6 +4,10 @@ export interface PetSummary {
   id: string;
   display_name: string;
   species: string;
+  category_group: string;
+  category: string;
+  category_subtype: string;
+  category_detail: string;
   description: string;
   status: string;
   action_pack_level: string;
@@ -145,6 +149,37 @@ export interface ChatMessage {
   time: string;
   source: string;
   status: string;
+  sources: ResearchSource[];
+}
+
+export interface ResearchSource {
+  label: string;
+  url: string;
+  snippet: string;
+}
+
+export interface ResearchResult {
+  query: string;
+  sources: ResearchSource[];
+  status: string;
+}
+
+export interface ChatRoleSkill {
+  id: string;
+  label: string;
+  short: string;
+  best_for: string;
+  boundary: string;
+}
+
+export interface ChatAppearance {
+  background_asset: string | null;
+  background_opacity: number;
+}
+
+export interface ChatAppearancePatch {
+  background_opacity?: number;
+  clear_background?: boolean;
 }
 
 export interface ChatSnapshot {
@@ -155,7 +190,10 @@ export interface ChatSnapshot {
   cloud_available: boolean;
   local_fallback_available: boolean;
   todo_count: number;
+  role_skill_id: string;
   role_skill: string;
+  role_skills: ChatRoleSkill[];
+  chat_appearance: ChatAppearance;
 }
 
 export interface TodoSummary {
@@ -186,6 +224,7 @@ export interface TodoInput {
   due_at?: string;
   repeat?: string;
   important_interval_minutes?: number;
+  source_request_id?: string;
 }
 
 export interface TodoUpdateInput extends Partial<TodoInput> {
@@ -197,6 +236,13 @@ export interface ChatSendResult {
   pet_message: ChatMessage;
   fallback_reason: string;
   reminder_created: TodoSummary | null;
+  revision: number;
+}
+
+export interface ChatSendRequest {
+  text: string;
+  client_request_id: string;
+  retry_of?: string;
 }
 
 export interface ReminderHistoryEvent {
@@ -235,6 +281,14 @@ export interface ProviderUpdateInput {
   make_active?: boolean;
 }
 
+export interface ProviderDraftTestInput {
+  provider_id: string;
+  base_url: string;
+  model: string;
+  api_key?: string;
+  clear_saved_key?: boolean;
+}
+
 export interface ProviderTestResult {
   success: boolean;
   message: string;
@@ -247,7 +301,10 @@ export interface StorySummary {
   story_type: string;
   title: string;
   content: string;
+  summary: string;
+  role_prompt: string;
   image_count: number;
+  image_assets: string[];
   created_at: string;
   updated_at: string;
   pinned: boolean;
@@ -259,7 +316,81 @@ export interface StoryInput {
   story_type?: string;
   title: string;
   content: string;
+  summary?: string;
+  role_prompt?: string;
   pinned?: boolean;
+}
+
+export interface AssetImportRequest {
+  pet_id: string;
+  kind: "identity" | "reference" | "action" | "story" | "chat_background";
+  action_id?: string;
+  action_label?: string;
+  story_id?: string;
+}
+
+export interface ImportedAsset {
+  resource_id: string;
+  asset_path: string;
+  file_name: string;
+  mime_type: string;
+  width: number;
+  height: number;
+  qa_status: string;
+  warnings: string[];
+  action_id: string;
+}
+
+export interface CreatePetDraftInput {
+  display_name: string;
+  species: string;
+  description: string;
+  category_group: string;
+  category: string;
+  category_subtype: string;
+  category_detail: string;
+}
+
+export interface PetSetupStatus {
+  pet: PetSummary;
+  has_identity: boolean;
+  reference_count: number;
+  basic_action_count: number;
+  completed_basic_actions: string[];
+  required_basic_action_count: number;
+  ready_for_activation: boolean;
+  qa_status: string;
+}
+
+export interface BackupRequest {
+  include_chats?: boolean;
+  include_reminders?: boolean;
+  include_companion?: boolean;
+  include_stories?: boolean;
+}
+
+export interface BackupSummary {
+  id: string;
+  label: string;
+  kind: string;
+  created_at: string;
+  byte_count: number;
+  includes: string[];
+}
+
+export interface BackupInspection {
+  token: string;
+  label: string;
+  created_at: string;
+  file_count: number;
+  byte_count: number;
+  includes: string[];
+  warnings: string[];
+}
+
+export interface RestoreSummary {
+  restored_files: number;
+  restored_sections: string[];
 }
 
 export interface ArchivePetSummary {
@@ -270,11 +401,35 @@ export interface ArchivePetSummary {
   recent_messages: ChatMessage[];
 }
 
+export interface ArchiveMonthSummary {
+  month: string;
+  message_count: number;
+  active_dates: string[];
+}
+
+export interface ChatMemoryDetail {
+  reply_count: number;
+  last_mood: string;
+  learned_phrases: string[];
+  updated_at: string;
+}
+
+export interface ArchiveDetail {
+  summary: ArchivePetSummary;
+  messages: ChatMessage[];
+  months: ArchiveMonthSummary[];
+  memory: ChatMemoryDetail;
+}
+
 export interface PetProfileInput {
   pet_id: string;
   display_name: string;
   species: string;
   description: string;
+  category_group: string;
+  category: string;
+  category_subtype: string;
+  category_detail: string;
 }
 
 export interface QuickMenuItem {
@@ -300,6 +455,18 @@ export interface QuickMenuModel {
   hidden_extension_count: number;
 }
 
-export interface DueReminderPayload {
-  todo: TodoSummary;
+export interface DueReminderBatch {
+  items: TodoSummary[];
+}
+
+export interface WindowState {
+  pet_visible: boolean;
+  panel_visible: boolean;
+  chat_visible: boolean;
+  reminder_visible: boolean;
+}
+export interface CommandError {
+  code: string;
+  message: string;
+  retryable: boolean;
 }

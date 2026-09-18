@@ -1,31 +1,38 @@
 import { computed, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauri, runtimeApi } from "../api/runtime";
+import { toUserFacingError } from "../composables/userError";
 import type { PetManifest, RuntimeSummary, SettingsPatch } from "../types/runtime";
 
 const runtime = ref<RuntimeSummary | null>(null);
 const manifest = ref<PetManifest | null>(null);
 const loading = ref(false);
-const error = ref("");
+const runtimeError = ref("");
+const manifestError = ref("");
 let initialized = false;
 let listeners: UnlistenFn[] = [];
 
 async function refresh() {
   loading.value = true;
-  error.value = "";
-  try {
-    const [summary, nextManifest] = await Promise.all([
-      runtimeApi.getRuntimeSummary(),
-      runtimeApi.getPetManifest(),
-    ]);
+  const [summaryResult, manifestResult] = await Promise.allSettled([
+    runtimeApi.getRuntimeSummary(),
+    runtimeApi.getPetManifest(),
+  ]);
+  if (summaryResult.status === "fulfilled") {
+    const summary = summaryResult.value;
     runtime.value = summary;
-    manifest.value = nextManifest;
+    runtimeError.value = "";
     document.documentElement.dataset.theme = summary.settings.panel_theme;
-  } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason);
-  } finally {
-    loading.value = false;
+  } else {
+    runtimeError.value = toUserFacingError(summaryResult.reason, "运行数据暂时无法读取。");
   }
+  if (manifestResult.status === "fulfilled") {
+    manifest.value = manifestResult.value;
+    manifestError.value = "";
+  } else {
+    manifestError.value = toUserFacingError(manifestResult.reason, "当前宠物素材暂时无法读取。");
+  }
+  loading.value = false;
 }
 
 async function initialize() {
@@ -65,7 +72,9 @@ export function useRuntimeStore() {
     runtime,
     manifest,
     loading,
-    error,
+    error: computed(() => runtimeError.value || manifestError.value),
+    runtimeError,
+    manifestError,
     currentPet: computed(() => runtime.value?.current_pet ?? null),
     readyPets: computed(() => runtime.value?.pets.filter((pet) => pet.status === "ready") ?? []),
     initialize,

@@ -12,12 +12,15 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
+use uuid::Uuid;
 
 const PRODUCT_RUNTIME_RELATIVE: &str = "data-dev/current-runtime/danhuang";
 const FAMILY_FILE: &str = "pet-family.json";
 const SETTINGS_FILE: &str = "desktop-pet-settings.json";
 const MAX_ASSET_BYTES: u64 = 15 * 1024 * 1024;
+static INITIALIZE_RUNTIME_LOCK: Mutex<()> = Mutex::new(());
 
 pub const CELL_WIDTH: usize = 192;
 pub const CELL_HEIGHT: usize = 208;
@@ -39,6 +42,7 @@ impl RuntimeStore {
                     source_label: "自定义运行目录".to_string(),
                 });
             }
+            return Err("指定的运行目录缺少必要文件，请检查 DANHUANG_RUNTIME_DIR。".to_string());
         }
 
         if let Ok(app_data) = app.path().app_data_dir() {
@@ -79,14 +83,65 @@ impl RuntimeStore {
             }
         }
 
-        Err(
-            "未找到蛋黄桌宠运行数据。请保留项目 data-dev 目录，或设置 DANHUANG_RUNTIME_DIR。"
-                .to_string(),
-        )
+        let app_data = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| "无法确定本机应用数据目录".to_string())?;
+        let root = app_data.join("runtime");
+        let _guard = INITIALIZE_RUNTIME_LOCK
+            .lock()
+            .map_err(|_| "首次运行初始化暂时不可用".to_string())?;
+        if is_runtime_root(&root) {
+            return Ok(Self {
+                root,
+                source_label: "本机应用数据".to_string(),
+            });
+        }
+        if root.exists() {
+            return Err("本机运行目录缺少必要文件，请检查原有数据后重试。".to_string());
+        }
+        fs::create_dir_all(&app_data).map_err(|_| "无法准备本机应用数据目录".to_string())?;
+        fs::create_dir(&root).map_err(|_| "无法创建首次运行目录，请重新读取后重试".to_string())?;
+        write_json_file(
+            &root.join(SETTINGS_FILE),
+            &crate::content::default_clean_settings(),
+        )?;
+        write_json_file(
+            &root.join(FAMILY_FILE),
+            &json!({"version": 1, "current_pet_id": "", "pets": []}),
+        )?;
+        Ok(Self {
+            root,
+            source_label: "本机应用数据".to_string(),
+        })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub fn replace_runtime_file(&self, relative: &str, source: &Path) -> Result<(), String> {
+        let relative = safe_runtime_relative_path(relative)?;
+        let target = self.root.join(relative);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|_| "无法准备恢复目录".to_string())?;
+        }
+
+        let temporary = target.with_extension(format!("restore.tmp-{}", Uuid::new_v4().simple()));
+        let copy_result = (|| {
+            let mut input = fs::File::open(source).map_err(|_| "无法读取恢复内容".to_string())?;
+            let mut output =
+                fs::File::create(&temporary).map_err(|_| "无法准备恢复文件".to_string())?;
+            std::io::copy(&mut input, &mut output).map_err(|_| "无法写入恢复内容".to_string())?;
+            output
+                .sync_all()
+                .map_err(|_| "无法同步恢复内容".to_string())?;
+            replace_file(&temporary, &target).map_err(|_| "无法替换恢复内容".to_string())
+        })();
+        if copy_result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        copy_result
     }
 
     pub fn read_json<T: DeserializeOwned>(&self, relative: &str) -> Result<T, String> {
@@ -142,6 +197,10 @@ impl RuntimeStore {
             id: pet.id.clone(),
             display_name: pet.display_name.clone(),
             species: pet.species.clone(),
+            category_group: pet.category_group.clone(),
+            category: pet.category.clone(),
+            category_subtype: pet.category_subtype.clone(),
+            category_detail: pet.category_detail.clone(),
             description: pet.description.clone().unwrap_or_default(),
             status: pet.status.clone(),
             action_pack_level: pet.action_pack_level.clone(),
@@ -225,7 +284,11 @@ impl RuntimeStore {
             .map(|pet| self.pet_summary(pet))
             .collect();
         let current_pet = pets.iter().find(|pet| pet.id == current_pet_id).cloned();
-        let companion = self.companion_summary(&current_pet_id)?;
+        let companion = if current_pet_id.is_empty() {
+            companion_summary_from_value(&default_companion_value())
+        } else {
+            self.companion_summary(&current_pet_id)?
+        };
 
         Ok(RuntimeSummary {
             runtime_available: true,
@@ -256,7 +319,7 @@ impl RuntimeStore {
                 notes: vec![
                     "宠物、聊天、提醒和设置只通过受控 Rust 命令访问".to_string(),
                     "接口密钥不回显，也不会写入日志或公开包".to_string(),
-                    "当前使用 E 盘产品运行镜像，不修改 C 盘历史实例".to_string(),
+                    "运行数据保存在当前选定的本机目录".to_string(),
                 ],
             },
         })
@@ -295,7 +358,7 @@ impl RuntimeStore {
                 row: None,
                 frame_count: 8,
                 durations: vec![58, 54, 50, 54, 58, 50, 54, 68],
-                in_quick_menu: true,
+                in_quick_menu: quick_actions.contains("running"),
                 base_action: true,
                 playable: true,
             });
@@ -348,6 +411,20 @@ impl RuntimeStore {
             mime_type: mime.clone(),
             data_url: format!("data:{mime};base64,{}", BASE64.encode(bytes)),
         })
+    }
+
+    pub fn existing_asset_relative(&self, asset_path: &str) -> Option<String> {
+        let normalized = normalized_relative_path(asset_path).ok()?;
+        if !self.allowed_assets().ok()?.contains(&normalized) {
+            return None;
+        }
+        let root = self.root.canonicalize().ok()?;
+        let candidate = root.join(&normalized).canonicalize().ok()?;
+        if candidate.starts_with(&root) && candidate.is_file() {
+            Some(normalized)
+        } else {
+            None
+        }
     }
 
     pub fn update_settings(&self, patch: SettingsPatch) -> Result<SettingsSummary, String> {
@@ -425,11 +502,11 @@ impl RuntimeStore {
         set_bool(object, "ai_enabled", patch.ai_enabled);
         set_bool(object, "ai_fallback_enabled", patch.ai_fallback_enabled);
         if let Some(actions) = patch.quick_menu_actions {
-            let supported: HashSet<String> = self
-                .current_pet_entry()?
-                .supported_actions
-                .into_iter()
-                .collect();
+            let pet = self.current_pet_entry()?;
+            let mut supported: HashSet<String> = pet.supported_actions.into_iter().collect();
+            if supported.contains("running-left") && supported.contains("running-right") {
+                supported.insert("running".to_string());
+            }
             let filtered: Vec<Value> = actions
                 .into_iter()
                 .filter(|action| supported.contains(action))
@@ -441,6 +518,18 @@ impl RuntimeStore {
 
         write_json_file(&self.root.join(SETTINGS_FILE), &settings)?;
         self.settings_summary()
+    }
+
+    pub fn set_chat_role_skill(&self, role_id: &str) -> Result<(), String> {
+        let mut settings = self.settings_value()?;
+        let object = settings
+            .as_object_mut()
+            .ok_or_else(|| "设置文件格式不正确".to_string())?;
+        object.insert(
+            "ai_chat_role_skill".to_string(),
+            Value::String(role_id.to_string()),
+        );
+        write_json_file(&self.root.join(SETTINGS_FILE), &settings)
     }
 
     pub fn save_pet_position(&self, x: i32, y: i32) -> Result<(), String> {
@@ -488,6 +577,10 @@ impl RuntimeStore {
         let display_name = clean_text(&input.display_name, 32, "宠物名字不能为空")?;
         let species = clean_optional_text(&input.species, 40);
         let description = clean_optional_text(&input.description, 500);
+        let category_group = clean_optional_text(&input.category_group, 40);
+        let category = clean_optional_text(&input.category, 40);
+        let category_subtype = clean_optional_text(&input.category_subtype, 60);
+        let category_detail = clean_optional_text(&input.category_detail, 120);
         let mut family = self.read_value(FAMILY_FILE)?;
         let pets = family
             .get_mut("pets")
@@ -503,6 +596,16 @@ impl RuntimeStore {
         object.insert("display_name".to_string(), Value::String(display_name));
         object.insert("species".to_string(), Value::String(species));
         object.insert("description".to_string(), Value::String(description));
+        object.insert("category_group".to_string(), Value::String(category_group));
+        object.insert("category".to_string(), Value::String(category));
+        object.insert(
+            "category_subtype".to_string(),
+            Value::String(category_subtype),
+        );
+        object.insert(
+            "category_detail".to_string(),
+            Value::String(category_detail),
+        );
         write_json_file(&self.root.join(FAMILY_FILE), &family)?;
         let updated = self.pet_entry(&input.pet_id)?;
         Ok(self.pet_summary(&updated))
@@ -587,9 +690,34 @@ impl RuntimeStore {
                     allowed.insert(path);
                 }
             }
+            for candidate in pet.reference_images {
+                if let Ok(path) = normalized_relative_path(&candidate) {
+                    allowed.insert(path);
+                }
+            }
             for asset in pet.extension_assets {
                 if let Ok(path) = normalized_relative_path(&asset.strip) {
                     allowed.insert(path);
+                }
+            }
+            let chat_ui = format!("pet-state/{}/chat-ui-settings.json", pet.id);
+            if let Ok(value) = self.read_value(&chat_ui) {
+                if let Ok(path) =
+                    normalized_relative_path(&string_value(&value, "background_image", ""))
+                {
+                    allowed.insert(path);
+                }
+            }
+            let stories = format!("pet-state/{}/pet-stories.json", pet.id);
+            if let Ok(value) = self.read_value(&stories) {
+                if let Some(entries) = value.get("entries").and_then(Value::as_array) {
+                    for entry in entries {
+                        for candidate in string_array(entry, "image_refs") {
+                            if let Ok(path) = normalized_relative_path(&candidate) {
+                                allowed.insert(path);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -624,8 +752,47 @@ fn write_json_file(path: &Path, value: &Value) -> Result<(), String> {
         file.sync_all()
             .map_err(|err| format!("同步数据文件失败: {err}"))?;
     }
-    fs::copy(&temp, path).map_err(|err| format!("保存数据文件失败: {err}"))?;
-    let _ = fs::remove_file(temp);
+    replace_file(&temp, path).map_err(|err| format!("保存数据文件失败: {err}"))?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
+    fs::rename(temp, target)
+}
+
+#[cfg(windows)]
+fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+
+    if !target.exists() {
+        return fs::rename(temp, target);
+    }
+
+    let target_wide: Vec<u16> = target
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let temp_wide: Vec<u16> = temp
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let replaced = unsafe {
+        ReplaceFileW(
+            target_wide.as_ptr(),
+            temp_wide.as_ptr(),
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if replaced == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
     Ok(())
 }
 
@@ -653,6 +820,21 @@ fn normalized_relative_path(path: &str) -> Result<String, String> {
         .to_ascii_lowercase();
     if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp") {
         return Err("该资源格式不允许预览".to_string());
+    }
+    Ok(normalized)
+}
+
+fn safe_runtime_relative_path(path: &str) -> Result<String, String> {
+    let normalized = path.replace('\\', "/").trim().to_string();
+    if normalized.is_empty()
+        || normalized.contains(':')
+        || normalized.starts_with('/')
+        || normalized.starts_with('~')
+        || Path::new(&normalized)
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err("恢复路径不安全".to_string());
     }
     Ok(normalized)
 }
