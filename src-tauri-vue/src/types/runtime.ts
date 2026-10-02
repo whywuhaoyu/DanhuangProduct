@@ -421,6 +421,25 @@ export interface ArchiveDetail {
   memory: ChatMemoryDetail;
 }
 
+export interface ChatHistoryQuery {
+  pet_id: string;
+  start_date?: string;
+  end_date?: string;
+  page: number;
+  page_size: number;
+  snapshot_pairs?: number;
+}
+
+export interface ChatHistoryPage {
+  pet_id: string;
+  messages: ChatMessage[];
+  page: number;
+  page_size: number;
+  total_pages: number;
+  total_messages: number;
+  snapshot_pairs: number;
+}
+
 export interface PetProfileInput {
   pet_id: string;
   display_name: string;

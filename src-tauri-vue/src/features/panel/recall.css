@@ -1,0 +1,74 @@
+/* 回忆沿用 Stitch 20260929 首稿的控件尺寸；样式只作用于普通面板。 */
+.stitch-ui .recall-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.stitch-ui .recall-heading { padding: 16px 28px 0; border-bottom: 1px solid var(--s-hairline); }
+.stitch-ui .recall-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.stitch-ui .recall-identity h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.3px; line-height: 1.5; }
+.stitch-ui .recall-identity .app-select { width: auto; max-width: 240px; min-width: 100px; }
+.stitch-ui .recall-identity .choice-trigger { height: 36px; min-height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--s-line); color: var(--s-text); background: var(--s-surface); font-size: 14px; line-height: 1.5; }
+.stitch-ui .recall-hint { color: var(--s-muted); font-size: 12px; }
+.stitch-ui .recall-tabs { display: flex; gap: 24px; margin-top: 12px; }
+.stitch-ui .recall-tabs button { position: relative; border: 0; padding: 8px 0; background: transparent; color: var(--s-muted); font-size: 14px; line-height: 1.5; cursor: pointer; }
+.stitch-ui .recall-tabs button.active { color: var(--s-accent); font-weight: 600; }
+.stitch-ui .recall-tabs button.active::after { position: absolute; content: ''; height: 2px; bottom: 0; left: 0; right: 0; background: var(--s-accent); }
+.stitch-ui .recall-toolbar { display: flex; gap: 8px; align-items: center; padding: 16px 28px; }
+.stitch-ui .recall-button { height: 36px; min-height: 36px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-surface); color: var(--s-text); font-size: 14px; line-height: 1.5; font-weight: 500; box-shadow: none; cursor: pointer; transition: color 100ms, background-color 100ms; }
+.stitch-ui .recall-button:hover:not(:disabled) { background: var(--s-hover); }
+.stitch-ui .recall-button:disabled { opacity: .45; cursor: default; }
+.stitch-ui .recall-ghost { border-color: transparent; color: var(--s-muted); }
+.stitch-ui .recall-primary { background: var(--s-send); border-color: var(--s-send); color: var(--s-send-text); }
+.stitch-ui .recall-primary:hover:not(:disabled) { background: var(--s-send-hover); }
+.stitch-ui .recall-refresh { width: 36px; padding: 0; margin-left: auto; color: var(--s-muted); }
+.stitch-ui .recall-range { min-width: 0; flex-shrink: 1; }
+.stitch-ui .recall-range span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stitch-ui .recall-scroll { min-height: 0; flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 28px 20px; scrollbar-gutter: stable; }
+.stitch-ui .recall-state { min-height: 180px; height: 100%; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; color: var(--s-muted); text-align: center; }
+.stitch-ui .recall-state strong { color: var(--s-text); font-weight: 500; font-size: 16px; }
+.stitch-ui .recall-day { margin: 12px 0 20px; font-size: 12px; color: var(--s-muted); text-align: center; }
+.stitch-ui .recall-message { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 16px; }
+.stitch-ui .recall-message.owner { justify-content: flex-end; padding-left: 32px; }
+.stitch-ui .recall-message.pet { padding-right: 32px; }
+.stitch-ui .recall-avatar { flex: 0 0 24px; width: 24px; height: 24px; border: 1px solid var(--s-line); border-radius: 50%; color: var(--s-muted); display: flex; align-items: center; justify-content: center; margin-top: 6px; }
+.stitch-ui .recall-bubble { min-width: 0; max-width: 580px; padding: 9px 13px; border: 1px solid var(--s-hairline); border-radius: 8px; background: var(--s-pet-bubble); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.stitch-ui .owner .recall-bubble { border-color: transparent; background: var(--s-owner-bubble); }
+.stitch-ui .recall-bubble p { white-space: pre-wrap; margin: 0; }
+.stitch-ui .recall-bubble time { display: block; margin-top: 4px; color: var(--s-muted); font-size: 12px; }
+.stitch-ui .recall-sources { display: grid; gap: 4px; margin-top: 8px; }
+.stitch-ui .recall-sources a { color: var(--s-accent); }
+.stitch-ui .recall-pagination { flex-shrink: 0; height: 48px; min-height: 48px; padding: 0 28px; border-top: 1px solid var(--s-hairline); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--s-muted); }
+.stitch-ui .recall-pagination > div { display: flex; gap: 8px; }
+.stitch-ui .recall-alert { display: flex; align-items: center; gap: 12px; margin: 0 28px 12px; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 6px; overflow-wrap: anywhere; }
+.stitch-ui .recall-alert > span { flex: 1; }
+.stitch-ui .recall-date-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.stitch-ui .recall-date-fields label { min-width: 0; display: grid; gap: 8px; font-size: 14px; }
+.stitch-ui .recall-story-list > button { width: 100%; display: flex; align-items: center; gap: 16px; padding: 18px 0; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--s-hairline); color: var(--s-text); cursor: pointer; }
+.stitch-ui .recall-story-list > button:hover { background: var(--s-hover); }
+.stitch-ui .recall-story-list > button > div { flex: 1; min-width: 0; }
+.stitch-ui .recall-story-list strong { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.stitch-ui .recall-story-list p { margin: 6px 0; color: var(--s-muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stitch-ui .recall-story-list time, .stitch-ui .recall-note { font-size: 13px; color: var(--s-muted); }
+.stitch-ui .recall-story-content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.stitch-ui .recall-memory { max-width: 680px; margin: 0 auto; padding: 12px 0; }
+.stitch-ui .recall-memory h2 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+.stitch-ui .recall-memory dl { margin: 0 0 28px; }
+.stitch-ui .recall-memory dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--s-hairline); }
+.stitch-ui .recall-memory dt { color: var(--s-muted); }
+.stitch-ui .recall-memory dd { margin: 0; text-align: right; }
+.stitch-ui .recall-memory li { padding: 4px 0; overflow-wrap: anywhere; }
+.stitch-ui .recall-memory details { border-top: 1px solid var(--s-line); margin-top: 28px; padding-top: 16px; }
+.stitch-ui .recall-memory summary { cursor: pointer; }
+.stitch-ui .recall-month { padding: 12px 0; }
+.stitch-ui .recall-month p { color: var(--s-muted); overflow-wrap: anywhere; }
+.stitch-ui .recall-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 680px) {
+  .stitch-ui .recall-heading { padding: 12px 20px 0; }
+  .stitch-ui .recall-toolbar { padding: 12px 20px; }
+  .stitch-ui .recall-scroll { padding: 0 20px 16px; }
+  .stitch-ui .recall-pagination { padding: 0 20px; }
+  .stitch-ui .recall-identity .app-select { max-width: 180px; }
+  .stitch-ui .recall-hint { margin-left: auto; max-width: 130px; }
+}
+@media (max-width: 480px) {
+  .stitch-ui .recall-hint { display: none; }
+  .stitch-ui .recall-pagination { flex-wrap: wrap; height: auto; padding-top: 6px; padding-bottom: 6px; }
+  .stitch-ui .recall-date-fields { grid-template-columns: 1fr; }
+}

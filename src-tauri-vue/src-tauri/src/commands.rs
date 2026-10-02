@@ -2,7 +2,7 @@ use crate::content;
 use crate::features;
 use crate::models::{
     ArchiveDetail, ArchivePetSummary, AssetImportRequest, BackupInspection, BackupRequest,
-    BackupSummary, ChatAppearance, ChatAppearancePatch, ChatRoleSkill, ChatSendRequest,
+    BackupSummary, ChatAppearance, ChatAppearancePatch, ChatHistoryPage, ChatHistoryQuery, ChatRoleSkill, ChatSendRequest,
     ChatSendResult, ChatSnapshot, CommandError, CompanionSummary, CreatePetDraftInput,
     ImportedAsset, PetManifest, PetProfileInput, PetSetupStatus, PetSummary,
     ProviderDraftTestInput, ProviderSummary, ProviderTestResult, ProviderUpdateInput,
@@ -213,8 +213,11 @@ pub fn update_pet_profile(
         .io_lock
         .lock()
         .map_err(|_| "档案写入锁不可用".to_string())?;
-    let summary = store(&app)?.update_pet_profile(input)?;
-    windows::update_pet_titles(&app, &summary.display_name);
+    let store = store(&app)?;
+    let summary = store.update_pet_profile(input)?;
+    if store.current_pet_id()? == summary.id {
+        windows::update_pet_titles(&app, &summary.display_name);
+    }
     emit_runtime_changed(&app);
     Ok(summary)
 }
@@ -663,6 +666,12 @@ pub fn list_archives(app: AppHandle) -> CommandResult<Vec<ArchivePetSummary>> {
 #[tauri::command]
 pub fn get_archive_detail(app: AppHandle, pet_id: String) -> CommandResult<ArchiveDetail> {
     Ok(features::archive_detail(&store(&app)?, &pet_id)?)
+}
+
+#[tauri::command]
+pub fn query_chat_history(app: AppHandle, state: State<'_, AppState>, query: ChatHistoryQuery) -> CommandResult<ChatHistoryPage> {
+    let _guard = state.io_lock.lock().map_err(|_| "聊天记录读取锁不可用".to_string())?;
+    Ok(features::query_chat_history(&store(&app)?, query)?)
 }
 
 #[tauri::command]

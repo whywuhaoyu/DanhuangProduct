@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from "vue";
+import { onBeforeUnmount, reactive, ref, watch } from "vue";
 import { Download, FolderOpen, LoaderCircle, PackageCheck, RotateCcw } from "@lucide/vue";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import { runtimeApi } from "../../api/runtime";
@@ -7,6 +7,7 @@ import { toUserFacingError } from "../../composables/userError";
 import { pushToast } from "../../composables/feedback";
 import type { BackupInspection, BackupRequest, BackupSummary } from "../../types/runtime";
 
+const emit = defineEmits<{ busyChanged: [busy: boolean] }>();
 const includes = reactive<Required<BackupRequest>>({
   include_chats: true,
   include_reminders: true,
@@ -14,6 +15,8 @@ const includes = reactive<Required<BackupRequest>>({
   include_stories: true,
 });
 const busyAction = ref("");
+watch(busyAction, value => emit("busyChanged", Boolean(value)), { flush: "sync" });
+onBeforeUnmount(() => emit("busyChanged", false));
 const result = ref("");
 const error = ref("");
 const showRestoreConfirm = ref(false);
@@ -121,7 +124,7 @@ async function openFolder() {
 <template>
   <section class="data-management" aria-label="个人数据管理">
     <header><div><span class="eyebrow">个人数据</span><h3>备份、恢复与干净模板</h3></div><PackageCheck :size="20" /></header>
-    <div class="backup-options">
+    <div class="backup-options" :inert="Boolean(busyAction) || undefined">
       <label class="check-row"><input v-model="includes.include_chats" type="checkbox" /><span>聊天记录与外观</span></label>
       <label class="check-row"><input v-model="includes.include_reminders" type="checkbox" /><span>提醒与历史</span></label>
       <label class="check-row"><input v-model="includes.include_companion" type="checkbox" /><span>陪伴记录</span></label>
@@ -132,7 +135,7 @@ async function openFolder() {
       <button class="button ghost" type="button" :disabled="Boolean(busyAction)" @click="createTemplate"><LoaderCircle v-if="busyAction === 'template'" class="spinning" :size="16" /><PackageCheck v-else :size="16" />{{ busyAction === "template" ? "准备中" : "准备干净模板" }}</button>
       <button class="icon-button subtle" type="button" title="打开备份目录" :disabled="Boolean(busyAction)" @click="openFolder"><LoaderCircle v-if="busyAction === 'folder'" class="spinning" :size="16" /><FolderOpen v-else :size="16" /></button>
     </div>
-    <div class="data-restore-row"><span>先检查备份范围、文件数量与安全警告，再决定是否恢复；授权 10 分钟内单次有效。</span><button class="button ghost" type="button" :disabled="Boolean(busyAction)" @click="inspectBackup"><LoaderCircle v-if="busyAction === 'inspect'" class="spinning" :size="16" /><RotateCcw v-else :size="16" />{{ busyAction === "inspect" ? "检查中" : "检查并恢复" }}</button></div>
+    <div class="data-restore-row"><span>先检查备份包含的内容，再确认恢复。</span><button class="button ghost" type="button" :disabled="Boolean(busyAction)" @click="inspectBackup"><LoaderCircle v-if="busyAction === 'inspect'" class="spinning" :size="16" /><RotateCcw v-else :size="16" />{{ busyAction === "inspect" ? "检查中" : "检查并恢复" }}</button></div>
     <p v-if="result" class="inline-success">{{ result }}</p>
     <p v-if="error" class="inline-alert">{{ error }}</p>
     <ConfirmDialog v-if="showRestoreConfirm && restoreInspection" title="恢复这个个人备份？" description="已完成格式、路径、体积和必要文件检查。请核对范围后再执行。" confirm-label="确认恢复" danger :busy="busyAction === 'restore'" @cancel="closeRestoreInspection" @confirm="restoreBackup">

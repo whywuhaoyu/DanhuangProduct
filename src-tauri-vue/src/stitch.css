@@ -1,0 +1,101 @@
+/* 白与墨：仅用于已迁移的窗口栏和聊天工作区，不改变透明桌宠窗口。 */
+.stitch-ui {
+  --s-text: #202126;
+  --s-muted: #60646c;
+  --s-line: #e5e7eb;
+  --s-hairline: #f0f2f5;
+  --s-accent: #3565d8;
+  --s-accent-hover: #2954b8;
+  --s-send: #3565d8;
+  --s-send-hover: #2954b8;
+  --s-send-text: #fff;
+  --s-composer: #fff;
+  --s-surface: #fff;
+  --s-pet-bubble: #fafafb;
+  --s-owner-bubble: #f1f3f5;
+  --s-hover: #f5f6f8;
+  --text: var(--s-text);
+  --muted: var(--s-muted);
+  --border: var(--s-line);
+  --surface: var(--s-surface);
+  --surface-soft: var(--s-hover);
+  --primary: var(--s-accent);
+  --primary-hover: var(--s-accent-hover);
+  --primary-soft: #eef3ff;
+  --border-strong: var(--s-line);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--s-text);
+  background: var(--s-surface);
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="night"] .stitch-ui {
+  --primary-soft: #26344c;
+  --s-text: #f2f3f5;
+  --s-muted: #b0b4bd;
+  --s-line: #33363f;
+  --s-hairline: #2a2d34;
+  --s-accent: #89aaff;
+  --s-accent-hover: #89aaff;
+  --s-send-hover: #4075ee;
+  --s-composer: #25272d;
+  --s-surface: #191a1e;
+  --s-pet-bubble: #25272d;
+  --s-owner-bubble: #2a2c34;
+  --s-hover: #25272d;
+}
+.stitch-ui *, .stitch-ui *::before, .stitch-ui *::after { box-sizing: border-box; }
+.stitch-ui button, .stitch-ui textarea, .stitch-ui input { font-family: inherit; }
+.stitch-ui button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
+.stitch-ui .modal-dialog { background: var(--s-surface); color: var(--s-text); border-color: var(--s-line); }
+.stitch-ui .modal-dialog-header { border-color: var(--s-line); }
+.stitch-ui .modal-dialog-header h2 { color: var(--s-text); }
+.stitch-ui .modal-dialog-header p { color: var(--s-muted); }
+.stitch-ui .modal-dialog-header .icon-button { border-color: var(--s-line); color: var(--s-muted); background: transparent; }
+.stitch-panel-frame { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.stitch-panel-frame > .panel-shell { flex: 1; height: auto; min-height: 0; }
+.stitch-workspace { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.stitch-page-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; overflow-y: auto; text-align: center; }
+.stitch-page-state strong { font-size: 22px; font-weight: 600; }
+.stitch-page-state p { margin: 0; color: var(--s-muted); max-width: 480px; overflow-wrap: anywhere; }
+.stitch-page-state button { min-height: 36px; padding: 6px 14px; color: var(--s-text); border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-surface); font-size: 14px; cursor: pointer; }
+.stitch-chat-window { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.stitch-navigation-error { margin: 0; padding: 6px 20px; color: var(--s-muted); font-size: 13px; }
+.stitch-titlebar { flex: 0 0 40px; height: 40px; display: flex; align-items: center; padding-left: 14px; border-bottom: 1px solid var(--s-hairline); position: relative; z-index: 20; user-select: none; container-type: inline-size; }
+.stitch-titlebar button { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--s-muted); cursor: pointer; box-shadow: none; font-size: 13px; line-height: 1.5; transition: background-color 100ms, color 100ms; }
+.stitch-titlebar button:hover:not(:disabled) { background: var(--s-hover); color: var(--s-text); }
+.stitch-titlebar button:disabled { cursor: default; opacity: 1; }
+.stitch-title-drag { flex: 1; height: 100%; display: flex; align-items: center; min-width: 0; }
+.stitch-titlebar .stitch-identity { gap: 4px; min-width: 0; max-width: 100%; height: 32px; padding: 0 6px; color: var(--s-text); font-weight: 600; }
+.stitch-identity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stitch-title-tools { display: flex; height: 100%; align-items: center; flex-shrink: 0; }
+.stitch-titlebar .stitch-recover { height: 32px; width: 32px; }
+.stitch-recover span { display: none; }
+.stitch-titlebar .stitch-more { width: 32px; height: 32px; margin: 0 4px 0 2px; }
+.stitch-system-buttons { display: flex; height: 100%; }
+.stitch-titlebar .stitch-system-buttons button { width: 40px; height: 40px; border-radius: 0; }
+.stitch-titlebar .stitch-close:hover:not(:disabled) { background: #e81123; color: #fff; }
+.stitch-window-menu { position: absolute; right: 124px; top: 36px; width: 176px; max-height: calc(100vh - 56px); overflow-y: auto; padding: 5px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-surface); box-shadow: 0 6px 24px #00000016; }
+.stitch-titlebar .stitch-window-menu button { display: flex; justify-content: flex-start; width: 100%; min-height: 36px; padding: 6px 10px; color: var(--s-text); }
+.stitch-window-menu hr { border: 0; border-top: 1px solid var(--s-line); margin: 4px; }
+.stitch-window-error { position: absolute; top: 42px; left: 12px; right: 12px; padding: 8px 12px; display: flex; gap: 12px; align-items: center; background: var(--s-surface); border: 1px solid var(--s-line); border-radius: 6px; font-size: 13px; }
+.stitch-window-error span { flex: 1; }
+.stitch-nav { flex: 0 0 56px; height: 56px; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--s-line); }
+.stitch-nav-group { display: flex; gap: 28px; align-items: center; }
+.stitch-nav button { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 10px; min-height: 36px; border: 0; border-radius: 6px; background: transparent; color: var(--s-muted); font-size: 14px; font-weight: 500; line-height: 1.5; cursor: pointer; box-shadow: none; transition: color 100ms, background-color 100ms; }
+.stitch-nav button:hover { background: var(--s-hover); color: var(--s-text); }
+.stitch-nav button.active { color: var(--s-text); font-weight: 600; }
+.stitch-nav button.active svg { color: var(--s-accent); }
+.stitch-nav button.active::after { content: ""; position: absolute; height: 2px; bottom: -6px; left: 10px; right: 10px; border-radius: 1px; background: var(--s-accent); }
+@container (min-width: 760px) {
+  .stitch-titlebar .stitch-recover { width: auto; gap: 6px; padding: 0 8px; }
+  .stitch-recover span { display: inline; font-size: 12px; }
+}
+@media (max-width: 460px) { .stitch-nav-group { gap: 10px; } }
+@media (min-width: 760px) {
+  .stitch-nav-group { gap: 48px; }
+  .stitch-nav button { padding: 8px 14px; }
+  :root[data-theme="night"] .stitch-ui { --s-owner-bubble: #2f323b; }
+}
+@media (prefers-reduced-motion: reduce) { .stitch-ui *, .stitch-ui *::before, .stitch-ui *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

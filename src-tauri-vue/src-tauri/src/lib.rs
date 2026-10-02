@@ -148,6 +148,7 @@ pub fn run() {
             commands::test_provider_draft,
             commands::list_archives,
             commands::get_archive_detail,
+            commands::query_chat_history,
             commands::list_stories,
             commands::upsert_story,
             commands::create_pet_draft,

@@ -9,7 +9,8 @@ const props = withDefaults(defineProps<{
   label?: string;
   placeholder?: string;
   editable?: boolean;
-}>(), { modelValue: "", disabled: false, label: "", placeholder: "请选择", editable: false });
+  variant?: "default" | "stitch";
+}>(), { modelValue: "", disabled: false, label: "", placeholder: "请选择", editable: false, variant: "default" });
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLElement | null>(null);
@@ -97,7 +98,7 @@ onBeforeUnmount(() => {
       <span v-if="!editable">{{ selectedLabel }}</span><ChevronDown :size="15" />
     </button>
     <Teleport to="body">
-      <div :id="listId" ref="popup" class="choice-popup" popover="manual" role="listbox" :aria-label="label || '可选项'" tabindex="-1" :style="position" @keydown.stop="keydown" @click.stop>
+      <div :id="listId" ref="popup" class="choice-popup" :class="{ 'stitch-ui': variant === 'stitch' }" popover="manual" role="listbox" :aria-label="label || '可选项'" tabindex="-1" :style="position" @keydown.stop="keydown" @click.stop>
         <button v-for="item in items" :key="item.id" type="button" role="option" tabindex="-1" :aria-selected="item.id === modelValue" @click="select(item.id)"><span>{{ item.label }}</span><Check v-if="item.id === modelValue" :size="15" /></button>
         <p v-if="!items.length" class="choice-empty">暂无可选项{{ editable ? '，可直接输入' : '' }}</p>
       </div>

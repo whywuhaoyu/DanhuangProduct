@@ -1,0 +1,60 @@
+/* 白与墨外观页：按Stitch设置稿组织连续分组，仅作用于已迁移页面。 */
+.settings-fields { display: contents; }
+.stitch-settings-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stitch-settings-heading { flex: none; padding: 14px 28px 0; border-bottom: 1px solid var(--s-line); }
+.stitch-settings-title { display: flex; align-items: center; gap: 24px; margin-bottom: 14px; }
+.stitch-settings-title h1 { margin: 0; font-size: 22px; font-weight: 700; }
+.stitch-settings-title button { display: inline-flex; align-items: center; gap: 6px; padding: 0; min-height: 36px; border: 0; background: transparent; color: var(--s-muted); font-size: 14px; cursor: pointer; }
+.stitch-settings-tabs { display: flex; gap: 24px; overflow-x: auto; }
+.stitch-settings-tabs button { flex: none; min-height: 40px; padding: 8px 0 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--s-muted); font-size: 14px; cursor: pointer; }
+.stitch-settings-tabs button.active { color: var(--s-accent); border-bottom-color: var(--s-accent); font-weight: 600; }
+.appearance-stitch.settings-form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; overflow: hidden; }
+.appearance-stitch .settings-fields { display: flex; flex-direction: column; gap: 24px; min-height: 0; overflow: auto; flex: 1; padding: 20px 28px 24px; }
+.appearance-stitch .content-section { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.appearance-stitch .section-heading { margin: 0 0 16px; padding: 0 0 14px; border-bottom: 1px solid var(--s-line); }
+.appearance-stitch .section-heading h2 { font-size: 13px; font-weight: 600; margin: 0; }
+.appearance-label { margin-bottom: 14px; }
+.appearance-label strong { font-size: 14px; font-weight: 500; }
+.appearance-label p { margin: 3px 0 0; font-size: 12px; color: var(--s-muted); }
+.appearance-stitch .theme-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.appearance-stitch .theme-picker > button { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-pet-bubble); min-height: 0; color: var(--s-text); }
+.appearance-stitch .theme-picker > button.active { border-color: var(--s-accent); background: var(--s-surface); }
+.appearance-stitch .theme-picker > button > i { width: 100%; height: 38px; border: 1px solid var(--s-line); border-radius: 6px; background: linear-gradient(90deg, #fff 66%, #f4f5f7 66%); }
+.appearance-stitch .theme-picker > .theme-clear > i { background: linear-gradient(90deg, #fafafb 66%, #eef2f6 66%); }
+.appearance-stitch .theme-picker > .theme-garden > i { background: linear-gradient(90deg, #f5f7f5 66%, #4f6e63 66%); }
+.appearance-stitch .theme-picker > .theme-night > i { background: linear-gradient(90deg, #17181c 66%, #202126 66%); }
+.appearance-stitch .theme-picker > button > span { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; }
+.appearance-stitch .theme-picker strong { font-size: 13px; font-weight: 600; }
+.appearance-stitch .theme-picker svg { color: var(--s-accent); flex: none; }
+.appearance-stitch .range-grid { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+.appearance-stitch .range-field { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(100px, 1.2fr) 64px; align-items: center; gap: 16px; padding: 10px 0; border: 0; background: transparent; }
+.appearance-stitch .range-field > span { font-size: 14px; font-weight: 500; }
+.appearance-stitch .range-field input { width: 100%; min-width: 0; margin: 0; padding: 0; accent-color: var(--s-accent); }
+.appearance-stitch .range-field output { display: grid; place-items: center; height: 36px; border: 1px solid var(--s-line); border-radius: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.appearance-stitch .bubble-design-preview { margin: 24px 0 16px; padding: 16px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-pet-bubble); }
+.appearance-stitch .bubble-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.appearance-stitch .bubble-controls .color-field { min-width: 0; }
+.appearance-stitch .choice-trigger, .appearance-stitch .color-value { min-height: 36px; height: 36px; font-size: 14px; }
+.appearance-stitch .choice-trigger { padding: 0 12px; }
+.appearance-stitch .color-value input { font-size: 14px; min-width: 0; }
+.appearance-stitch .sticky-form-actions { position: static; flex: none; min-height: 48px; display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: 6px 28px; border-top: 1px solid var(--s-line); background: var(--s-surface); }
+.appearance-stitch .sticky-form-actions > span { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.appearance-footer-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.appearance-stitch .button { display: inline-flex; justify-content: center; gap: 6px; height: 36px; min-height: 36px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--s-line); font-size: 14px; line-height: 1.5; background: var(--s-surface); color: var(--s-text); box-shadow: none; }
+.appearance-stitch .button.primary { background: var(--s-send); border-color: var(--s-send); color: var(--s-send-text); }
+.appearance-stitch .button.primary:hover:not(:disabled) { background: var(--s-send-hover); }
+.appearance-stitch .button.ghost:hover:not(:disabled) { background: var(--s-hover); }
+.appearance-stitch button:disabled { cursor: default; opacity: .5; }
+@media (max-width: 700px) {
+  .stitch-settings-heading { padding: 12px 20px 0; }
+  .stitch-settings-tabs { gap: 20px; }
+  .appearance-stitch .settings-fields { padding: 20px; }
+  .appearance-stitch .theme-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .appearance-stitch .sticky-form-actions { padding: 8px 20px; }
+  .appearance-stitch .range-field { grid-template-columns: minmax(100px, 1fr) minmax(90px, 1.1fr) 64px; gap: 12px; }
+}
+@media (max-width: 480px) {
+  .appearance-stitch .bubble-controls { grid-template-columns: 1fr; }
+  .appearance-stitch .sticky-form-actions { flex-wrap: wrap; }
+  .appearance-footer-actions { margin-left: auto; }
+}

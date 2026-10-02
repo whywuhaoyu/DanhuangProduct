@@ -7,16 +7,21 @@ import DataManagementPanel from "./DataManagementPanel.vue";
 import { runtimeApi } from "../../api/runtime";
 import { toUserFacingError } from "../../composables/userError";
 import type { PanelTheme, SettingsPatch, SettingsSummary } from "../../types/runtime";
+import "./appearance.css";
+import "./secondary-workspaces.css";
 
 const props = defineProps<{
   mode: "behavior" | "patrol" | "appearance" | "security" | "settings";
   settings: SettingsSummary;
   notes?: string[];
   advanced?: boolean;
+  variant?: "default" | "stitch";
 }>();
-const emit = defineEmits<{ saved: []; dirtyChanged: [value: boolean] }>();
+const emit = defineEmits<{ saved: []; dirtyChanged: [value: boolean]; busyChanged: [value: boolean] }>();
 const draft = reactive<SettingsSummary>({ ...props.settings, quick_menu_actions: [...props.settings.quick_menu_actions] });
 const saving = ref(false);
+const dataBusy = ref(false);
+const busy = computed(() => saving.value || dataBusy.value);
 const message = ref("");
 const messageIsError = ref(false);
 
@@ -89,9 +94,20 @@ function patchForMode(): SettingsPatch {
 
 const dirty = computed(() => Object.entries(patchForMode()).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(props.settings[key as keyof SettingsSummary])));
 watch(dirty, value => emit("dirtyChanged", value), { immediate: true });
+watch(draft, () => { if (dirty.value && !messageIsError.value) message.value = ""; });
 onBeforeUnmount(() => emit("dirtyChanged", false));
+watch(busy, value => emit("busyChanged", value), { flush: "sync" });
+onBeforeUnmount(() => emit("busyChanged", false));
+
+function restoreSaved() {
+  if (busy.value) return;
+  Object.assign(draft, props.settings, { quick_menu_actions: [...props.settings.quick_menu_actions] });
+  message.value = "已还原为保存的设置";
+  messageIsError.value = false;
+}
 
 async function save() {
+  if (busy.value) return;
   saving.value = true;
   message.value = "";
   messageIsError.value = false;
@@ -109,15 +125,16 @@ async function save() {
 </script>
 
 <template>
-  <form class="settings-form page-flow" :data-settings-mode="mode" @submit.prevent="save">
+  <form class="settings-form page-flow" :class="{ 'appearance-stitch': variant === 'stitch' }" :data-settings-mode="mode" :aria-busy="busy" @submit.prevent="save">
+    <div class="settings-fields" :inert="saving || undefined">
     <section v-if="mode === 'behavior'" class="content-section">
       <header class="section-heading"><div><span class="eyebrow">互动节奏</span><h2>它什么时候开口、什么时候活动</h2></div></header>
       <label class="switch-row"><span><strong>偶尔主动说话</strong><small>关闭后仍可双击互动和打开对话</small></span><input v-model="draft.talk_enabled" type="checkbox" role="switch" /></label>
       <div class="range-grid">
-        <label class="range-field"><span>主动说话间隔 <strong>{{ Math.round(draft.talk_interval / 60) }} 分钟</strong></span><input v-model.number="draft.talk_interval" type="range" min="20" max="1800" step="20" /></label>
-        <label class="range-field"><span>空闲动作间隔 <strong>{{ Math.round(draft.idle_action_interval) }} 秒</strong></span><input v-model.number="draft.idle_action_interval" type="range" min="5" max="300" step="5" /></label>
-        <label class="range-field"><span>动作速度 <strong>{{ draft.animation_speed.toFixed(1) }}×</strong></span><input v-model.number="draft.animation_speed" type="range" min="0.2" max="3" step="0.1" /></label>
-        <label class="range-field"><span>互动后静默 <strong>{{ Math.round(draft.talk_after_interaction_delay) }} 秒</strong></span><input v-model.number="draft.talk_after_interaction_delay" type="range" min="0" max="120" step="5" /></label>
+        <label class="range-field"><span>主动说话间隔</span><input v-model.number="draft.talk_interval" type="range" min="20" max="1800" step="20" /><output>{{ Math.round(draft.talk_interval / 60) }} 分钟</output></label>
+        <label class="range-field"><span>空闲动作间隔</span><input v-model.number="draft.idle_action_interval" type="range" min="5" max="300" step="5" /><output>{{ Math.round(draft.idle_action_interval) }} 秒</output></label>
+        <label class="range-field"><span>动作速度</span><input v-model.number="draft.animation_speed" type="range" min="0.2" max="3" step="0.1" /><output>{{ draft.animation_speed.toFixed(1) }}×</output></label>
+        <label class="range-field"><span>互动后静默</span><input v-model.number="draft.talk_after_interaction_delay" type="range" min="0" max="120" step="5" /><output>{{ Math.round(draft.talk_after_interaction_delay) }} 秒</output></label>
       </div>
     </section>
 
@@ -125,9 +142,9 @@ async function save() {
       <header class="section-heading"><div><span class="eyebrow">桌面巡游</span><h2>控制活动范围和多屏行为</h2></div></header>
       <label class="switch-row"><span><strong>允许自动巡游</strong><small>拖动桌宠时会立即停止当前巡游</small></span><input v-model="draft.roam_enabled" type="checkbox" role="switch" /></label>
       <div class="range-grid">
-        <label class="range-field"><span>巡游间隔 <strong>{{ Math.round(draft.roam_interval) }} 秒</strong></span><input v-model.number="draft.roam_interval" type="range" min="3" max="180" step="1" /></label>
-        <label class="range-field"><span>移动速度 <strong>{{ draft.roam_speed.toFixed(1) }}</strong></span><input v-model.number="draft.roam_speed" type="range" min="0.5" max="12" step="0.1" /></label>
-        <label class="range-field"><span>单次距离 <strong>{{ Math.round(draft.roam_distance) }} px</strong></span><input v-model.number="draft.roam_distance" type="range" min="30" max="900" step="10" /></label>
+        <label class="range-field"><span>巡游间隔</span><input v-model.number="draft.roam_interval" type="range" min="3" max="180" step="1" /><output>{{ Math.round(draft.roam_interval) }} 秒</output></label>
+        <label class="range-field"><span>移动速度</span><input v-model.number="draft.roam_speed" type="range" min="0.5" max="12" step="0.1" /><output>{{ draft.roam_speed.toFixed(1) }}</output></label>
+        <label class="range-field"><span>单次距离</span><input v-model.number="draft.roam_distance" type="range" min="30" max="900" step="10" /><output>{{ Math.round(draft.roam_distance) }} px</output></label>
       </div>
       <div class="settings-list">
         <label class="check-row"><input v-model="draft.roam_allow_center" type="checkbox" /><span>允许走到屏幕中央区域</span></label>
@@ -143,23 +160,24 @@ async function save() {
 
     <template v-else-if="mode === 'appearance'">
       <section class="content-section">
-        <header class="section-heading"><div><span class="eyebrow">页面背景</span><h2>选择控制面板的视觉气氛</h2></div></header>
+        <header class="section-heading"><h2>界面主题</h2></header>
+        <div v-if="variant === 'stitch'" class="appearance-label"><strong>配色方案</strong><p>保存后应用到控制面板，保留原来的四种主题配置。</p></div>
         <div class="theme-picker">
-          <button v-for="theme in themes" :key="theme.id" type="button" :class="[`theme-${theme.id}`, { active: draft.panel_theme === theme.id }]" @click="draft.panel_theme = theme.id">
-            <i /><span><strong>{{ theme.label }}</strong><small>{{ theme.note }}</small></span><Check v-if="draft.panel_theme === theme.id" :size="16" />
+          <button v-for="theme in themes" :key="theme.id" type="button" :aria-label="theme.label" :aria-pressed="draft.panel_theme === theme.id" :class="[`theme-${theme.id}`, { active: draft.panel_theme === theme.id }]" @click="draft.panel_theme = theme.id">
+            <i aria-hidden="true" /><span><strong>{{ theme.label }}</strong><small v-if="variant !== 'stitch'">{{ theme.note }}</small><Check v-if="draft.panel_theme === theme.id" :size="16" /></span>
           </button>
         </div>
       </section>
       <section class="content-section">
-        <header class="section-heading"><div><span class="eyebrow">桌宠与气泡</span><h2>调整大小、透明度和说话样式</h2></div></header>
+        <header class="section-heading"><h2>桌宠形态与显示</h2></header>
         <div class="range-grid">
-          <label class="range-field"><span>桌宠大小 <strong>{{ Math.round(draft.scale * 100) }}%</strong></span><input v-model.number="draft.scale" type="range" min="0.2" max="1.5" step="0.02" /></label>
-          <label class="range-field"><span>桌宠透明度 <strong>{{ Math.round(draft.opacity * 100) }}%</strong></span><input v-model.number="draft.opacity" type="range" min="0.2" max="1" step="0.02" /></label>
-          <label class="range-field"><span>气泡停留 <strong>{{ draft.bubble_duration.toFixed(1) }} 秒</strong></span><input v-model.number="draft.bubble_duration" type="range" min="1.5" max="20" step="0.5" /></label>
+          <label class="range-field"><span>桌宠大小</span><input v-model.number="draft.scale" type="range" min="0.2" max="1.5" step="0.02" /><output>{{ Math.round(draft.scale * 100) }}%</output></label>
+          <label class="range-field"><span>桌宠透明度</span><input v-model.number="draft.opacity" type="range" min="0.2" max="1" step="0.02" /><output>{{ Math.round(draft.opacity * 100) }}%</output></label>
+          <label class="range-field"><span>气泡停留</span><input v-model.number="draft.bubble_duration" type="range" min="1.5" max="20" step="0.5" /><output>{{ draft.bubble_duration.toFixed(1) }} 秒</output></label>
         </div>
         <div class="bubble-design-preview" aria-label="气泡样式预览"><div class="bubble-preview-copy" :data-style="draft.bubble_style" :style="{ backgroundColor: draft.bubble_fill, borderColor: draft.bubble_outline, color: draft.bubble_text }">我在这里，慢慢来就好。</div><span>气泡预览 · 保存后生效</span></div>
         <div class="form-row bubble-controls">
-          <label class="field"><span>气泡样式</span><AppSelect label="气泡样式" v-model="draft.bubble_style" :options="[{ id: 'thought', label: '想法气泡' }, { id: 'rounded', label: '圆角对白' }, { id: 'comic', label: '漫画对白' }, { id: 'minimal', label: '极简' }, { id: 'pixel', label: '像素' }, { id: 'cloud', label: '云朵' }]" /></label>
+          <label class="field"><span>气泡样式</span><AppSelect label="气泡样式" :variant="variant" v-model="draft.bubble_style" :options="[{ id: 'thought', label: '想法气泡' }, { id: 'rounded', label: '圆角对白' }, { id: 'comic', label: '漫画对白' }, { id: 'minimal', label: '极简' }, { id: 'pixel', label: '像素' }, { id: 'cloud', label: '云朵' }]" /></label>
           <div class="color-field"><span>填充</span><ColorField v-model="draft.bubble_fill" label="填充" /></div>
           <div class="color-field"><span>边线</span><ColorField v-model="draft.bubble_outline" label="边线" /></div>
           <div class="color-field"><span>文字</span><ColorField v-model="draft.bubble_text" label="文字" /></div>
@@ -174,7 +192,7 @@ async function save() {
       </div>
       <label class="switch-row"><span><strong>允许云端 AI 对话</strong><small>只有主动发送消息时才会调用当前服务</small></span><input v-model="draft.ai_enabled" type="checkbox" role="switch" /></label>
       <label class="switch-row"><span><strong>云端失败时使用本地陪伴</strong><small>不会把失败请求重复发送给其他服务</small></span><input v-model="draft.ai_fallback_enabled" type="checkbox" role="switch" /></label>
-      <DataManagementPanel />
+      <DataManagementPanel @busy-changed="dataBusy = $event" />
     </section>
 
     <section v-else class="content-section">
@@ -186,11 +204,12 @@ async function save() {
         <label class="switch-row"><span><strong>显示高级设置</strong><small>在相关页面展示更多细节选项</small></span><input v-model="draft.panel_advanced" type="checkbox" role="switch" /></label>
       </div>
       <div class="range-grid">
-        <label class="range-field"><span>拖动灵敏度 <strong>{{ draft.drag_sensitivity.toFixed(1) }}</strong></span><input v-model.number="draft.drag_sensitivity" type="range" min="0.2" max="2" step="0.1" /></label>
-        <label class="range-field"><span>移动惯性 <strong>{{ draft.inertia.toFixed(2) }}</strong></span><input v-model.number="draft.inertia" type="range" min="0" max="0.96" step="0.02" /></label>
+        <label class="range-field"><span>拖动灵敏度</span><input v-model.number="draft.drag_sensitivity" type="range" min="0.2" max="2" step="0.1" /><output>{{ draft.drag_sensitivity.toFixed(1) }}</output></label>
+        <label class="range-field"><span>移动惯性</span><input v-model.number="draft.inertia" type="range" min="0" max="0.96" step="0.02" /><output>{{ draft.inertia.toFixed(2) }}</output></label>
       </div>
     </section>
 
-    <footer class="sticky-form-actions"><span :class="{ 'message-error': messageIsError }" role="status">{{ message || (dirty ? "有未保存修改" : "") }}</span><button class="button primary" type="submit" :disabled="saving"><Save :size="16" />{{ saving ? "保存中" : "保存设置" }}</button></footer>
+    </div>
+    <footer class="sticky-form-actions"><span :class="{ 'message-error': messageIsError }" :role="messageIsError ? 'alert' : 'status'">{{ message || (dirty ? "有未保存修改" : "已保存") }}</span><div class="appearance-footer-actions"><button v-if="variant === 'stitch'" class="button ghost" type="button" :disabled="busy || !dirty" @click="restoreSaved">还原修改</button><button class="button primary" type="submit" :disabled="busy"><Save v-if="variant !== 'stitch'" :size="16" />{{ saving ? "保存中" : "保存设置" }}</button></div></footer>
   </form>
 </template>

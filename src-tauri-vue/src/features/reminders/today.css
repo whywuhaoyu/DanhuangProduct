@@ -1,0 +1,98 @@
+.stitch-today.reminder-manager {
+  display: block; width: 100%; height: 100%; min-height: 0; max-width: none;
+  margin: 0; padding: 20px 32px; overflow-y: auto; overflow-x: hidden;
+  color: var(--s-text); background: var(--s-surface); font-size: 14px; line-height: 1.5;
+  --today-overdue: #d9383a;
+}
+:root[data-theme="night"] .stitch-today { --today-overdue: #ff9699; }
+.stitch-today .today-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; }
+.stitch-today .today-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
+.stitch-today .today-heading h1 { margin: 0; font-size: 22px; line-height: 1.5; font-weight: 600; letter-spacing: -.02em; }
+.stitch-today .today-heading span { color: var(--s-muted); font-size: 12px; }
+.stitch-today button, .stitch-today input, .stitch-today textarea { font-family: inherit; }
+.stitch-today .button, .stitch-today .today-create { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-surface); color: var(--s-text); box-shadow: none; font-size: 14px; font-weight: 500; line-height: 1.5; cursor: pointer; }
+.stitch-today .today-create { flex-shrink: 0; padding-inline: 16px; }
+.stitch-today .button.primary, .stitch-today .today-create { border-color: transparent; background: var(--s-send); color: var(--s-send-text); }
+.stitch-today .button:hover:not(:disabled) { background: var(--s-hover); }
+.stitch-today .button.primary:hover:not(:disabled), .stitch-today .today-create:hover:not(:disabled) { background: var(--s-send-hover); color: var(--s-send-text); }
+.stitch-today button:disabled { opacity: .5; cursor: not-allowed; }
+.stitch-today .reminder-list-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--s-line); }
+.stitch-today .segmented-control { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; min-height: 36px; padding: 0; margin-right: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.stitch-today .segmented-control button { position: relative; display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--s-muted); font-size: 14px; }
+.stitch-today .segmented-control button.active { color: var(--s-text); font-weight: 600; }
+.stitch-today .segmented-control button.active::after { content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--s-accent); }
+.stitch-today .segmented-control button span { color: var(--s-accent); font-size: 12px; font-weight: 500; }
+.stitch-today .reminder-search { display: flex; align-items: center; flex: 0 1 176px; gap: 8px; min-width: 130px; height: 36px; padding: 0 10px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-surface); color: var(--s-muted); }
+.stitch-today .reminder-search:focus-within { border-color: var(--s-accent); }
+.stitch-today .reminder-search input { min-width: 0; width: 100%; margin: 0; padding: 0; border: 0; outline: 0; box-shadow: none; color: var(--s-text); background: transparent; font-size: 14px; }
+.stitch-today .reminder-category-filter { display: block; flex: 0 0 120px; width: 120px; min-width: 0; height: 36px; margin: 0; padding: 0; border: 0; background: transparent; }
+.stitch-today .reminder-category-filter .choice-trigger { min-height: 36px; height: 36px; padding: 0 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-surface); font-size: 14px; color: var(--s-text); }
+.stitch-today .history-toggle { flex: 0 0 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; color: var(--s-muted); }
+.stitch-today .history-toggle.active { color: var(--s-accent); border-color: var(--s-accent); }
+.stitch-today .todo-list { display: block; min-height: 0; max-height: none; margin: 0; padding: 4px 0 0; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+.stitch-today .today-group { padding: 12px 0 4px; }
+.stitch-today .today-group + .today-group { border-top: 1px solid var(--s-line); }
+.stitch-today .today-group-title { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 0; color: var(--s-text); font-size: 12px; line-height: 1.5; font-weight: 600; }
+.stitch-today .today-group-title span { color: var(--s-muted); font-weight: 400; }
+.stitch-today .is-overdue .today-group-title, .stitch-today .is-overdue .today-time { color: var(--today-overdue); }
+.stitch-today .todo-item { display: grid; grid-template-columns: 36px 86px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 64px; padding: 8px 0; margin: 0; border: 0; border-radius: 8px; background: transparent; box-shadow: none; }
+.stitch-today .todo-item + .todo-item { border-top: 0; }
+.stitch-today .todo-item:hover, .stitch-today .todo-item:focus-within { background: var(--s-hover); }
+.stitch-today .todo-item.completed { opacity: 1; }
+.stitch-today .todo-check { position: relative; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-width: 36px; padding: 0; border: 0; border-radius: 8px; color: var(--s-send-text); background: transparent; box-shadow: none; }
+.stitch-today .todo-check::before { content: ""; position: absolute; width: 18px; height: 18px; border: 1px solid var(--s-line); border-radius: 50%; }
+.stitch-today .todo-check:hover::before { border-color: var(--s-accent); }
+.stitch-today .todo-item.completed .todo-check { background: transparent; border: 0; }
+.stitch-today .todo-item.completed .todo-check::before { border-color: var(--s-send); background: var(--s-send); }
+.stitch-today .todo-check svg { position: relative; z-index: 1; }
+.stitch-today .todo-check.deleted { color: var(--s-muted); }
+.stitch-today .todo-check.deleted::before { content: none; }
+.stitch-today .today-time { color: var(--s-text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.stitch-today .today-time small { display: block; font-size: 12px; color: inherit; }
+.stitch-today .todo-content { min-width: 0; }
+.stitch-today .todo-title-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.stitch-today .todo-title-line strong { min-width: 0; color: var(--s-text); font-size: 14px; line-height: 1.5; font-weight: 500; overflow-wrap: anywhere; }
+.stitch-today .todo-content p { margin: 4px 0; color: var(--s-muted); font-size: 12px; overflow-wrap: anywhere; }
+.stitch-today .todo-metadata { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; color: var(--s-muted); font-size: 12px; }
+.stitch-today .status-pill { padding: 1px 6px; border: 1px solid var(--s-line); border-radius: 4px; color: var(--s-muted); background: transparent; font-size: 12px; }
+.stitch-today .todo-actions { display: flex; grid-column: auto; flex-wrap: nowrap; justify-content: flex-end; gap: 2px; opacity: 1; }
+.stitch-today .todo-actions button { display: flex; justify-content: center; align-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px; color: var(--s-muted); background: transparent; box-shadow: none; }
+.stitch-today .todo-actions button:hover:not(:disabled) { color: var(--s-text); background: var(--s-owner-bubble); }
+.stitch-today .todo-snooze-options { grid-column: 2 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0; color: var(--s-muted); font-size: 12px; }
+.stitch-today .todo-snooze-options button { min-height: 36px; padding: 0 10px; border: 1px solid var(--s-line); border-radius: 6px; color: var(--s-text); background: var(--s-surface); }
+.stitch-today .empty-state, .stitch-today .loading-state { border: 0; background: transparent; color: var(--s-muted); }
+.stitch-today .inline-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 6px; color: var(--today-overdue); background: var(--s-surface); font-size: 13px; overflow-wrap: anywhere; }
+.stitch-today .reminder-history { max-height: none; margin-top: 16px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--s-line); border-radius: 0; background: transparent; }
+.stitch-today .reminder-history ol { max-height: none; }
+.stitch-today .reminder-history li { color: var(--s-text); font-size: 12px; }
+.stitch-today .reminder-history li > span { white-space: normal; overflow-wrap: anywhere; }
+.stitch-today .reminder-history time { color: var(--s-muted); }
+.stitch-today .reminder-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.stitch-today .reminder-form-fields { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
+.stitch-today .reminder-form-fields > .grow-field { grid-column: 1 / -1; }
+.stitch-today .reminder-composer-actions { order: 3; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.stitch-today .reminder-composer-actions .button:first-child { margin-right: auto; }
+.stitch-today .reminder-composer-actions .reminder-submit { flex: 0 0 auto; }
+.stitch-today .reminder-detail-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.stitch-today .field { min-width: 0; }
+.stitch-today .field > span { color: var(--s-muted); font-size: 12px; font-weight: 500; }
+.stitch-today .field > input, .stitch-today .field > textarea { min-height: 36px; padding: 8px 12px; border: 1px solid var(--s-line); border-radius: 8px; color: var(--s-text); background: var(--s-surface); font-size: 14px; line-height: 1.5; box-shadow: none; }
+.stitch-today .field > input { height: 36px; padding-block: 0; }
+.stitch-today .field > input:focus, .stitch-today .field > textarea:focus { outline: 0; border-color: var(--s-accent); }
+.stitch-today .choice-trigger { color: var(--s-text); border-color: var(--s-line); background: var(--s-surface); }
+.stitch-today .field .choice-trigger { height: 36px; min-height: 36px; padding: 0 12px; font-size: 14px; }
+.stitch-today .reminder-edit-modal { gap: 12px; }
+.stitch-today .reminder-edit-modal .form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 759px) {
+  .stitch-today.reminder-manager { padding: 16px 20px; }
+  .stitch-today .reminder-list-toolbar .segmented-control { flex-basis: 100%; }
+  .stitch-today .reminder-search { flex: 1 1 180px; }
+  .stitch-today .todo-item { grid-template-columns: 36px 76px minmax(0, 1fr) auto; gap: 8px; }
+  .stitch-today .today-heading > div { gap: 6px 12px; }
+}
+@media (max-width: 480px) {
+  .stitch-today .today-heading > div { display: block; }
+  .stitch-today .todo-item { grid-template-columns: 36px 72px minmax(0, 1fr); }
+  .stitch-today .todo-actions { grid-column: 2 / -1; }
+  .stitch-today .reminder-form-fields, .stitch-today .reminder-edit-modal .form-row { grid-template-columns: minmax(0, 1fr); }
+}

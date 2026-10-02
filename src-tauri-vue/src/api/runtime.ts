@@ -12,6 +12,8 @@ import type {
   ChatSendRequest,
   ChatSendResult,
   ChatSnapshot,
+  ChatHistoryQuery,
+  ChatHistoryPage,
   CompanionSummary,
   CreatePetDraftInput,
   ImportedAsset,
@@ -160,7 +162,7 @@ const chatRoles: ChatRoleSkill[] = [
 ];
 let activeChatRoleId = "danhuang";
 let chatAppearance: ChatAppearance = { background_asset: null, background_opacity: 0.26 };
-let messages: ChatSnapshot["messages"] = [
+const initialMessages: ChatSnapshot["messages"] = [
   {
     id: "welcome",
     role: "pet",
@@ -171,6 +173,11 @@ let messages: ChatSnapshot["messages"] = [
     sources: [],
   },
 ];
+const previewChats = new Map<string, ChatSnapshot["messages"]>([[pets[0].id, initialMessages]]);
+function previewMessages(petId = currentPetId) {
+  if (!previewChats.has(petId)) previewChats.set(petId, []);
+  return previewChats.get(petId)!;
+}
 let todos: TodoSummary[] = [
   {
     id: "mock-todo",
@@ -238,6 +245,12 @@ const stories: StorySummary[] = [
   },
 ];
 
+const previewStoryLists = new Map<string, StorySummary[]>([[pets[0].id, stories]]);
+function previewStories(petId: string) {
+  if (!previewStoryLists.has(petId)) previewStoryLists.set(petId, []);
+  return previewStoryLists.get(petId)!;
+}
+
 function currentPet() {
   return pets.find((pet) => pet.id === currentPetId) ?? pets[0];
 }
@@ -252,9 +265,9 @@ function mockSummary(): RuntimeSummary {
     ready_pet_count: pets.filter((pet) => pet.status === "ready").length,
     total_supported_actions: pets.reduce((total, pet) => total + pet.supported_action_count, 0),
     total_extension_assets: pets.reduce((total, pet) => total + pet.extension_action_count, 0),
-    current_pet: currentPet(),
-    pets,
-    settings,
+    current_pet: { ...currentPet() },
+    pets: pets.map(pet => ({ ...pet })),
+    settings: { ...settings, quick_menu_actions: [...settings.quick_menu_actions] },
     companion,
     ai: {
       enabled: settings.ai_enabled,
@@ -280,7 +293,7 @@ function mockSummary(): RuntimeSummary {
   };
 }
 
-function mockManifest(): PetManifest {
+function mockManifest(petId?: string): PetManifest {
   const action = (id: string, label: string, row: number, frames = 6) => ({
     id,
     label,
@@ -294,7 +307,7 @@ function mockManifest(): PetManifest {
     playable: true,
   });
   return {
-    pet: currentPet(),
+    pet: petId ? pets.find((pet) => pet.id === petId) ?? currentPet() : currentPet(),
     cell_width: 192,
     cell_height: 208,
     atlas_columns: 8,
@@ -321,7 +334,7 @@ export const runtimeApi = {
     return isTauri() ? invoke("get_runtime_summary") : mockSummary();
   },
   async getPetManifest(petId?: string): Promise<PetManifest> {
-    return isTauri() ? invoke("get_pet_manifest", { petId: petId || null }) : mockManifest();
+    return isTauri() ? invoke("get_pet_manifest", { petId: petId || null }) : mockManifest(petId);
   },
   async getRuntimeAsset(assetPath: string): Promise<RuntimeAsset> {
     if (!isTauri()) throw new Error("浏览器设计预览不读取本机宠物图片");
@@ -404,7 +417,7 @@ export const runtimeApi = {
     return {
       pet_id: currentPetId,
       pet_name: currentPet().display_name,
-      messages,
+      messages: [...previewMessages()],
       cloud_status: "未配置云端接口密钥，当前使用本地陪伴",
       cloud_available: false,
       local_fallback_available: true,
@@ -449,7 +462,8 @@ export const runtimeApi = {
     if (isTauri()) return invoke("send_chat_message", { request });
     const userMessage = { id: crypto.randomUUID(), role: "owner", content: request.text, time: nowText(), source: "owner", status: "sent", sources: [] };
     const petMessage = { id: crypto.randomUUID(), role: "pet", content: `我听见了，主人。${request.text.length > 18 ? "慢慢来，我会陪着你。" : "我在这里陪你。"}`, time: nowText(), source: "local-fallback", status: "sent", sources: [] };
-    messages = [...messages, userMessage, petMessage];
+    const messages = previewMessages();
+    messages.push(userMessage, petMessage);
     return { user_message: userMessage, pet_message: petMessage, fallback_reason: "", reminder_created: null, revision: messages.length / 2 };
   },
   async listTodos(includeDeleted = false): Promise<TodoSummary[]> {
@@ -544,12 +558,14 @@ export const runtimeApi = {
   },
   async listArchives(): Promise<ArchivePetSummary[]> {
     if (isTauri()) return invoke("list_archives");
-    return pets.map((pet) => ({ pet, companion, chat_message_count: messages.length, story_count: stories.length, recent_messages: messages.slice(-4) }));
+    return pets.map((pet) => ({ pet, companion, chat_message_count: previewMessages(pet.id).length, story_count: previewStories(pet.id).length, recent_messages: previewMessages(pet.id).slice(-4) }));
   },
   async getArchiveDetail(petId: string): Promise<ArchiveDetail> {
     if (isTauri()) return invoke("get_archive_detail", { petId });
     const pet = pets.find((item) => item.id === petId);
     if (!pet) throw new Error("没有找到这份陪伴档案");
+    const messages = previewMessages(petId);
+    const stories = previewStories(petId);
     const summary: ArchivePetSummary = { pet, companion, chat_message_count: messages.length, story_count: stories.length, recent_messages: messages.slice(-8) };
     return {
       summary,
@@ -558,11 +574,34 @@ export const runtimeApi = {
       memory: { reply_count: Math.floor(messages.length / 2), last_mood: "quiet", learned_phrases: [], updated_at: nowText() },
     };
   },
+  async queryChatHistory(query: ChatHistoryQuery): Promise<ChatHistoryPage> {
+    if (isTauri()) return invoke("query_chat_history", { query });
+    if (!pets.some(pet => pet.id === query.pet_id)) throw new Error("没有找到这份陪伴档案");
+    const pairs: ChatSnapshot["messages"][] = [];
+    for (const message of previewMessages(query.pet_id)) {
+      const last = pairs[pairs.length - 1];
+      if (message.role === "pet" && last?.[last.length - 1]?.role === "owner") last.push(message);
+      else pairs.push([message]);
+    }
+    const snapshot = query.snapshot_pairs ?? pairs.length;
+    if (snapshot > pairs.length) throw new Error("聊天记录已变化，请刷新后重新查询");
+    const filtered = pairs.slice(0, snapshot).filter(pair => {
+      const date = pair[0].time.slice(0, 10);
+      return (!query.start_date || date >= query.start_date) && (!query.end_date || date <= query.end_date);
+    });
+    const totalPages = Math.max(1, Math.ceil(filtered.length / query.page_size));
+    const page = Math.min(query.page, totalPages);
+    const end = Math.max(0, filtered.length - (page - 1) * query.page_size);
+    return { pet_id: query.pet_id, messages: filtered.slice(Math.max(0, end - query.page_size), end).flat(),
+      page, page_size: query.page_size, total_pages: totalPages,
+      total_messages: filtered.reduce((count, pair) => count + pair.length, 0), snapshot_pairs: snapshot };
+  },
   async listStories(petId: string): Promise<StorySummary[]> {
-    return isTauri() ? invoke("list_stories", { petId }) : stories;
+    return isTauri() ? invoke("list_stories", { petId }) : [...previewStories(petId)];
   },
   async upsertStory(input: StoryInput): Promise<StorySummary> {
     if (isTauri()) return invoke("upsert_story", { input });
+    const stories = previewStories(input.pet_id);
     const story = stories.find((item) => item.id === input.story_id) ?? {
       id: crypto.randomUUID(), story_type: input.story_type ?? "story", title: input.title, content: input.content,
       summary: input.summary ?? "", role_prompt: input.role_prompt ?? "",
@@ -639,6 +678,7 @@ export const runtimeApi = {
       await invoke("delete_story", { petId, storyId });
       return;
     }
+    const stories = previewStories(petId);
     const index = stories.findIndex((item) => item.id === storyId);
     if (index >= 0) stories.splice(index, 1);
   },

@@ -1,6 +1,6 @@
 {
   "date": "2026-09-18",
-  "stage": "首稿后两页交互审查修订",
+  "stage": "第六阶段三类工作区内容布局调整，限定原生验收完成，视觉待用户复核",
   "userSelection": "白底＋墨黑，少量冷蓝",
   "paletteFeedback": "很简约，不杂乱，好多了",
   "projectId": "3438689560410121307",
@@ -61,15 +61,227 @@
       "stem": "白与墨-陪伴-夜间-920×640-精修",
       "cssWidth": 920,
       "cssHeight": 640
+    },
+    {
+      "title": "白与墨·回忆对话·浅色·920×640",
+      "id": "8785cb57f6c04774a74ec5097f322741",
+      "stem": "白与墨-回忆对话-浅色-920×640-Stitch原稿-20260929",
+      "cssWidth": 920,
+      "cssHeight": 640,
+      "status": "ImplementedPendingUserVisualReview",
+      "notes": "原稿公共尺寸已校对；实现替换虚构同步/最近30天/提醒保存文案，采用真实查询结果。620和夜间继承公共规范，非新增独立Stitch稿。"
+    },
+    {
+      "title": "白与墨 · 回忆 · 故事 · 浅色 · 920×640",
+      "id": "931c7d5c56db460d9c5f83c44ab951ef",
+      "stem": "白与墨-故事-浅色-920×640-Stitch原稿-20261001",
+      "cssWidth": 920,
+      "cssHeight": 640,
+      "status": "ImplementedPendingUserVisualReview",
+      "notes": "控件遵循已确认14px/36px与公共窗口栏，虚构状态与未有功能不接入。620/夜间继承公共规范，原生验收见第五阶段图册。"
+    },
+    {
+      "title": "白与墨 · 互动 · 浅色 · 920×640",
+      "id": "71b771067ee14d97a3721d39d8a0d019",
+      "stem": "白与墨-互动-浅色-920×640-Stitch原稿-20261001",
+      "cssWidth": 920,
+      "cssHeight": 640,
+      "status": "ImplementedPendingUserVisualReview",
+      "notes": "控件遵循已确认14px/36px与公共窗口栏，虚构状态与未有功能不接入。620/夜间继承公共规范，原生验收见第五阶段图册。"
+    },
+    {
+      "title": "白与墨 · 设置 · 智能对话 · 浅色 · 920×640",
+      "id": "386aabe1c12b424195c87c8f3fe343a4",
+      "stem": "白与墨-智能对话设置-浅色-920×640-Stitch原稿-20261001",
+      "cssWidth": 920,
+      "cssHeight": 640,
+      "status": "ImplementedPendingUserVisualReview",
+      "notes": "控件遵循已确认14px/36px与公共窗口栏，虚构状态与未有功能不接入。620/夜间继承公共规范，原生验收见第五阶段图册。"
+    },
+    {
+      "title": "白与墨 · 回忆 · 故事手记 · 920×640",
+      "id": "2bd6f24aa8f24a4b9a8a278164fed5a5",
+      "stem": "第六阶段/故事手记",
+      "cssWidth": 920,
+      "cssHeight": 640,
+      "status": "ImplementedPendingUserVisualReview",
+      "notes": "按内容重新组织；实际控件遵循已确认14px/36px，生成稿虚构状态与额外能力不落地。"
+    },
+    {
+      "title": "白与墨 · 互动 · 宠物舞台 · 920×640",
+      "id": "08a14cd1d337423785cdb3297739490c",
+      "stem": "第六阶段/宠物互动",
+      "cssWidth": 920,
+      "cssHeight": 640,
+      "status": "ImplementedPendingUserVisualReview",
+      "notes": "按内容重新组织；实际控件遵循已确认14px/36px，生成稿虚构状态与额外能力不落地。"
+    },
+    {
+      "title": "白与墨 · 设置 · 智能对话 · 专业紧凑 · 920×640",
+      "id": "4bd973f4af954e5385f96b3b3f9f682c",
+      "stem": "第六阶段/智能对话",
+      "cssWidth": 920,
+      "cssHeight": 640,
+      "status": "ImplementedPendingUserVisualReview",
+      "notes": "按内容重新组织；实际控件遵循已确认14px/36px，生成稿虚构状态与额外能力不落地。"
     }
   ],
   "localPreview": "data-dev/ui-design-20260918/白与墨-本地视觉预览.html",
   "visualReview": "ApprovedWithRisks",
-  "remainingVisualRisk": "Stitch占位素材实际气泡距离仍不完全达10px；本地真实素材预览未渲染验证",
-  "productionCodeChanged": false,
-  "buildRun": false,
+  "remainingVisualRisk": "回忆共享控件仍不合格；两页浅夜和尺寸已核对但完整逐像素一致性未证明，其余页面尚待设计迁移",
+  "productionCodeChanged": true,
+  "buildRun": true,
   "nativeAppRestarted": false,
   "tkFunctionsImplementedThisStage": false,
   "interactionRevision": "找回与素材失败、聊天等待/失败/降级/提醒未保存、日期语义、对话设置、管理与切换边界；以设计输入和仅本机状态预览为准，未重新生成Stitch异常状态图",
-  "localPreviewTracked": false
+  "localPreviewTracked": false,
+  "implementationVisualRule": "用户要求字体、气泡、输入框、按钮等内部展示按Stitch还原；窗口可响应式变化，不以整体缩放掩盖差异",
+  "currentControlBaseline": "1568bfa3009241a8b676470a86dfc121",
+  "renderedParityVerified": false,
+  "phase2": {
+    "gallery": "第二阶段补稿图册.html",
+    "coverage": "第二阶段页面覆盖与续接.md",
+    "implemented": [
+      "陪伴",
+      "今天"
+    ],
+    "designOnly": [
+      "宠物管理",
+      "回忆",
+      "外观设置"
+    ],
+    "screens": [
+      {
+        "page": "今天",
+        "id": "1b5ef18bfbb3474fbf13576c06816b1a"
+      },
+      {
+        "page": "宠物管理",
+        "id": "3cd182c750fb48378bfdd99b022cb367"
+      },
+      {
+        "page": "外观设置",
+        "id": "ddd72ba0ac304afc833fd4527b8b3159"
+      },
+      {
+        "page": "回忆原稿",
+        "id": "a6bcea980f5e40b1a22a3b4a74df8a1b"
+      },
+      {
+        "page": "回忆精修",
+        "status": "NeedsRevision",
+        "id": "9643d4ab2dee4756bc858da9c59053db"
+      }
+    ],
+    "build": "Tauri debug no bundle passed",
+    "native": "Isolated process started; UI unverified due to locked desktop",
+    "acceptance": "qa/stitch-phase2-20260918/acceptance.json",
+    "allPagesCompleted": false
+  },
+  "phase3": {
+    "date": "2026-09-26",
+    "implemented": [
+      "宠物管理资料",
+      "形象与动作管理",
+      "外观设置"
+    ],
+    "screens": [
+      {
+        "page": "宠物资料",
+        "id": "a0c8fdcbc04f4d9e82c3a72699f18b5a",
+        "stem": "白与墨-宠物管理-资料-浅色-920×640-Stitch原稿",
+        "status": "ReferenceWithDifferences"
+      },
+      {
+        "page": "回忆修订",
+        "id": "c5cb493e591946ac85810206f12f087e",
+        "stem": "白与墨-回忆-浅色-920×640-规范精修-20260926",
+        "status": "NeedsRevision"
+      }
+    ],
+    "gallery": "第三阶段补稿图册.html",
+    "runtimeGallery": "qa/stitch-phase3-20260926/实际界面.html",
+    "runtimeGalleryTracked": false,
+    "acceptance": "qa/stitch-phase3-20260926/acceptance.json",
+    "build": "Final Tauri debug no bundle passed; SHA256 2A95428AA458A47D5312E4A596E678761BA9831E5AB4BF6FC8F03677A315374E",
+    "native": "Isolated WebView2 UI, save/switch/theme/restart persistence, home double-click and maximize/restore verified",
+    "renderedPixelParity": false,
+    "allPagesCompleted": false,
+    "differences": [
+      "公共控件仍以已确认浅色聊天稿14px/36px为准；新稿局部字号/按钮尺寸漂移不覆盖既有规范",
+      "宠物资料保留原有种类字段，生产预览读取原宠物；Stitch占位图片损坏不作为替换依据",
+      "还原修改恢复已保存设置；不引入Stitch稿中没有现成语义的恢复默认接口",
+      "回忆仍是12px竖排底导航、36px系统按钮宽和12px日期字，未通过设计核对"
+    ]
+  },
+  "updatedAt": "2026-10-01T06:10:58.393Z",
+  "phase4": {
+    "date": "2026-09-29",
+    "implemented": [
+      "回忆对话完整分页",
+      "按宠物及日期查询",
+      "故事列表与阅读入口",
+      "已保存记忆展示"
+    ],
+    "remaining": [
+      "故事编辑器仍沿用旧布局；故事完整图文阅读、记忆专用精修、独立导出、其余设置/向导/独立提醒/菜单气泡迁移未完成。",
+      "Tk持续记忆的情绪计数/表达学习/摘要更新与请求去重，独立JSON导出，参考图解除引用、基础动作覆盖撤回尚未开发。",
+      "完整素材导入成功/取消/失败、备份恢复/中途失败恢复尚未验收；本轮仅模拟恢复后的宠物清单变化，不等于完整备份恢复验证。",
+      "本轮未回归多屏100%/175%与负坐标、透明命中、独立气泡、托盘/任务栏恢复、中文输入法；未替换个人运行实例、打安装包或发布。",
+      "未证明整套页面逐像素一致；Stitch本轮只有回忆对话浅色920新稿，620/夜间沿用已批准共享规范，故事/记忆布局待用户视觉复核。",
+      "分页仅对追加写入固定范围；同宠物恢复不同备份后应点刷新重新查询，等量覆盖不由snapshot_pairs识别。"
+    ],
+    "qa": "qa/stitch-phase4-20260929/acceptance.json"
+  },
+  "phase5": {
+    "date": "2026-10-01",
+    "pages": [
+      "故事编辑及图文阅读",
+      "互动",
+      "行为",
+      "巡游",
+      "智能对话",
+      "隐私与数据",
+      "通用"
+    ],
+    "gallery": "第五阶段设计与实现.html",
+    "evidence": "../../../qa/stitch-phase5-20261001/acceptance.json",
+    "visualReview": "PendingUserValidation"
+  },
+  "phase6": {
+    "date": "2026-10-01",
+    "status": "ImplementedPendingUserVisualReview",
+    "feedbackBasis": "用户反馈前几版仍不满意；白墨冷蓝基线沿用，构图判断来自现有截图与独立审查，未当作用户新选型。",
+    "screens": [
+      {
+        "id": "2bd6f24aa8f24a4b9a8a278164fed5a5",
+        "title": "白与墨 · 回忆 · 故事手记 · 920×640",
+        "source": "第六阶段/故事手记.html",
+        "image": "第六阶段/故事手记.png"
+      },
+      {
+        "id": "08a14cd1d337423785cdb3297739490c",
+        "title": "白与墨 · 互动 · 宠物舞台 · 920×640",
+        "source": "第六阶段/宠物互动.html",
+        "image": "第六阶段/宠物互动.png"
+      },
+      {
+        "id": "4bd973f4af954e5385f96b3b3f9f682c",
+        "title": "白与墨 · 设置 · 智能对话 · 专业紧凑 · 920×640",
+        "source": "第六阶段/智能对话.html",
+        "image": "第六阶段/智能对话.png"
+      }
+    ],
+    "gallery": "第六阶段/设计与实现.html",
+    "nativeGallery": "qa/stitch-phase6-20261001/实际界面对照.html",
+    "codeFiles": [
+      "src-tauri-vue/src/features/panel/StoriesPage.vue",
+      "src-tauri-vue/src/features/panel/OperationsPage.vue",
+      "src-tauri-vue/src/features/panel/AiPage.vue",
+      "src-tauri-vue/src/features/panel/secondary-workspaces.css"
+    ],
+    "codeReview": "Approved",
+    "verification": "qa/stitch-phase6-20261001/acceptance.json",
+    "compatibility": "仅Vue局部展示和互动入口，保留原业务调用；不修改Rust、Tk、JSON或个人运行数据"
+  }
 }

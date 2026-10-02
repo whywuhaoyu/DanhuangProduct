@@ -2,9 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, X } from "@lucide/vue";
 
-const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean }>(), {
+const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean; variant?: "default" | "stitch"; dateOnly?: boolean; label?: string }>(), {
   modelValue: "",
   disabled: false,
+  variant: "default",
+  dateOnly: false,
+  label: "",
 });
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
@@ -42,7 +45,8 @@ function localDate(year: number, month: number, day: number) {
 
 function parseValue(value: string) {
   // 已有提醒允许斜杠日期或空格分隔，读取时保留其时间，确认后统一输出本地格式。
-  const normalized = value.trim().replace(/\//g, "-").replace(" ", "T");
+  const cleaned = value.trim().replace(/\//g, "-").replace(" ", "T");
+  const normalized = props.dateOnly && /^\d{4}-\d{2}-\d{2}$/.test(cleaned) ? `${cleaned}T00:00` : cleaned;
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?$/.exec(normalized);
   if (!match) return null;
   const year = Number(match[1]);
@@ -63,7 +67,7 @@ function dateLabel(date: Date) {
 
 const valueLabel = computed(() => {
   const date = parseValue(props.modelValue);
-  return date ? `${dateLabel(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}` : "选择日期和时间";
+  return date ? (props.dateOnly ? dateLabel(date) : `${dateLabel(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}`) : (props.dateOnly ? "选择日期" : "选择日期和时间");
 });
 const monthLabel = computed(() => `${viewYear.value}年${viewMonth.value + 1}月`);
 const previousMonthDisabled = computed(() => viewYear.value === 1 && viewMonth.value === 0);
@@ -198,6 +202,11 @@ function confirm() {
     cancel();
     return;
   }
+  if (props.dateOnly) {
+    emit("update:modelValue", dateKey(selectedDate.value));
+    cancel();
+    return;
+  }
   if (!validNumber(hours.value, 23)) {
     error.value = "小时请填写 0～23 的整数。";
     hourInput.value?.focus();
@@ -235,9 +244,9 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
     class="date-time-picker-trigger"
     type="button"
     data-testid="date-time-picker-trigger"
-    :class="{ 'is-empty': !modelValue }"
+    :class="{ 'is-empty': !modelValue, 'date-time-picker-stitch': variant === 'stitch' }"
     :disabled="disabled"
-    :aria-label="valueLabel"
+    :aria-label="label ? label + '：' + valueLabel : valueLabel"
     :title="valueLabel"
     aria-haspopup="dialog"
     :aria-expanded="opened"
@@ -251,6 +260,7 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
       :id="dialogId"
       ref="dialog"
       class="date-time-picker-dialog"
+      :class="{ 'stitch-ui date-time-picker-stitch': variant === 'stitch' }"
       data-testid="date-time-picker-dialog"
       :aria-labelledby="`${dialogId}-title`"
       :aria-describedby="`${dialogId}-help`"
@@ -260,7 +270,7 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
       @click.stop="handleBackdrop"
     >
       <header class="date-time-picker-header">
-        <div><h2 :id="`${dialogId}-title`">选择提醒时间</h2><p :id="`${dialogId}-help`">选好日期和时间后，点击确认。</p></div>
+        <div><h2 :id="`${dialogId}-title`">{{ dateOnly ? '选择日期' : '选择提醒时间' }}</h2><p :id="`${dialogId}-help`">{{ dateOnly ? '选好日期后，点击确认。' : '选好日期和时间后，点击确认。' }}</p></div>
         <button class="date-time-picker-icon" type="button" aria-label="取消选择日期和时间" @click="cancel"><X :size="17" /></button>
       </header>
       <div class="date-time-picker-body">
@@ -291,10 +301,10 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
             </tr>
           </tbody>
         </table>
-        <div class="date-time-picker-shortcuts" aria-label="快捷日期">
+        <div v-if="!dateOnly" class="date-time-picker-shortcuts" aria-label="快捷日期">
           <button type="button" @click="quickSelect('today')">今天</button><button type="button" @click="quickSelect('tomorrow')">明天</button><button type="button" @click="quickSelect('hour')"><Clock3 :size="12" />一小时后</button>
         </div>
-        <div class="date-time-picker-time">
+        <div v-if="!dateOnly" class="date-time-picker-time">
           <span><Clock3 :size="15" aria-hidden="true" />时间 <small>24 小时制</small></span>
           <div class="date-time-picker-time-inputs">
             <label><span>小时</span><input ref="hourInput" v-model="hours" class="date-time-picker-hour" type="text" inputmode="numeric" autocomplete="off" maxlength="2" aria-label="小时，0到23" :disabled="clearing" :aria-invalid="Boolean(error) && !validNumber(hours, 23)" @input="error = ''" @blur="normalizeTime('hours')" /></label>
@@ -302,11 +312,11 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
             <label><span>分钟</span><input ref="minuteInput" v-model="minutes" class="date-time-picker-minute" type="text" inputmode="numeric" autocomplete="off" maxlength="2" aria-label="分钟，0到59" :disabled="clearing" :aria-invalid="Boolean(error) && !validNumber(minutes, 59)" @input="error = ''" @blur="normalizeTime('minutes')" /></label>
           </div>
         </div>
-        <p class="date-time-picker-selection" aria-live="polite">{{ clearing ? '确认后将不设置提醒时间。' : `${dateLabel(selectedDate)} ${hours}:${minutes}` }}</p>
+        <p class="date-time-picker-selection" aria-live="polite">{{ clearing ? (dateOnly ? '确认后将不限制此日期。' : '确认后将不设置提醒时间。') : dateOnly ? dateLabel(selectedDate) : `${dateLabel(selectedDate)} ${hours}:${minutes}` }}</p>
         <p v-if="error" class="date-time-picker-error" role="alert">{{ error }}</p>
       </div>
       <footer class="date-time-picker-footer">
-        <button class="date-time-picker-clear" type="button" :disabled="clearing" @click="clearDraft">清除时间</button>
+        <button class="date-time-picker-clear" type="button" :disabled="clearing" @click="clearDraft">{{ dateOnly ? '清除日期' : '清除时间' }}</button>
         <button class="date-time-picker-cancel" type="button" @click="cancel">取消</button>
         <button class="date-time-picker-confirm" type="button" :disabled="disabled" @click="confirm"><Check :size="15" />{{ clearing ? '确认清除' : '确认' }}</button>
       </footer>
@@ -315,6 +325,10 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
 </template>
 
 <style scoped>
+.date-time-picker-stitch { --text: var(--s-text, #202126); --muted: var(--s-muted, #60646c); --border: var(--s-line, #e5e7eb); --surface: var(--s-surface, #fff); --surface-soft: var(--s-hover, #f5f6f8); --primary: var(--s-accent, #3565d8); --primary-hover: var(--s-accent-hover, #2954b8); --faint: var(--s-muted, #60646c); }
+.date-time-picker-trigger.date-time-picker-stitch { height: 36px; font-size: 14px; }
+.date-time-picker-stitch .date-time-picker-day, .date-time-picker-stitch .date-time-picker-footer button, .date-time-picker-stitch .date-time-picker-month strong { font-size: 14px; }
+.date-time-picker-stitch .date-time-picker-day.is-selected, .date-time-picker-stitch .date-time-picker-footer .date-time-picker-confirm { color: #fff; background: var(--s-send, #3565d8); border-color: var(--s-send, #3565d8); }
 .date-time-picker-trigger { display: flex; width: 100%; height: 42px; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .date-time-picker-trigger > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .date-time-picker-trigger > svg { flex-shrink: 0; color: var(--muted); }

@@ -1,7 +1,7 @@
 use crate::content::story_summary_from_value;
 use crate::models::{
     AiStatusSummary, ArchiveDetail, ArchiveMonthSummary, ArchivePetSummary, ChatAppearance,
-    ChatAppearancePatch, ChatMemoryDetail, ChatMessage, ChatRoleSkill, ChatSendRequest,
+    ChatAppearancePatch, ChatHistoryPage, ChatHistoryQuery, ChatMemoryDetail, ChatMessage, ChatRoleSkill, ChatSendRequest,
     ChatSendResult, ChatSnapshot, ProviderDraftTestInput, ProviderSummary, ProviderTestResult,
     ProviderUpdateInput, ReminderHistoryEvent, ReminderStats, ResearchResult, ResearchSource,
     StoryInput, StorySummary, TodoInput, TodoSummary, TodoUpdateInput,
@@ -9,7 +9,7 @@ use crate::models::{
 use crate::runtime::{clean_optional_text, clean_text, now_text, validate_pet_id, RuntimeStore};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use regex::Regex;
 use reqwest::Client;
 use serde_json::{json, Value};
@@ -1268,12 +1268,10 @@ pub fn archive_detail(store: &RuntimeStore, pet_id: &str) -> Result<ArchiveDetai
         .flatten()
     {
         let time = value_string(pair, "time", "");
-        if time.len() < 10 {
-            continue;
-        }
-        let entry = month_map.entry(time[..7].to_string()).or_default();
+        let Some(date) = time.get(..10).and_then(history_date) else { continue; };
+        let entry = month_map.entry(date.format("%Y-%m").to_string()).or_default();
         entry.0 += 2;
-        entry.1.insert(time[..10].to_string());
+        entry.1.insert(date.format("%Y-%m-%d").to_string());
     }
     let months = month_map
         .into_iter()
@@ -1737,6 +1735,83 @@ fn local_companion_reply(text: &str, pet_name: &str) -> String {
     format!("主人，我听见了。{pet_name}在这里，陪你慢慢说。")
 }
 
+// 分页只读旧 JSON；以进入查询时的记录上界固定翻页，新增聊天不会挤动已读页。
+pub fn query_chat_history(store: &RuntimeStore, query: ChatHistoryQuery) -> Result<ChatHistoryPage, String> {
+    validate_pet_id(&query.pet_id)?;
+    store.pet_entry(&query.pet_id)?;
+    if query.page == 0 || !(1..=100).contains(&query.page_size) {
+        return Err("分页参数不正确，请重新读取记录".to_string());
+    }
+    let parse_bound = |value: Option<&str>| -> Result<Option<NaiveDate>, String> {
+        match value.filter(|value| !value.is_empty()) {
+            None => Ok(None),
+            Some(value) => history_date(value).map(Some)
+                .ok_or_else(|| "日期格式不正确，请重新选择".to_string()),
+        }
+    };
+    let start = parse_bound(query.start_date.as_deref())?;
+    let end = parse_bound(query.end_date.as_deref())?;
+    if matches!((start, end), (Some(start), Some(end)) if start > end) {
+        return Err("开始日期不能晚于结束日期".to_string());
+    }
+    let value = chat_value(store, &query.pet_id)?;
+    let pairs = value.get("messages").and_then(Value::as_array)
+        .ok_or_else(|| "聊天记录格式不正确，原文件未作修改".to_string())?;
+    let snapshot_pairs = query.snapshot_pairs.unwrap_or(pairs.len());
+    if snapshot_pairs > pairs.len() {
+        return Err("聊天记录已发生变化，请刷新后重新查看".to_string());
+    }
+    let filtered: Vec<(usize, &Value)> = pairs.iter().enumerate().take(snapshot_pairs)
+        .filter(|(_, pair)| {
+            let time = value_string(pair, "time", "");
+            let date = time.get(..10).and_then(history_date);
+            let in_range = match date {
+                Some(date) => start.is_none_or(|bound| date >= bound) && end.is_none_or(|bound| date <= bound),
+                None => start.is_none() && end.is_none(),
+            };
+            in_range && (!value_string(pair, "user", "").is_empty() || !value_string(pair, "reply", "").is_empty())
+        }).collect();
+    let total_messages = filtered.iter().map(|(_, pair)| {
+        usize::from(!value_string(pair, "user", "").is_empty()) + usize::from(!value_string(pair, "reply", "").is_empty())
+    }).sum();
+    // 一组问答不拆到两页；首页是最近一页，每页内部仍按记录顺序阅读。
+    let total_pages = filtered.len().div_ceil(query.page_size).max(1);
+    let page = query.page.min(total_pages);
+    let to = filtered.len().saturating_sub((page - 1).saturating_mul(query.page_size));
+    let from = to.saturating_sub(query.page_size);
+    let messages = filtered[from..to].iter().flat_map(|(index, pair)| messages_from_pair(*index, pair)).collect();
+    Ok(ChatHistoryPage { pet_id: query.pet_id, messages, page, page_size: query.page_size, total_pages, total_messages, snapshot_pairs })
+}
+
+fn history_date(value: &str) -> Option<NaiveDate> {
+    if value.len() != 10 || !value.is_ascii() { return None; }
+    NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
+        .filter(|date| (1..=9999).contains(&date.year()) && date.format("%Y-%m-%d").to_string() == value)
+}
+
+fn messages_from_pair(index: usize, pair: &Value) -> Vec<ChatMessage> {
+    let mut messages = Vec::new();
+    let time = value_string(pair, "time", "");
+    let user = value_string(pair, "user", "");
+    let reply = value_string(pair, "reply", "");
+    if !user.is_empty() {
+        messages.push(ChatMessage {
+            id: value_string(pair, "owner_message_id", &format!("history-{index}-owner")),
+            role: "owner".to_string(), content: user, time: time.clone(),
+            source: "owner".to_string(), status: "sent".to_string(), sources: Vec::new(),
+        });
+    }
+    if !reply.is_empty() {
+        messages.push(ChatMessage {
+            id: value_string(pair, "pet_message_id", &format!("history-{index}-pet")),
+            role: "pet".to_string(), content: reply, time,
+            source: value_string(pair, "source", "local"), status: "sent".to_string(),
+            sources: research_sources_from_value(pair),
+        });
+    }
+    messages
+}
+
 fn read_chat_messages(
     store: &RuntimeStore,
     pet_id: &str,
@@ -1751,33 +1826,7 @@ fn read_chat_messages(
     let start = pairs.len().saturating_sub(limit.div_ceil(2));
     let mut messages = Vec::new();
     for (index, pair) in pairs.iter().enumerate().skip(start) {
-        let time = value_string(pair, "time", "");
-        let user = value_string(pair, "user", "");
-        let reply = value_string(pair, "reply", "");
-        let source = value_string(pair, "source", "local");
-        let sources = research_sources_from_value(pair);
-        if !user.is_empty() {
-            messages.push(ChatMessage {
-                id: value_string(pair, "owner_message_id", &format!("history-{index}-owner")),
-                role: "owner".to_string(),
-                content: user,
-                time: time.clone(),
-                source: "owner".to_string(),
-                status: "sent".to_string(),
-                sources: Vec::new(),
-            });
-        }
-        if !reply.is_empty() {
-            messages.push(ChatMessage {
-                id: value_string(pair, "pet_message_id", &format!("history-{index}-pet")),
-                role: "pet".to_string(),
-                content: reply,
-                time,
-                source,
-                status: "sent".to_string(),
-                sources,
-            });
-        }
+        messages.extend(messages_from_pair(index, pair));
     }
     if messages.len() > limit {
         messages.drain(0..messages.len() - limit);

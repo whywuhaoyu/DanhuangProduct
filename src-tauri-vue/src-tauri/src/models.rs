@@ -527,6 +527,27 @@ pub struct ArchiveDetail {
     pub memory: ChatMemoryDetail,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatHistoryQuery {
+    pub pet_id: String,
+    pub start_date: Option<String>,
+    pub end_date: Option<String>,
+    pub page: usize,
+    pub page_size: usize,
+    pub snapshot_pairs: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatHistoryPage {
+    pub pet_id: String,
+    pub messages: Vec<ChatMessage>,
+    pub page: usize,
+    pub page_size: usize,
+    pub total_pages: usize,
+    pub total_messages: usize,
+    pub snapshot_pairs: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct StorySummary {
     pub id: String,

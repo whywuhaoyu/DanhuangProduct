@@ -3,38 +3,21 @@ import ModalDialog from "../../components/ModalDialog.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import {
-  BookOpenCheck,
-  CheckSquare,
-  ChevronDown,
-  Clock3,
-  Cloud,
-  ImageOff,
-  ImagePlus,
-  ListTodo,
-  LoaderCircle,
-  RefreshCw,
-  RotateCcw,
-  Send,
-  ShieldCheck,
-  Sparkles,
-} from "@lucide/vue";
+import { AlarmClock, ArrowLeft, BookOpenCheck, CheckCircle2, Clock3, ExternalLink, ImageOff, ImagePlus, LoaderCircle, MessageCircle, RefreshCw, RotateCcw, Send } from "@lucide/vue";
 import { isTauri, runtimeApi } from "../../api/runtime";
 import { toUserFacingError } from "../../composables/userError";
+import { getChatDraft } from "./chatDrafts";
 import type { ChatAppearance, ChatRoleSkill, ChatSnapshot, ResearchSource } from "../../types/runtime";
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
-
+const emit = defineEmits<{ navigate: [page: string] }>();
 const snapshot = ref<ChatSnapshot | null>(null);
-const text = ref("");
-const loading = ref(false);
 const snapshotLoading = ref(true);
+const snapshotError = ref("");
+const error = ref("");
 const changingRole = ref(false);
 const savingAppearance = ref(false);
 const changingBackground = ref(false);
-const error = ref("");
-const lastFailedContent = ref("");
-const lastFailedRequestId = ref("");
 const showRoles = ref(false);
 const showAppearance = ref(false);
 const roleError = ref("");
@@ -42,48 +25,60 @@ const appearanceError = ref("");
 const messageList = ref<HTMLElement | null>(null);
 const composer = ref<HTMLTextAreaElement | null>(null);
 const backgroundDataUrl = ref("");
-let unlisten: UnlistenFn | null = null;
+const portrait = ref("");
+const draft = computed(() => snapshot.value ? getChatDraft(snapshot.value.pet_id) : null);
+const text = computed({ get: () => draft.value?.text ?? "", set: (value: string) => { if (draft.value) draft.value.text = value; } });
+const loading = computed(() => draft.value?.sending ?? false);
+const composerDisabled = computed(() => loading.value || snapshotLoading.value || !!snapshotError.value || !snapshot.value);
+const activeRole = computed(() => snapshot.value?.role_skills.find((role) => role.id === snapshot.value?.role_skill_id) ?? null);
+const chatStyle = computed(() => backgroundDataUrl.value ? {
+  "--chat-background-image": `url("${backgroundDataUrl.value}")`,
+  "--chat-background-opacity": String(snapshot.value?.chat_appearance.background_opacity ?? 0.26),
+} : {});
+let listeners: UnlistenFn[] = [];
 let snapshotRequest = 0;
 let backgroundRequest = 0;
-let chatContextVersion = 0;
-
-const activeRole = computed(() =>
-  snapshot.value?.role_skills.find((role) => role.id === snapshot.value?.role_skill_id) ?? null,
-);
-const hasOnlyWelcomeMessage = computed(() => {
-  const messages = snapshot.value?.messages ?? [];
-  return messages.length === 1 && messages[0]?.role !== "owner";
-});
-const chatStyle = computed(() => {
-  if (!backgroundDataUrl.value) return {};
-  return {
-    "--chat-background-image": `url("${backgroundDataUrl.value}")`,
-    "--chat-background-opacity": String(snapshot.value?.chat_appearance.background_opacity ?? 0.26),
-  };
-});
+let disposed = false;
+let portraitPetId = "";
 
 async function refresh() {
   const request = ++snapshotRequest;
   snapshotLoading.value = true;
+  snapshotError.value = "";
   try {
     const next = await runtimeApi.getChatSnapshot();
-    if (request !== snapshotRequest) return;
-    if (snapshot.value && snapshot.value.pet_id !== next.pet_id) {
-      chatContextVersion += 1;
-      lastFailedContent.value = "";
-      lastFailedRequestId.value = "";
+    if (disposed || request !== snapshotRequest) return;
+    if (snapshot.value?.pet_id !== next.pet_id) {
       error.value = "";
       showRoles.value = false;
+      showAppearance.value = false;
+      roleError.value = "";
+      appearanceError.value = "";
     }
     snapshot.value = next;
+    void loadPortrait(next.pet_id);
     await loadBackground(next.chat_appearance);
-    if (request === snapshotRequest) await scrollToBottom();
+    if (request === snapshotRequest && !disposed) await scrollToBottom();
   } catch (reason) {
-    if (request === snapshotRequest) {
-      error.value = toUserFacingError(reason, "暂时无法读取对话内容，请重新读取。");
-    }
+    if (!disposed && request === snapshotRequest) snapshotError.value = toUserFacingError(reason, "暂时无法读取对话内容，请重新读取。");
   } finally {
-    if (request === snapshotRequest) snapshotLoading.value = false;
+    if (!disposed && request === snapshotRequest) snapshotLoading.value = false;
+  }
+}
+
+async function loadPortrait(petId: string) {
+  if (portraitPetId === petId) return;
+  portraitPetId = petId;
+  portrait.value = "";
+  try {
+    const summary = await runtimeApi.getRuntimeSummary();
+    const asset = summary.pets.find((pet) => pet.id === petId)?.identity_asset;
+    if (!asset) return;
+    const result = await runtimeApi.getRuntimeAsset(asset);
+    if (!disposed && portraitPetId === petId) portrait.value = result.data_url;
+  } catch {
+    // 头像加载失败只显示中性对话图标，不用另一只宠物代替。
+    if (portraitPetId === petId) portraitPetId = "";
   }
 }
 
@@ -93,299 +88,356 @@ async function loadBackground(appearance: ChatAppearance) {
   if (!appearance.background_asset) return;
   try {
     const asset = await runtimeApi.getRuntimeAsset(appearance.background_asset);
-    if (request === backgroundRequest) backgroundDataUrl.value = asset.data_url;
+    if (!disposed && request === backgroundRequest) backgroundDataUrl.value = asset.data_url;
   } catch {
-    if (request === backgroundRequest) {
+    if (!disposed && request === backgroundRequest) {
       if (showAppearance.value) appearanceError.value = "聊天背景暂时无法加载，请重新选择图片。";
       else error.value = "聊天背景暂时无法加载，已保留原有对话内容。";
     }
   }
 }
 
-async function send(requestId: string = crypto.randomUUID()) {
-  const content = text.value.trim();
-  if (!content || loading.value || snapshotLoading.value || !snapshot.value) return;
-  const contextVersion = chatContextVersion;
-  loading.value = true;
+async function send(retry = false) {
+  const current = draft.value;
+  const petId = snapshot.value?.pet_id;
+  if (!current || !petId || composerDisabled.value) return;
+  const content = (retry ? current.failedContent : current.text).trim();
+  if (!content) return;
+  // 同一内容的失败重试沿用请求标识；修改后的内容属于新消息。
+  const requestId = current.failedRequestId && content === current.failedContent
+    ? current.failedRequestId : crypto.randomUUID();
+  current.sending = true;
+  current.feedback = "";
+  current.fallback = false;
   error.value = "";
-  text.value = "";
   try {
     const result = await runtimeApi.sendChatMessage({ text: content, client_request_id: requestId });
-    await refresh();
-    if (contextVersion !== chatContextVersion) return;
+    if (current.text.trim() === content) current.text = "";
+    current.failedContent = "";
+    current.failedRequestId = "";
+    if (result.reminder_created) current.receipts[result.pet_message.id] = result.reminder_created;
     if (result.fallback_reason) {
-      error.value = "云端暂时不可用，已经切换为本地陪伴；本条对话仍已保存。";
+      current.fallback = true;
+      current.feedback = "云端暂时不可用，已获得本地回复；本条对话已保存。";
     }
-    lastFailedContent.value = "";
-    lastFailedRequestId.value = "";
+    if (!disposed) await refresh();
   } catch (reason) {
-    if (contextVersion !== chatContextVersion) return;
-    text.value = content;
-    lastFailedContent.value = content;
-    lastFailedRequestId.value = requestId;
-    error.value = toUserFacingError(reason, "这条消息没有发出，请重试。");
+    current.failedContent = content;
+    current.failedRequestId = requestId;
+    current.feedback = `${toUserFacingError(reason, "暂时没有取得发送结果。")} 内容已保留，可重新读取结果，或重试本条。`;
+    if (!disposed && snapshot.value?.pet_id === petId) await refresh();
   } finally {
-    loading.value = false;
+    current.sending = false;
+    if (!disposed && snapshot.value?.pet_id === petId) void nextTick(() => composer.value?.focus());
   }
 }
 
-function submitMessage() {
-  void send();
+function openRoles() {
+  if (composerDisabled.value || changingRole.value) return;
+  roleError.value = "";
+  showAppearance.value = false;
+  showRoles.value = true;
 }
+function openAppearance() {
+  if (composerDisabled.value || savingAppearance.value || changingBackground.value) return;
+  appearanceError.value = "";
+  showRoles.value = false;
+  showAppearance.value = true;
+}
+defineExpose({ openRoles, openAppearance, refresh });
 
 async function chooseRole(role: ChatRoleSkill) {
-  if (!snapshot.value || role.id === snapshot.value.role_skill_id || changingRole.value) return;
+  const context = snapshot.value;
+  if (!context || role.id === context.role_skill_id || changingRole.value) return;
   changingRole.value = true;
   roleError.value = "";
   try {
     const selected = await runtimeApi.setChatRoleSkill(role.id);
+    if (snapshot.value?.pet_id !== context.pet_id || disposed) return;
     snapshot.value.role_skill_id = selected.id;
     snapshot.value.role_skill = selected.label;
     showRoles.value = false;
   } catch (reason) {
-    roleError.value = toUserFacingError(reason, "角色没有切换成功，请重试。");
-  } finally {
-    changingRole.value = false;
-  }
+    if (snapshot.value?.pet_id === context.pet_id) roleError.value = toUserFacingError(reason, "角色没有切换成功，请重试。");
+  } finally { changingRole.value = false; }
 }
 
 async function changeBackgroundOpacity(event: Event) {
   const opacity = Number((event.target as HTMLInputElement).value);
-  if (!snapshot.value || savingAppearance.value || !Number.isFinite(opacity)) return;
+  const petId = snapshot.value?.pet_id;
+  if (!petId || savingAppearance.value || changingBackground.value || !Number.isFinite(opacity)) return;
   savingAppearance.value = true;
   appearanceError.value = "";
   try {
-    snapshot.value.chat_appearance = await runtimeApi.updateChatAppearance({ background_opacity: opacity });
+    const appearance = await runtimeApi.updateChatAppearance({ background_opacity: opacity });
+    if (snapshot.value?.pet_id === petId) snapshot.value.chat_appearance = appearance;
   } catch (reason) {
-    appearanceError.value = toUserFacingError(reason, "聊天背景透明度没有保存，请重试。");
-  } finally {
-    savingAppearance.value = false;
-  }
+    if (snapshot.value?.pet_id === petId) appearanceError.value = toUserFacingError(reason, "聊天背景透明度没有保存，请重试。");
+  } finally { savingAppearance.value = false; }
 }
 
 async function importBackground() {
-  if (!snapshot.value || changingBackground.value) return;
+  const petId = snapshot.value?.pet_id;
+  if (!petId || changingBackground.value || savingAppearance.value) return;
   changingBackground.value = true;
   appearanceError.value = "";
   try {
-    await runtimeApi.pickAndImportAssets({ pet_id: snapshot.value.pet_id, kind: "chat_background" });
-    snapshot.value.chat_appearance = await runtimeApi.getChatAppearance();
-    await loadBackground(snapshot.value.chat_appearance);
+    await runtimeApi.pickAndImportAssets({ pet_id: petId, kind: "chat_background" });
+    if (snapshot.value?.pet_id !== petId || disposed) return;
+    await refresh();
   } catch (reason) {
-    appearanceError.value = toUserFacingError(reason, "聊天背景没有导入成功，请重试。");
-  } finally {
-    changingBackground.value = false;
-  }
+    if (snapshot.value?.pet_id === petId) appearanceError.value = toUserFacingError(reason, "聊天背景没有导入成功，请重试。");
+  } finally { changingBackground.value = false; }
 }
 
 async function clearBackground() {
-  if (!snapshot.value || savingAppearance.value) return;
+  const petId = snapshot.value?.pet_id;
+  if (!petId || savingAppearance.value || changingBackground.value) return;
   savingAppearance.value = true;
   appearanceError.value = "";
   try {
-    snapshot.value.chat_appearance = await runtimeApi.updateChatAppearance({ clear_background: true });
-    backgroundDataUrl.value = "";
+    const appearance = await runtimeApi.updateChatAppearance({ clear_background: true });
+    if (snapshot.value?.pet_id === petId) {
+      snapshot.value.chat_appearance = appearance;
+      backgroundRequest += 1;
+      backgroundDataUrl.value = "";
+    }
   } catch (reason) {
-    appearanceError.value = toUserFacingError(reason, "聊天背景没有恢复默认，请重试。");
-  } finally {
-    savingAppearance.value = false;
-  }
+    if (snapshot.value?.pet_id === petId) appearanceError.value = toUserFacingError(reason, "聊天背景没有恢复默认，请重试。");
+  } finally { savingAppearance.value = false; }
 }
 
-function setQuickText(value: string) {
-  if (loading.value) return;
-  text.value = value;
+async function navigate(page: string) {
+  try {
+    if (props.compact && isTauri()) await runtimeApi.showPanelPage(page);
+    else emit("navigate", page);
+  } catch (reason) { error.value = toUserFacingError(reason, "暂时无法打开页面，请重试。"); }
+}
+async function openIndependentWindow() {
+  try {
+    if (isTauri()) await runtimeApi.showWindow("chat");
+    else error.value = "独立窗口在桌面程序中打开；当前为浏览器预览。";
+  }
+  catch (reason) { error.value = toUserFacingError(reason, "独立聊天窗口没有打开，请重试。"); }
+}
+function insertReminder() {
+  if (composerDisabled.value) return;
+  if (!text.value.trim()) text.value = "提醒我 ";
   void nextTick(() => composer.value?.focus());
 }
-
 async function openSource(source: ResearchSource) {
   try {
-    if (isTauri()) {
-      await openUrl(source.url);
-    } else {
-      window.open(source.url, "_blank", "noopener,noreferrer");
-    }
-  } catch {
-    error.value = "资料链接暂时无法打开，请稍后重试。";
-  }
+    if (isTauri()) await openUrl(source.url);
+    else window.open(source.url, "_blank", "noopener,noreferrer");
+  } catch { error.value = "资料链接暂时无法打开，请稍后重试。"; }
 }
-
-async function retryLastMessage() {
-  if (!lastFailedContent.value || loading.value) return;
-  text.value = lastFailedContent.value;
-  await send(lastFailedRequestId.value || crypto.randomUUID());
-}
-
 async function scrollToBottom() {
   await nextTick();
-  messageList.value?.scrollTo({ top: messageList.value.scrollHeight, behavior: "smooth" });
+  messageList.value?.scrollTo({ top: messageList.value.scrollHeight, behavior: "auto" });
 }
-
-function formatTime(value: string) {
+function formatDate(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value.slice(11, 16)
-    : date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
 }
-
-function sourceLabel(source: string) {
-  if (source.startsWith("research-ai:")) return "资料整理";
-  if (source.startsWith("ai:")) return "云端回复";
-  if (source === "local-research") return "公开资料";
-  if (source === "local-reminder") return "已记入提醒";
-  if (source === "local-todo") return "本地待办";
-  if (source === "local-time") return "本地时间";
-  return "本地陪伴";
-}
-
-function handleComposerKey(event: KeyboardEvent) {
-  if (event.isComposing) return;
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
-    void send();
+function dayOf(value: string) { return value.slice(0, 10); }
+function formatDateStamp(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  if (date.toDateString() === new Date().toDateString()) {
+    return `今天 ${date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
   }
+  return formatDate(value);
+}
+function handleComposerKey(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
 }
 
 onMounted(async () => {
-  if (isTauri()) unlisten = await listen("chat-changed", refresh);
-  await refresh();
+  if (isTauri()) {
+    try {
+      const stop = await listen("chat-changed", refresh);
+      if (disposed) { stop(); return; }
+      listeners = [stop];
+    } catch {
+      if (!disposed) error.value = "对话自动更新暂时不可用，请从更多菜单重新读取。";
+    }
+  }
+  if (!disposed) await refresh();
 });
-
-onBeforeUnmount(() => unlisten?.());
+onBeforeUnmount(() => {
+  disposed = true;
+  snapshotRequest += 1;
+  backgroundRequest += 1;
+  listeners.forEach((stop) => stop());
+});
 </script>
 
 <template>
-  <section class="chat-experience" :class="{ compact: props.compact }" :style="chatStyle">
-    <header class="chat-statusbar">
-      <div class="status-cluster">
-        <button
-          class="status-pill status-pill--sage role-trigger"
-          type="button"
-          :aria-expanded="showRoles"
-          title="切换陪伴角色"
-          :disabled="snapshotLoading || !snapshot"
-          @click="roleError = ''; showRoles = !showRoles"
-        >
-          <ShieldCheck :size="13" />
-          {{ snapshot?.role_skill ?? "温柔陪伴" }}
-          <ChevronDown :size="13" />
-        </button>
-        <span class="status-pill" :class="snapshot?.cloud_available ? 'status-pill--info' : 'status-pill--neutral'">
-          <Cloud :size="13" />
-          {{ snapshot?.cloud_available ? "云端可用" : "本地陪伴" }}
-        </span>
-        <span class="status-pill status-pill--neutral">
-          <ListTodo :size="13" />
-          {{ snapshot?.todo_count ?? 0 }} 项待办
-        </span>
+  <section class="stitch-chat" :class="{ compact: props.compact }" :style="chatStyle">
+    <header class="sc-toolbar">
+      <div class="sc-toolbar-left">
+        <button type="button" class="sc-back" @click="navigate('home')"><ArrowLeft :size="14" /><span>陪伴</span></button>
+        <span class="sc-divider" aria-hidden="true" />
+        <strong>和{{ snapshot?.pet_name ?? '桌宠' }}聊天</strong>
       </div>
-      <div class="chat-status-tools">
-        <button v-if="!props.compact" class="icon-button subtle" type="button" title="对话外观" @click="appearanceError = ''; showAppearance = true"><ImagePlus :size="16" /></button>
-        <button class="icon-button subtle" type="button" title="刷新对话" :disabled="loading || snapshotLoading" @click="refresh">
-          <LoaderCircle v-if="snapshotLoading" class="spinning" :size="16" />
-          <RefreshCw v-else :size="16" />
-        </button>
+      <div class="sc-toolbar-right">
+        <button type="button" title="历史记录" aria-label="查看聊天历史" @click="navigate('archives')"><Clock3 :size="16" /><span class="sc-tool-label">历史记录</span></button>
+        <button v-if="!props.compact" type="button" title="独立窗口" aria-label="打开独立聊天窗口" @click="openIndependentWindow"><ExternalLink :size="16" /><span class="sc-tool-label">独立窗口</span></button>
       </div>
     </header>
 
-    <ModalDialog v-if="showRoles" title="选择陪伴角色" :busy="changingRole" @close="showRoles = false"><p v-if="roleError" class="inline-alert" role="alert">{{ roleError }}</p><section class="chat-role-picker" aria-label="选择陪伴角色">
-      <button
-        v-for="role in snapshot?.role_skills"
-        :key="role.id"
-        type="button"
-        class="chat-role-option"
-        :class="{ active: role.id === snapshot?.role_skill_id }"
-        :disabled="changingRole"
-        @click="chooseRole(role)"
-      >
-        <strong>{{ role.label }}</strong>
-        <span>{{ role.short }}</span>
-      </button>
-      <p v-if="activeRole" class="chat-role-boundary">{{ activeRole.best_for }}。{{ activeRole.boundary }}</p>
-    </section></ModalDialog>
-    <ModalDialog v-if="showAppearance" title="对话外观" description="调整聊天背景，不影响桌宠形象。" :busy="savingAppearance || changingBackground" @close="showAppearance = false"><div class="chat-appearance-options"><p v-if="appearanceError" class="inline-alert" role="alert">{{ appearanceError }}</p>
-        <label class="chat-opacity" title="聊天背景透明度">
-          <span>背景透明度</span>
-          <input
-            :value="snapshot?.chat_appearance.background_opacity ?? 0.26"
-            type="range"
-            min="0.08"
-            max="0.9"
-            step="0.02"
-            :disabled="savingAppearance || changingBackground"
-            @change="changeBackgroundOpacity"
-          />
-        </label>
-        <button class="button ghost" type="button" title="选择聊天背景" :disabled="savingAppearance || changingBackground" @click="importBackground">
-          <LoaderCircle v-if="changingBackground" class="spinning" :size="16" />
-          <ImagePlus v-else :size="16" />选择聊天背景
-        </button>
-        <button v-if="snapshot?.chat_appearance.background_asset" class="button ghost" type="button" title="恢复默认聊天背景" :disabled="savingAppearance || changingBackground" @click="clearBackground"><ImageOff :size="16" />恢复默认背景</button>
-<p>可选择背景图片、调整透明度，或恢复默认背景。</p></div></ModalDialog>
-
-    <div ref="messageList" class="chat-messages" :class="{ 'chat-messages--welcome': hasOnlyWelcomeMessage }" aria-live="polite">
-      <div v-if="snapshotLoading" class="loading-state">正在读取对话...</div>
-      <div v-else-if="!snapshot?.messages.length" class="empty-state compact-empty">
-        <Sparkles :size="22" />
-        <strong>还没有开始说话</strong>
-        <span>写一句此刻想说的就好。</span>
-      </div>
-      <article
-        v-for="message in snapshot?.messages"
-        :key="message.id"
-        class="chat-message"
-        :class="message.role === 'owner' ? 'from-owner' : 'from-pet'"
-      >
-        <p>{{ message.content }}</p>
-        <footer class="chat-message-meta">
-          <time><Clock3 :size="12" />{{ formatTime(message.time) }}</time>
-          <span v-if="message.role !== 'owner'">{{ sourceLabel(message.source) }}</span>
-        </footer>
-        <div v-if="message.role !== 'owner' && message.sources.length" class="chat-source-list">
-          <button v-for="source in message.sources" :key="source.url" type="button" :title="source.url" @click="openSource(source)">
-            <BookOpenCheck :size="13" />{{ source.label }}：{{ source.snippet }}
-          </button>
+    <ModalDialog v-if="showRoles" title="选择陪伴角色" :busy="changingRole" @close="showRoles = false">
+      <div class="sc-dialog-content">
+        <p v-if="roleError" class="sc-alert" role="alert">{{ roleError }}</p>
+        <div class="sc-role-list">
+          <button v-for="role in snapshot?.role_skills" :key="role.id" type="button" :class="{ selected: role.id === snapshot?.role_skill_id }" :aria-pressed="role.id === snapshot?.role_skill_id" :disabled="changingRole" @click="chooseRole(role)"><strong>{{ role.label }}</strong><span>{{ role.short }}</span></button>
         </div>
-      </article>
-      <div v-if="loading" class="typing-indicator" aria-label="桌宠正在回复">
-        <i /><i /><i />
+        <p v-if="activeRole" class="sc-muted">{{ activeRole.best_for }}。{{ activeRole.boundary }}</p>
+      </div>
+    </ModalDialog>
+    <ModalDialog v-if="showAppearance" title="对话外观" description="调整聊天背景，不影响桌宠形象。" :busy="savingAppearance || changingBackground" @close="showAppearance = false">
+      <div class="sc-dialog-content">
+        <p v-if="appearanceError" class="sc-alert" role="alert">{{ appearanceError }}</p>
+        <label class="sc-opacity"><span>背景透明度</span><input :value="snapshot?.chat_appearance.background_opacity ?? 0.26" type="range" min="0.08" max="0.9" step="0.02" :disabled="savingAppearance || changingBackground" @change="changeBackgroundOpacity" /></label>
+        <button class="sc-dialog-button" type="button" :disabled="savingAppearance || changingBackground" @click="importBackground"><LoaderCircle v-if="changingBackground" :size="16" /><ImagePlus v-else :size="16" />选择聊天背景</button>
+        <button v-if="snapshot?.chat_appearance.background_asset" class="sc-dialog-button" type="button" :disabled="savingAppearance || changingBackground" @click="clearBackground"><ImageOff :size="16" />恢复默认背景</button>
+      </div>
+    </ModalDialog>
+
+    <div class="sc-conversation">
+      <div v-if="backgroundDataUrl" class="sc-background" aria-hidden="true" />
+      <div ref="messageList" class="sc-messages" role="log" aria-label="对话消息" :aria-busy="snapshotLoading">
+        <p v-if="snapshotLoading && !snapshot" class="sc-empty" role="status">正在读取对话…</p>
+        <p v-else-if="!snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-empty">还没有开始说话，写一句此刻想说的就好。</p>
+        <template v-for="(message, index) in snapshot?.messages" :key="message.id">
+          <time v-if="index === 0 || dayOf(message.time) !== dayOf(snapshot?.messages[index - 1]?.time ?? '')" class="sc-date" :datetime="message.time">{{ formatDateStamp(message.time) }}</time>
+          <article class="sc-message" :class="message.role === 'owner' ? 'sc-owner' : 'sc-pet'" :title="formatDate(message.time)">
+            <div v-if="message.role !== 'owner'" class="sc-avatar" :title="snapshot?.pet_name"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><MessageCircle v-else :size="16" aria-hidden="true" /></div>
+            <div class="sc-message-content">
+              <p class="sc-bubble">{{ message.content }}</p>
+              <div v-if="draft?.receipts[message.id]" class="sc-receipt">
+                <div><span class="sc-receipt-title"><CheckCircle2 :size="14" />已添加提醒</span><span class="sc-muted sc-receipt-meta">{{ formatDate(draft.receipts[message.id]!.due_at) }} · {{ draft.receipts[message.id]!.title }}</span></div>
+                <button type="button" aria-label="前往提醒管理" title="前往提醒管理" @click="navigate('reminders')">查看</button>
+              </div>
+              <div v-if="message.role !== 'owner' && message.sources.length" class="sc-sources">
+                <button v-for="source in message.sources" :key="source.url" type="button" :title="source.url" @click="openSource(source)"><BookOpenCheck :size="13" /><span>{{ source.label }}：{{ source.snippet }}</span></button>
+              </div>
+            </div>
+          </article>
+        </template>
+        <p v-if="loading" class="sc-pending" role="status"><LoaderCircle :size="15" />正在回复，内容已保留…</p>
       </div>
     </div>
 
-    <div v-if="error" class="chat-feedback" role="status">
-      <span>{{ error }}</span>
-      <button v-if="lastFailedContent" type="button" @click="retryLastMessage"><RotateCcw :size="14" />重试</button>
+    <div v-if="snapshotError || error || draft?.feedback" class="sc-feedback" role="status">
+      <span>{{ snapshotError || error || draft?.feedback }}</span>
+      <button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh"><RefreshCw :size="14" />重新读取</button>
+      <button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button>
+      <button v-if="draft?.fallback" type="button" @click="navigate('ai')">AI 设置</button>
     </div>
-
-    <div class="chat-quick-actions" aria-label="对话快捷工具">
-      <button type="button" title="填入查资料请求，发送后才会联网" :disabled="loading || snapshotLoading || !snapshot" @click="setQuickText('查一下 ')">
-        <BookOpenCheck :size="15" /><span>查资料</span>
-      </button>
-      <button type="button" title="查看本地待办" :disabled="loading || snapshotLoading || !snapshot" @click="setQuickText('看看待办')">
-        <CheckSquare :size="15" /><span>看看待办</span>
-      </button>
-      <button type="button" title="询问当前时间" :disabled="loading || snapshotLoading || !snapshot" @click="setQuickText('现在几点')">
-        <Clock3 :size="15" /><span>现在几点</span>
-      </button>
-      <button type="button" title="填入提醒内容" :disabled="loading || snapshotLoading || !snapshot" @click="setQuickText('提醒我 ')">
-        <ListTodo :size="15" /><span>记个提醒</span>
-      </button>
-    </div>
-
-    <form class="chat-composer" @submit.prevent="submitMessage">
-      <textarea
-        ref="composer"
-        v-model="text"
-        rows="2"
-        maxlength="4000"
-        :placeholder="`和${snapshot?.pet_name ?? '桌宠'}说一句...`"
-        aria-label="聊天内容"
-        :disabled="loading || snapshotLoading || !snapshot"
-        @keydown="handleComposerKey"
-      />
-      <button class="button primary icon-only" type="submit" title="发送" :disabled="loading || snapshotLoading || !snapshot || !text.trim()">
-        <Send :size="18" />
-      </button>
+    <form class="sc-composer-section" @submit.prevent="send()">
+      <div class="sc-composer-card">
+        <div class="sc-input-row"><textarea ref="composer" v-model="text" rows="2" maxlength="4000" :placeholder="`和${snapshot?.pet_name ?? '桌宠'}说一句…`" aria-label="聊天内容" :disabled="composerDisabled" @keydown="handleComposerKey" /></div>
+        <div class="sc-composer-footer">
+          <div class="sc-composer-tools"><button class="sc-reminder-tool" type="button" title="填写提醒内容" aria-label="填写提醒内容" :disabled="composerDisabled" @click="insertReminder"><AlarmClock :size="18" /></button><span class="sc-shortcut">回车发送 · Shift + Enter换行</span></div>
+          <button class="sc-send" type="submit" :disabled="composerDisabled || !text.trim()"><span>{{ loading ? '回复中' : '发送' }}</span><Send :size="14" /></button>
+        </div>
+      </div>
     </form>
   </section>
 </template>
+
+<style scoped>
+.stitch-chat { container-type: inline-size; display: flex; flex: 1; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--s-surface, #fff); color: var(--s-text, #202126); font-size: 14px; line-height: 1.5; }
+.stitch-chat *, .stitch-chat *::before, .stitch-chat *::after { box-sizing: border-box; }
+.stitch-chat button, .stitch-chat textarea, .stitch-chat input { font-family: inherit; font-size: 14px; line-height: 1.5; }
+.stitch-chat button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 4px 6px; border: 0; border-radius: 4px; box-shadow: none; color: var(--s-muted, #60646c); background: transparent; font-weight: 400; cursor: pointer; transition: background-color 100ms, color 100ms; }
+.stitch-chat button:hover:not(:disabled) { color: var(--s-text, #202126); background: var(--s-owner-bubble, #f1f3f5); }
+.stitch-chat button:disabled { opacity: .5; cursor: not-allowed; }
+.stitch-chat button:focus-visible, .stitch-chat input:focus-visible { outline: 2px solid var(--s-accent, #3565d8); outline-offset: 2px; }
+.stitch-chat p { margin: 0; }
+.stitch-chat svg { flex-shrink: 0; }
+.sc-toolbar { height: 40px; min-height: 40px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--s-hairline, #f0f2f5); }
+.sc-toolbar-left, .sc-toolbar-right { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.sc-toolbar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.sc-toolbar-right { flex-shrink: 0; gap: 4px; }
+.stitch-chat .sc-back { font-size: 13px; gap: 4px; }
+.sc-toolbar button { height: 36px; flex-shrink: 0; }
+.sc-toolbar-right button { min-width: 36px; }
+.sc-divider { height: 12px; width: 1px; background: var(--s-line, #e5e7eb); flex-shrink: 0; }
+.sc-tool-label { display: none; }
+.sc-conversation { flex: 1; min-height: 0; position: relative; display: flex; overflow: hidden; }
+.sc-background { position: absolute; inset: 0; background: var(--chat-background-image) center / cover; opacity: var(--chat-background-opacity, .26); pointer-events: none; }
+.sc-messages { position: relative; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 10px; }
+.sc-date { align-self: center; color: var(--s-muted, #60646c); font-size: 12px; margin-bottom: 2px; }
+.sc-message { display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0; width: 100%; }
+.sc-message-content { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; max-width: calc(82% - 34px); }
+.sc-owner { justify-content: flex-end; }
+.sc-owner .sc-message-content { max-width: 80%; align-items: flex-end; }
+.sc-avatar { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-top: 2px; border: 1px solid var(--s-line, #e5e7eb); border-radius: 50%; background: var(--s-surface, #fff); color: var(--s-muted, #60646c); overflow: hidden; flex-shrink: 0; }
+.sc-avatar img { width: 18px; height: 18px; object-fit: contain; }
+.sc-bubble { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--s-line, #e5e7eb); border-radius: 8px; padding: 8px 12px; background: var(--s-pet-bubble, #fafafb); color: var(--s-text, #202126); font-size: 14px; line-height: 1.5; }
+.sc-owner .sc-bubble { background: var(--s-owner-bubble, #f1f3f5); }
+.sc-receipt { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--s-line, #e5e7eb); border-radius: 6px; background: var(--s-surface, #fff); font-size: 13px; }
+.sc-receipt > div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.sc-receipt-title { display: flex; gap: 6px; align-items: center; font-weight: 500; }
+.sc-receipt-meta { font-size: 12px; margin-left: 20px; }
+.sc-receipt button { align-self: stretch; min-width: 36px; min-height: 36px; border-left: 1px solid var(--s-line, #e5e7eb); border-radius: 0; padding: 0 8px; font-size: 12px; flex-shrink: 0; }
+.sc-muted, .sc-empty, .sc-pending { color: var(--s-muted, #60646c); }
+.sc-empty { padding: 12px 0; text-align: center; }
+.sc-pending { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.sc-sources { display: flex; flex-direction: column; gap: 4px; }
+.sc-sources button { justify-content: flex-start; align-items: flex-start; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
+.sc-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; flex-shrink: 0; max-height: 96px; overflow-y: auto; padding: 6px 20px; color: var(--s-muted, #60646c); font-size: 13px; }
+.sc-feedback span { overflow-wrap: anywhere; }
+.sc-feedback button { color: var(--s-accent, #3565d8); font-size: 13px; min-height: 32px; }
+.sc-composer-section { padding: 0 20px 10px; margin: 0; flex-shrink: 0; }
+.sc-composer-card { display: flex; flex-direction: column; padding: 8px 12px; border: 1px solid var(--s-line, #e5e7eb); border-radius: 8px; background: var(--s-composer, #fff); box-shadow: 0 1px 2px rgb(0 0 0 / 2%); }
+.sc-composer-card:focus-within { border-color: var(--s-accent, #3565d8); }
+.sc-input-row { width: 100%; margin-bottom: 4px; }
+.stitch-chat textarea { display: inline-block; vertical-align: baseline; width: 100%; height: 44px; min-height: 44px; max-height: 120px; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; resize: none; box-shadow: none; background: transparent; color: var(--s-text, #202126); font-size: 14px; line-height: 1.5; }
+.stitch-chat textarea::placeholder { color: var(--s-muted, #60646c); opacity: 1; }
+.sc-composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; }
+.sc-composer-tools { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.stitch-chat .sc-reminder-tool { width: 36px; height: 36px; padding: 0; border-radius: 6px; flex-shrink: 0; }
+.stitch-chat .sc-reminder-tool:hover:not(:disabled) { background: var(--s-hover, #f5f6f8); }
+.sc-shortcut { color: var(--s-muted, #60646c); font-size: 12px; white-space: nowrap; }
+.stitch-chat .sc-send { height: 36px; padding: 0 14px; border-radius: 6px; background: var(--s-send, #3565d8); color: var(--s-send-text, #fff); font-size: 14px; font-weight: 500; gap: 6px; flex-shrink: 0; }
+.stitch-chat .sc-send:hover:not(:disabled) { background: var(--s-send-hover, #2954b8); color: var(--s-send-text, #fff); }
+.sc-dialog-content { display: flex; flex-direction: column; gap: 12px; font-size: 14px; color: var(--s-text, #202126); }
+.sc-role-list { display: grid; gap: 8px; }
+.sc-role-list button { flex-direction: column; align-items: flex-start; text-align: left; padding: 10px 12px; border: 1px solid var(--s-line, #e5e7eb); border-radius: 8px; }
+.sc-role-list button.selected { border-color: var(--s-accent, #3565d8); }
+.sc-role-list span { font-size: 13px; }
+.sc-opacity { display: flex; gap: 16px; align-items: center; }
+.sc-opacity input { flex: 1; min-width: 0; accent-color: var(--s-accent, #3565d8); }
+.stitch-chat .sc-dialog-button { min-height: 36px; align-self: flex-start; padding: 6px 12px; border: 1px solid var(--s-line, #e5e7eb); }
+.sc-alert { color: var(--s-text, #202126); border-left: 2px solid var(--s-accent, #3565d8); padding-left: 10px; }
+@container (min-width: 760px) {
+  .sc-toolbar { padding: 0 24px; }
+  .sc-toolbar-left { gap: 12px; }
+  .stitch-chat .sc-back { font-size: 14px; }
+  .sc-toolbar-right { gap: 16px; }
+  .sc-toolbar-right button { font-size: 13px; }
+  .sc-tool-label { display: inline; }
+  .sc-messages { padding: 20px 48px 12px; gap: 16px; }
+  .sc-message { gap: 10px; }
+  .sc-message-content { max-width: calc(68% - 38px); gap: 8px; }
+  .sc-owner .sc-message-content { max-width: 68%; }
+  .sc-avatar { width: 28px; height: 28px; }
+  .sc-avatar img { width: 20px; height: 20px; }
+  .sc-bubble { padding: 9px 14px; }
+  .sc-composer-section { padding: 0 48px 12px; }
+  .sc-composer-card { padding: 10px 14px 8px; }
+  .sc-composer-tools { gap: 12px; }
+  .stitch-chat .sc-send { padding-inline: 16px; }
+  .sc-receipt > div { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .sc-receipt-meta { margin-left: 0; font-size: 13px; }
+  .sc-feedback { padding-inline: 48px; }
+}
+@container (max-width: 440px) { .sc-shortcut { white-space: normal; font-size: 11px; } }
+@media (prefers-reduced-motion: reduce) { .stitch-chat button { transition: none; } }
+</style>
