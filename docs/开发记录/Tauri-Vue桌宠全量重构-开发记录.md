@@ -497,3 +497,309 @@ StitchNav/聊天历史/旧档案入口 → ArchivesPage → runtimeApi.queryChat
 提交描述：重构桌宠白与墨界面并完善聊天历史和互动体验。
 
 提交前暂存检查发现8份Stitch导出HTML的空白行含尾随空格，已仅清除这些空白行空格，未改变页面内容或样式规则。
+
+## 2026-10-04 · 第七阶段：创建素材向导、独立提醒和快捷菜单
+
+用户要求继续按已确认的Stitch风格完善全部页面，并明确“先优化完，再审查”。本轮先完成以下指定页面；整体重构和Tk差异补齐尚未结束。
+
+### 设计与实现
+
+- 同一Stitch项目补充创建向导、独立提醒/到期提醒和菜单气泡三组设计。最终稿位于`docs/产品文档/蛋黄-窗边日常-v3/第七阶段/设计与实现.html`；只使用虚构文案与中性占位，未上传个人素材。
+- 创建向导按640×520弹窗、20px标题、14px表单、36px控件和56px固定底栏落实；620×520使用局部滚动和列数变化。资料、主形象、参考图、动作及完成步骤使用真实数量和已保存状态，不生成虚假默认宠物。
+- 读取失败提供重试；未保存资料关闭使用确认框；向导dirty/busy接入父页导航保护；素材部分导入失败重新读取真实状态，不能确认时阻止继续并提供重读。
+- 独立提醒改为40px一体化标题栏、连续列表、搜索分类和固定底部入口。到期提醒内容滚动，完成与延后10/30/60分钟固定可达。代码保留关闭延后10分钟和失败保持可见的路径；保存后刷新失败区别告知。
+- 快捷菜单使用14px/36px，补加载、失败重试和方向键/Home/End/Escape焦点操作；真实命令不改。气泡只统一系统字体14px/21px，保留既有颜色、大小定位和透明窗口几何。
+- 清理旧快捷菜单全局覆盖；确认弹窗统一按钮、字体及可滚动边界。新增样式按用途放在pet-setup.css、reminder-window.css、quick-menu.css中。
+
+### 实际修改范围
+
+创建相关：`PetSetupWizard.vue`、`IdentityPage.vue`、新增`pet-setup.css`。
+提醒相关：`ReminderWindow.vue`、`DueReminderDialog.vue`、`ReminderManager.vue`、新增`reminder-window.css`、reminder窗口decorations配置及窗口权限列表。
+菜单气泡及公共样式：`QuickMenuWindow.vue`、`SpeechWindow.vue`、新增`quick-menu.css`、`styles.css`、`workbench.css`、`stitch.css`。
+文档：本记录、Stitch设计索引、第七阶段设计稿图册；QA在`qa/stitch-phase7-20261004`，个人运行数据和Tk源码未修改。
+
+### 实际验证
+
+- 最终`vue-tsc --noEmit`、Vite、Tauri debug no-bundle构建成功；最终二进制SHA256为`e927562059d98c51ed381d35226944d300388bac02e343d72be3bb38e38f78bf`。
+- 浏览器演示：向导920×640/620×520浅色和夜间、固定底部、无横向溢出、未保存确认取消、嵌套Escape、资料保存后进入真实空素材步骤已检查。
+- 提醒420×360新增、自绘日期选择、一小时后快捷日期、确认、创建回显、搜索、完成、已完成筛选、触发历史可达已检查；最终底部按钮14px/36px。
+- 菜单320×500每行36px/14px和方向键焦点已检查。
+- 隔离Tauri副本真实启动，到期提醒显示和当前缩放下的窄窗布局已截图。原生最大化/关闭尝试时提醒已隐藏，未得到可靠断言，不记为通过。QA进程按路径、PID及UTC启动时间精确核对后已停止。
+- `git diff --check`和变化源码UTF-8无BOM检查通过。无新增源码测试；本轮没有提交或推送。
+- 工作流implementation-policy通过；minimal-change-scope因维护模板固定上限失败（13个既有文件超过8、828行超过300），保留原始门禁结果，不改写为通过。本轮是用户授权的多页面重构。独立代码审查将按用户要求在优化完成后启动，覆盖相对ae113d9479bb78fe55589e9ef9ed97ee8b08d6f5的提交、暂存、未暂存和未跟踪内容。
+
+### 尚未验证与续接
+
+视觉仍待用户确认，不声明全套逐像素一致；原生关闭延后10分钟、保存失败恢复、标题栏全部行为、素材完整导入/激活/失败恢复、中文输入法、多屏100%/175%与负坐标、透明穿透和气泡跟随、托盘恢复、完整备份恢复与正式安装包均未完成本轮验收。
+
+Tk持续记忆规则、独立记忆导出、参考图解除引用、基础动作覆盖撤回仍待后续实现。本轮审查结果以当前会话独立审查最终回复为准；这里保留审查前证据状态。下一步先处理用户认可的审查问题与视觉反馈，再推进剩余Tk链路。不能把构建或有限截图等同整体产品验收。
+### 2026-10-04 · 第七阶段审查P2修复
+
+独立审查指出IdentityPage允许替换running（跑一小段）素材，但桌宠实际将其映射为running-right。用户明确要求修复后，只修改IdentityPage.vue：移除该逻辑动作的替换按钮，提示在向右跑中替换；导入函数在打开文件选择器前拦截running；管理页预览始终映射running-right。左右跑及其他动作导入路径保持，未删除、迁移或改写已有素材。
+
+本次前端vue-tsc/Vite构建、diff空白及UTF8无BOM检查通过。复用原独立审查员针对修复前基线只读复核：原P2在代码层面解决，未发现新的可确认问题。未重打Tauri调试程序，未重跑原生文件选择、导入及播放验收；前述原生SHA对应修复前构建，不能视为包含本次修复。证据位于qa/stitch-phase7-20261004/running-fix/acceptance.json。整体用户视觉确认及原生验收边界不变，未提交或推送。
+## 2026-10-04 · 第八阶段：历史分支、共享控件与低频弹窗
+
+用户要求“继续重构吧，将历史的都重构了”。本轮按 Vue/Tauri 实际可达页面落实，Tk只读；不把无引用历史文件当成正在使用的旧页面，不改变现有数据与业务接口。
+
+### 修改与不变量
+
+- SettingsPage与ReminderManager删去不可达default模板，仅保留实际Stitch实现，PanelApp与ReminderWindow同步调用。六个设置分类、提醒保存/完成/延后/筛选及原有草稿保护保留。
+- AppSelect、DateTimePicker、NumberField、ColorField、FeedbackHost、ModalDialog、ConfirmDialog自行带Stitch作用域；日期按钮与日格36px、正文14px，颜色预设扩大点击区，根级提示不漏用旧色。styles.css与workbench.css移除无引用侧栏、旧首页/提醒/备份布局。代理静态比对透明根、Butterfly、桌宠和Sprite命中、气泡规则与本阶段基线逐块一致。
+- ChatExperience及chat-dialogs.css重排角色列表、背景预览和透明度，520/440px最大宽度，中段滚动和底部操作。沿用原角色/图片/透明度业务调用，预览明确标注示例。StitchWindowBar入口统一为“智能对话”。
+- DataManagementPanel与data-management.css改为连续分组和恢复内容清单；保留检查token→确认恢复链路，错误显示在弹窗内。共享确认框中段滚动，标题和操作固定。secondary-workspaces.css移除旧备份覆盖。
+- 新增2份局部CSS，合计21个本轮源码变化；精确清单见qa/stitch-phase8-20261004/changed-files.json。没有改Rust、Tk、个人运行数据，也未提交推送。
+
+### 设计与验证
+
+Stitch项目3438689560410121307补充三弹窗设计6027b58eb9e642ec8a9b7bbdc563ada8。后续编辑返回文案修订，但实际下载仍含旧占位，按原始参考保留；代码不包含虚构重试写入与校验字段。不能称逐像素最终一致。正式说明在docs/产品文档/蛋黄-窗边日常-v3/第八阶段/实现范围与验收.md。
+
+前端vue-tsc/Vite及Tauri debug no-bundle构建成功，SHA256为AD730662894FE794C2C242B3D82B4C351842723A79E5BDBEE0F7F40CE3DE9068，已包含前轮running修复。源码UTF8无BOM、git diff --check通过。没有新增测试源码。
+
+浏览器演示：920×640/620×520的14个路由无页面横溢出，另检查通用子标签；角色切换与自动关闭、620背景弹窗、备份检查取消/正文滚动/底部可达、夜间保存与下拉还原、420×360提醒填写→自绘日期→一小时后→添加及反馈已检查。浏览器备份明确拒绝写本机数据，未当作真实备份通过。
+
+隔离原生data-dev/qa-stitch-phase8-20261004/bin启动、主窗/聊天渲染已确认。用户物理Escape停止Computer Use后未继续桌面自动操作；原生角色/背景保存、窗口按钮、关闭延后等仍未验证。自建QA进程停止操作时仍运行，续接先按native-process.json精确核对，不得误停个人或其它项目进程。
+
+工作流implementation-policy通过；minimal-change-scope依旧因维护模板阈值失败，保留qa/workflow-review.json真实结果。本轮为用户明确授权的多页面历史重构，不为绕过阈值改变业务范围。独立审查复用phase7_full_diff_review，含origin/main mergebase到当前暂存/未暂存/未跟踪变化，结果待补入。
+
+### 第一性原则与付费体验自检
+
+操作结果可信：角色来自真实快照，背景只有成功保存后更新；备份必须先检查并确认，失败在当前弹窗可见。操作可达：窄窗局部滚动，确认/完成不随长内容消失。数据保留：本轮只改展示和不可达分支，不引入存储/API变化。风格统一：字号、尺寸和主题归属收敛，保留独立页面用途而非统一卡片布局。
+
+用户视觉反馈、逐像素一致、全套原生交互、素材完整导入/取消/失败恢复、备份恢复失败路径、中文输入法、托盘、100%/175%多屏与负坐标、透明穿透和气泡跟随、正式安装发布未完成。本轮不把这些写成验收通过。Tk持续记忆、独立导出、参考图解除引用和基础动作覆盖撤回仍待实现。
+
+提交描述：统一历史页面与共享控件的白与墨风格并完善聊天设置和备份恢复弹窗。
+第八阶段最终审查：复用同一独立审查员，完成指定mergebase到当前（含暂存/未暂存/未跟踪）静态复核，未发现可确认新增问题；移除样式无遗留调用、默认分支收敛与业务方法保持、running修复有效。记录在qa/stitch-phase8-20261004/独立审查.md。审查不是运行验收。
+
+workflow-finish以DryRun获取交接信息；为保持唯一开发记录和唯一续接，原位维护本文件及既有开发续接.md，不生成同义记录，不自动提交。用户仅停止桌面自动操作，暂停次数保持4。原生自建QA仍在运行，未经新的继续指令不再自动操作桌面。
+
+## 2026-10-04 · 桌宠拖动抓取点偏移修复
+
+用户反馈按住拖动时鼠标逐渐远离宠物。根因是PetWindow.vue的moveDrag把鼠标总位移乘以drag_sensitivity；当前隔离配置0.9会使窗口仅跟随90%的移动距离。仅移除X/Y位置计算上的倍率，并添加注释，保持原DPI换算、动作方向、松手惯性、范围限制和位置保存。
+
+前端vue-tsc/Vite、Tauri debug no-bundle、源码diff及UTF8无BOM检查通过；原独立审查员针对性复核未发现新增明确缺陷。工作流implementation-policy通过，minimal-change-scope因历史脏工作树累计范围继续失败，未标记全部门禁通过。无新增测试源码，未运行自动化测试。
+
+沿用用户此前重启授权，核对路径、PID、UTC启动时间和哈希后结束原隔离进程34128，使用原隔离运行数据启动bin-dragfix-20261004副本，PID42808，窗口标题“胖久桌宠”、进程响应正常。二进制SHA256为3A6A5784434636A85B9A062D1D948082E5514D68DC0E8787568ED4724393B5F2。真实拖动及多屏DPI仍待用户手工确认，未进行鼠标自动操作。记录见qa/drag-anchor-20261004/验证记录.md及运行回执.json。
+
+本次仅一个生产源码文件变化，之前页面重构脏状态保留；未提交推送。唯一续接原位更新，暂停次数仍4，整体视觉与Tk差异验收状态不变。提交描述：修复桌宠拖动距离受灵敏度缩放导致的鼠标偏移。
+
+## 2026-10-04 · 应用图标 v1
+
+用户要求使用生图模型完善Windows任务栏图标。内置image_gen生成“深墨底、白蛋形、金黄爪印”母版，保存到assets/branding/蛋黄应用图标-v1.png；生成说明和原提示词见同目录图标设计说明.md。没有上传个人宠物照片和截图。模型输出1254×1254透明PNG，实际带轻微底色纹理，未宣称完全符合纯平涂输入要求。
+
+沿用本机Tauri CLI生成资源，仅替换src-tauri-vue/src-tauri/icons原16个文件。Windows ICO含16/24/32/48/64/256六层32位图像；Windows默认窗口和托盘沿用该资源，无业务调用或配置结构变化，Tk本轮未同步。
+
+首次构建后从EXE提取仍为旧图标。只读取证确认Cargo构建记录未监听ICO，resource.lib仍含旧图标4/4层、新图标0/6层；并非根据缓存猜测。build.rs仅增加一行cargo:rerun-if-changed=icons/icon.ico，重新构建后提取EXE图标确认为新图。没有删除缓存或执行cargo clean。
+
+最终前端类型检查、Vite和Tauri debug no-bundle构建通过，EXE SHA256为66127FF168794165C68320685E005A13EA00F5F70A858E0E42417AE3860C85D2。沿用既有重启授权及原隔离数据，核对旧进程身份后结束42808，启动新副本bin-appicon-v1-20261004，PID21932，进程响应正常。回执和提取图在qa/app-icon-20261004。未接管鼠标，任务栏/托盘屏幕视觉待用户确认，正式安装和macOS运行未验证。
+
+本轮保留此前页面及拖动修复脏改动，未提交推送。可复用经验：除了生成多尺寸ICO，需确保Cargo监听图标变化，并直接检查最终EXE内嵌资源。提交描述：替换蛋黄桌宠应用图标为蛋形爪印并统一多尺寸资源。
+
+<!-- workflow:module-第九阶段AI记忆与素材维护:start -->
+## 第九阶段AI记忆与素材维护
+
+- 项目属性：个人项目
+- 技术线：Vue、Tauri
+- Code Review：Approved
+- 用户验证：PendingUserValidation
+
+### 需求与边界
+完善Vue主线AI陪伴记忆、素材维护和备份恢复，生成Windows候选验收包
+
+### 本次实现
+完善Vue主线AI陪伴记忆、素材维护和备份恢复，生成Windows候选验收包
+
+- 修改类：
+- 修改文件：AGENTS.md、docs/产品文档/蛋黄-窗边日常-v3/Stitch设计索引.json、README.md、src-tauri-vue/package-lock.json、src-tauri-vue/package.json、src-tauri-vue/src-tauri/Cargo.lock、src-tauri-vue/src-tauri/Cargo.toml、src-tauri-vue/src-tauri/src/commands.rs、src-tauri-vue/src-tauri/src/content.rs、src-tauri-vue/src-tauri/src/features.rs、src-tauri-vue/src-tauri/src/lib.rs、src-tauri-vue/src-tauri/src/memory.rs、src-tauri-vue/src-tauri/src/models.rs、src-tauri-vue/src-tauri/src/runtime.rs、src-tauri-vue/src-tauri/tauri.conf.json、src-tauri-vue/src/api/materials.ts、src-tauri-vue/src/api/memory.ts、src-tauri-vue/src/api/runtime.ts、src-tauri-vue/src/apps/PanelApp.vue、src-tauri-vue/src/features/panel/ArchivesPage.vue、src-tauri-vue/src/features/panel/DataManagementPanel.vue、src-tauri-vue/src/features/panel/IdentityPage.vue、src-tauri-vue/src/features/panel/memory.css、src-tauri-vue/src/features/panel/MemoryWorkspace.vue、src-tauri-vue/src/features/panel/pet-manager.css、src-tauri-vue/src/features/panel/pet-setup.css、src-tauri-vue/src/features/panel/PetSetupWizard.vue、src-tauri-vue/src/features/panel/SettingsPage.vue、src-tauri-vue/src/stores/runtime.ts、src-tauri-vue/src/types/memory.ts、src-tauri-vue/src/types/runtime.ts
+- 兼容边界：未涉及场景保持原逻辑
+
+### 接口与数据
+本模块无新增或变更公开 HTTP API；新增内部 Tauri 记忆读取、启停、提炼、审核、编辑、导出及素材维护命令，并补充对应 DTO。
+
+### 审查结论
+未发现阻断问题。
+
+### 打包、部署与回滚
+0.1.1 EXE/NSIS/MSI已生成；16项Rust测试、24项浏览器检查及隔离原生关键流程通过。真实AI受历史DPAPI凭据不可解密影响未验证，安装、输入法、托盘点击和文件对话框完整恢复待人工验收，不标可发布。
+
+### 待用户验证
+按最终回复中的人工验收清单执行。
+<!-- workflow:module-第九阶段AI记忆与素材维护:end -->
+
+## 2026-10-22 · 第九阶段 Vue 主线 AI 记忆与素材维护
+
+按用户确认方案完成每宠物默认关闭的 AI 语义记忆、开启后新对话10轮触发、单批候选审核、编辑停用、独立JSON导出；保留旧记忆使用方式。网络在IO锁外，返回检查宠物/批次/尝试/配置，关闭、恢复和配置变化使旧请求作废。补齐参考图解除引用和基础动作恢复，均保留实体文件。回忆刷新、未保存草稿和过期编辑归属已一并处理。
+
+复用Stitch白与墨系统，两张新稿、用户说明及详细证据见 `docs/产品文档/蛋黄-窗边日常-v3/第九阶段/`。真实界面使用本地虚构素材；Stitch未接收个人图片或聊天。AGENTS和README已明确Vue/Tauri主线，Tk只读。
+
+16项Rust测试、Vue类型检查、Vite生产构建和Tauri release构建通过。真实ZIP往返测试揭出Windows原子替换前临时文件句柄未关闭，已用一行drop修复并覆盖恢复与非法备份拒绝。24项浏览器演示检查通过，覆盖920×640/620×520浅色夜间。原生EXE在显式E盘隔离runtime下验证记忆、素材、待办、故事、备份生成、取消/实际导出以及窗口核心操作；最终包重启5项烟测通过。负坐标与96/168DPI窗口移动、气泡跟随通过，未将其表述为物理拖动验收。
+
+0.1.1 EXE、NSIS、MSI与SHA256保存在 `packages/danhuang-vue-0.1.1-20261022/`，可执行程序哈希 `9AD7E1162BE2A9275D6CEA9E6E44ECAFF07A3903F99196D51F61121A5D90A12B`。尚未安装，状态PendingUserValidation。历史DPAPI凭据当前用户不可解密，未发送外部真实AI请求；真实模型、IME、托盘点击、物理跨屏拖动、原生选择框完整备份恢复/指定导出路径与写失败，以及用户视觉仍待验收。
+
+本轮清单由开发前哈希比较得出，见qa/memory-assets-20261022/changed-files.json；代码静态审查Approved，对抗审查ApprovedWithRisks。workflow-review的累计维护范围阈值与TypeScript注释模板项仍失败，保留原始结果，不声称全部门禁通过。workflow-finish已更新本记录并给出UserRunManualValidation，脚本自身未执行测试/构建；本段运行结果来自本轮另外执行的验证。
+
+未git add/commit/push/reset，未覆盖正式实例，未清理旧包。当前唯一续接原位更新，pauseCount保持4，无新增暂停。
+
+<!-- workflow:module-第十阶段Stitch桌面统一设计v4:start -->
+## 第十阶段Stitch桌面统一设计v4
+
+- 项目属性：个人项目
+- 技术线：Vue、Tauri
+- Code Review：Approved
+- 用户验证：PendingUserValidation
+
+### 需求与边界
+参考ToolDesk和StudyDesk统一桌面配色/字体/布局，三导航默认顶部，先确认三页设计再开发。
+
+### 本次实现
+完善蛋黄桌面统一设计规范与三页Stitch确认稿
+
+- 修改类：
+- 修改文件：docs/产品文档/蛋黄-桌面统一设计-v4/本轮评审与确认.md、docs/产品文档/蛋黄-桌面统一设计-v4/设计与交互规范.md、docs/产品文档/蛋黄-桌面统一设计-v4/设计总览.html、docs/产品文档/蛋黄-桌面统一设计-v4/中文设计输入契约.md、docs/产品文档/蛋黄-桌面统一设计-v4/Stitch设计索引.json、docs/开发记录/Tauri-Vue桌宠全量重构-开发记录.md、qa/chat-final-review.md、qa/desktop-design-v4-20261023/独立设计审查.md、qa/desktop-design-v4-20261023/最终渲染结论.md、qa/desktop-design-v4-20261023/render-stitch.cjs、README.md
+- 兼容边界：本轮仅设计资料和QA工具；生产源码、配置、个人数据及已安装程序未修改。
+
+### 接口与数据
+本阶段无产品接口或内部Tauri命令变更。
+
+### 审查结论
+隔离预览工具独立静态审查Approved；当前三稿86项原稿同尺寸检查通过（34/26/26，基础矩阵36张），总览筛选和图片加载通过。不是生产功能或原生验收。 工作流累计范围门禁因历史63文件/3250行失败，未标全部门禁通过；见本轮QA记录。
+
+### 打包、部署与回滚
+交付Stitch待确认三稿、86项同尺寸检查和PNG、设计规范、索引及QA记录；71份生产源码哈希未变。未构建、启动Tauri或生成安装包。
+
+### 待用户验证
+按最终回复中的人工验收清单执行。
+<!-- workflow:module-第十阶段Stitch桌面统一设计v4:end -->
+
+
+## 2026-10-23 · 第十阶段 Stitch 桌面统一设计 v4
+
+按用户已确认方案，先完成Stitch设计并等待视觉确认，再开发真实Vue样板。本阶段只交付候选设计与隔离QA，不进入生产开发。参考ToolDesk1.2.0、StudyDesk1.6.1；采用56px一体化顶栏、顶部/左侧/底部导航、四主题差异及本地中英文字体，正文14px/22px、常规控件38px、图标36px、分区18px圆角。
+
+同一Stitch项目3438689560410121307及独立v4设计系统保存最终home-r5、chat-r8、appearance-r7，旧稿保留。真实个人素材未上传。36项三页/双尺寸/清透夜间/三导航基础视图齐全，当前三哈希共86项source-only检查通过（34/26/26），未注入CSS；字体、主题、几何、原稿不变、横向溢出及控制台资源错误均有记录。真实滚轮检查3种聊天反馈、外观确认框与菜单叠加检查、总览筛选和图片加载通过。主任务逐张查看最终三页920×640清透图。设计入口为docs/产品文档/蛋黄-桌面统一设计-v4/设计总览.html。
+
+预览工具静态审查Approved，设计对抗审查保留虚构样例风险；最终证据见qa/desktop-design-v4-20261023/最终渲染结论.md。71份生产源码相对本阶段开始哈希完全一致。工作流累计范围门禁仍因历史63文件/3250行超阈值失败，未放宽阈值、未标全部门禁通过，未把历史脏状态计作本次修改范围。finish实际更新本唯一开发记录，无自动提交或推送。
+
+当前用户视觉确认未完成，原稿不标冻结；静态业务按钮不能证明保存、发送、草稿归属和重启。固定虚构名和菜单aria同步限制留给Vue真实状态接入处理。生产时收敛CSS语义单源和共享组件，不能照搬原稿后置覆盖层。字体公开分发许可仍待打包前核对。
+
+本阶段未执行产品构建、产品自动化测试、Tauri启动、原生验收或新包生成；正式实例和旧包保留，无Git写入。唯一续接原位更新，pauseCount仍4。用户确认设计后仅开发共享外壳与三个样板，再按同尺寸/内容/主题/状态对照及E盘隔离原生验收；用户确认样板后再推广其他页面。
+
+提交描述：完善蛋黄桌面统一设计规范与三页Stitch确认稿。
+
+<!-- workflow:module-第十一阶段v4三个Vue样板:start -->
+## 第十一阶段v4三个Vue样板
+
+- 项目属性：个人项目
+- 技术线：Vue、Tauri
+- Code Review：Approved
+- 用户验证：PendingUserValidation
+
+### 需求与边界
+Vue/Tauri为主线，严格还原Stitch；顶部默认、左侧/底部可选，四主题有区别；不Git写、不替换正式实例、不清理旧包。
+
+### 本次实现
+按确认稿实现蛋黄三个Vue样板并优化设置导航与聊天输入区
+
+- 修改类：
+- 修改文件：docs/产品文档/蛋黄-桌面统一设计-v4/本轮评审与确认.md、docs/产品文档/蛋黄-桌面统一设计-v4/三个样板验收说明.md、docs/产品文档/蛋黄-桌面统一设计-v4/设计与交互规范.md、docs/产品文档/蛋黄-桌面统一设计-v4/设计总览.html、docs/产品文档/蛋黄-桌面统一设计-v4/Stitch设计索引.json、docs/开发记录/Tauri-Vue桌宠全量重构-开发记录.md、qa/desktop-samples-v4-20261023/逐页对照.html、README.md、src-tauri-vue/package-lock.json、src-tauri-vue/package.json、src-tauri-vue/public/fonts/Alibaba-PuHuiTi-Bold.ttf、src-tauri-vue/public/fonts/Alibaba-PuHuiTi-Medium.ttf、src-tauri-vue/public/fonts/Montserrat-Bold.otf、src-tauri-vue/public/fonts/MONTSERRAT-OFL.txt、src-tauri-vue/public/fonts/Montserrat-Regular.otf、src-tauri-vue/public/fonts/THIRD_PARTY_FONTS.md、src-tauri-vue/src-tauri/Cargo.lock、src-tauri-vue/src-tauri/Cargo.toml、src-tauri-vue/src-tauri/src/models.rs、src-tauri-vue/src-tauri/src/runtime.rs、src-tauri-vue/src-tauri/tauri.conf.json、src-tauri-vue/src/api/runtime.ts、src-tauri-vue/src/apps/PanelApp.vue、src-tauri-vue/src/components/ModalDialog.vue、src-tauri-vue/src/components/StitchNav.vue、src-tauri-vue/src/components/StitchWindowBar.vue、src-tauri-vue/src/desktop-v4.css、src-tauri-vue/src/features/chat/chat-v4.css、src-tauri-vue/src/features/chat/ChatExperience.vue、src-tauri-vue/src/features/panel/appearance-v4.css、src-tauri-vue/src/features/panel/HomePage.vue、src-tauri-vue/src/features/panel/SettingsPage.vue、src-tauri-vue/src/main.ts、src-tauri-vue/src/types/runtime.ts
+- 兼容边界：只改共享外壳、主题、三种导航与陪伴/聊天/外观三个样板；设置隐藏主侧栏但不改变left保存值。旧主题和草稿、未保存保护保留，透明桌宠隔离；其他页布局待用户验收后推广。
+
+### 接口与数据
+内部SettingsSummary/SettingsPatch新增panel_navigation，旧配置默认top，校验后按原链路写盘与跨窗刷新；无公开HTTP API新增或改变。
+
+### 审查结论
+同一独立审查员源码静态复核ApprovedWithRisks。工作流累计维护范围门禁因66历史变更文件/3708行超阈值失败，TypeScript目的注释模板对3文件失败；原始结果保留，未标全部门禁通过。当前15份源码变化按本轮开始哈希核对，未把其他脏文件混作本轮实现。
+
+### 打包、部署与回滚
+0.1.2 EXE/NSIS/MSI候选已构建，最终EXE SHA256 969E10E65310257CFFB84A825D3AC4325D9DDD1CAD609C1F4D8D8BF93FFE7929。类型检查/Vite/Tauri release通过；3导航Rust测试、聊天12组及外观14组浏览器对照通过；原生核心12、布局36、焦点20、设置导航14、四主题输入8、本机HTTP3均通过，设置重启持久化通过。运行均E盘隔离虚构数据；不是外部真实AI或用户视觉批准。
+
+### 待用户验证
+按最终回复中的人工验收清单执行。
+<!-- workflow:module-第十一阶段v4三个Vue样板:end -->
+
+## 2026-10-26 · 第十二阶段 Tk 对照与设置完善（候选已交付）
+
+用户要求对照只读Tk继续完善Vue/Tauri，同时兼顾既有v4风格，设置参考StudyDesk。先读取唯一续接、项目指令与Git状态；上一轮交接15项源码相对当前SHA256无漂移，历史脏改动保留。本机StudyDesk正式设置参照更新为1.7.2（已提交5b3d49c），不采用其未交付工作区实验。
+
+本阶段明确范围：
+
+1. 设置六分类沿用既有入口、152px目录、窄窗分类下拉、外层左主导航隐藏和手动保存语义；按StudyDesk的分组层次和表单节奏统一v4控件、说明、滚动区和页脚。原外观样板保持既有设计参数。
+2. 补Tk“安静／日常／活跃”四字段预设：动作速度/拖动灵敏度/惯性/主动说话间隔，分别为0.50/0.55/0.20/90秒、0.70/0.70/0.40/45秒、0.95/0.95/0.65/25秒。预设只改本页草稿，保存后生效，保留取消/放弃/还原保护；不连带巡游与AI开关。
+3. 修复巡游主/副屏策略优先级、当前屏/主屏选择、四边路径与距离截断；修改巡游策略或关闭时取消当前巡游，不取消拖拽或手动动作。不全面拆分运动组件，保留Vue速度与距离单位。
+4. 设置字段使用现有SettingsPatch、持久化与跨窗刷新链路，不新增公开HTTP API或个人数据格式。涉及新交互先在现有Stitch项目续作，再按图接入Vue；沿用Vue技能的script setup/TypeScript和既有控件。
+
+只读差距依据：Tk legacy-monolith/run-danhuang-desktop-pet.py:7812-7887、13854-13919、14161、16185-16194、16288；Vue PetWindow.vue:635-668与735，SettingsPage.vue:58-65及145。Tk主动陪伴文案/统计、额外主动云端请求，以及默认文件目录记忆属于后续独立范围，本轮不顺手加入。
+
+验证与交付沿用已确认的E盘隔离要求；本节为实施前边界记录；最终构建、原生、设计对照和未验证项见下方本阶段交接记录。QA基线、工作流输入及漂移结果存放qa/tk-parity-settings-20261026/。不Git暂存、提交、推送或重置，不覆盖正式实例、读取个人凭据或清理旧包。
+
+<!-- workflow:module-第十二阶段Tk对照与设置完善:start -->
+## 第十二阶段Tk对照与设置完善
+
+- 项目属性：个人项目
+- 技术线：Vue、Tauri
+- Code Review：Approved
+- 用户验证：PendingUserValidation
+
+### 需求与边界
+Vue为主线，Tk只读参考；限定五类设置、四值预设、巡游优先级/路径/取消，沿用v4外观规范，不推广其他页。
+
+### 本次实现
+对齐Tk行为预设与巡游策略并完善StudyDesk风格设置页
+
+- 修改类：
+- 修改文件：docs/产品文档/蛋黄-界面重设计-v2/Tk功能对照.md、docs/产品文档/蛋黄-桌面统一设计-v4/本轮评审与确认.md、docs/产品文档/蛋黄-桌面统一设计-v4/三个样板验收说明.md、docs/产品文档/蛋黄-桌面统一设计-v4/设计与交互规范.md、docs/产品文档/蛋黄-桌面统一设计-v4/Stitch设计索引.json、docs/开发记录/Tauri-Vue桌宠全量重构-开发记录.md、src-tauri-vue/package-lock.json、src-tauri-vue/package.json、src-tauri-vue/README.md、src-tauri-vue/src-tauri/Cargo.lock、src-tauri-vue/src-tauri/Cargo.toml、src-tauri-vue/src-tauri/tauri.conf.json、src-tauri-vue/src/apps/PanelApp.vue、src-tauri-vue/src/apps/PetWindow.vue、src-tauri-vue/src/desktop-v4.css、src-tauri-vue/src/features/panel/AiPage.vue、src-tauri-vue/src/features/panel/appearance-v4.css、src-tauri-vue/src/features/panel/settings-v4.css、src-tauri-vue/src/features/panel/SettingsPage.vue、src-tauri-vue/src/features/pet/roamPolicy.ts
+- 兼容边界：无新增设置键、公开HTTP API或数据迁移；旧外观样板、聊天/记忆/提醒/备份业务沿用，旧0.8静默值保持。
+
+### 接口与数据
+仅调用既有内部Tauri命令；不改变公开HTTP API，不写系统凭据。
+
+### 审查结论
+本轮代码静态检查无新增阻断，按finish脚本枚举记Approved；独立对抗审查保持ApprovedWithRisks，不代表用户视觉或发布通过。最终差分复核6改2新源码；累计全仓范围门禁69文件4130行失败保留，implementation-policy通过。
+
+### 打包、部署与回滚
+0.1.3最终EXE/NSIS/MSI已构建；EXE c94cec189862099643577f947ab71723b62de5a5d8a7a09f65a034f2207c8e7e。类型/Vite/Tauri通过，浏览器48布局13交互、原生24布局16交互、主屏巡游4项、正常退出重启通过。Stitch r8基础40/导航8/设计交互4通过，公共几何原生20/浏览器40通过；整页视觉不宣称通过。负坐标副屏观察退出原因未确认、外部AI/物理IME/完整跨屏/正式安装/字体再分发仍未验。详见qa/tk-parity-settings-20261026/验收记录.md。
+
+### 待用户验证
+按最终回复中的人工验收清单执行。
+<!-- workflow:module-第十二阶段Tk对照与设置完善:end -->
+
+## 2026-10-26 · 第十三阶段全局输入控件修正（候选已交付）
+
+用户连续指出AI模型/密钥、宠物资料、提醒搜索的焦点框问题，并明确要求全局排查。本轮由最初两页修订扩展到所有普通窗口；两页0.1.4中间构建仅保留为过程证据，不作为全局交付。
+
+只读对照StudyDesk已提交1.7.2（5b3d49c）和ToolDesk已提交1.2.0（cdaf3d2），采用单层细边线、普通值文字、组合外壳持有焦点。Stitch沿用原项目，r9/r10补控件状态，r11扩展搜索、步进器、颜色、日期样本。未上传用户截图、真实图片、对话或凭据。
+
+生产规范收敛到`src-tauri-vue/src/forms-v4.css`，document门限定panel/chat/reminder，覆盖独立窗口与Teleport浮层；旧AI和宠物输入定义撤下。搜索、模型、数值和颜色只在外壳绘边，小时/分钟保持独立框；textarea保留各自高度。聊天输入和故事正文/标题、checkbox、range、颜色预设、日历格及图标按钮保留原有边界和键盘行为。没有修改SFC、业务API或数据格式。
+
+全局静态审查Approved；提醒搜索在主面板和独立提醒的优先探针2/2通过。最终冻结全局矩阵为120浏览器/60原生通过，完整结果见下方工作流交接记录；两页中间版与诊断版不替代最终结果。新数据目录为`data-dev/qa-global-controls-20261026/runtime`，仅含自造宠物、提醒和确认记忆；正式实例和旧包保留，无Git写入。
+
+<!-- workflow:module-第十三阶段全局输入控件修正:start -->
+## 第十三阶段全局输入控件修正
+
+- 项目属性：个人项目
+- 技术线：Vue、Tauri
+- Code Review：Approved
+- 用户验证：PendingUserValidation
+
+### 需求与边界
+覆盖panel/chat/reminder及浮层、搜索、文本、下拉、数值、颜色和日期；保留无框正文、透明窗口与既有业务。
+
+### 本次实现
+统一蛋黄普通窗口输入控件与组合焦点样式
+
+- 修改类：
+- 修改文件：src-tauri-vue/package-lock.json、src-tauri-vue/package.json、src-tauri-vue/src-tauri/Cargo.lock、src-tauri-vue/src-tauri/Cargo.toml、src-tauri-vue/src-tauri/tauri.conf.json、src-tauri-vue/src/features/panel/pet-manager.css、src-tauri-vue/src/features/panel/settings-v4.css、src-tauri-vue/src/forms-v4.css、src-tauri-vue/src/main.ts
+- 兼容边界：无SFC/业务API/数据格式变化；原编辑、保存、键盘逻辑保留，所有数据隔离。
+
+### 接口与数据
+无新增或改变公开HTTP API。
+
+### 审查结论
+独立静态Approved，最终CSS f056ac...；累计范围门禁及main.ts目的注释模板失败记录保留，没有声称全部自动门禁通过。
+
+### 打包、部署与回滚
+0.1.4最终EXE/NSIS/MSI已构建，EXE 568699c09db16e57a01179a5852b3bd52f243ac1b7d20afe9690a7c7bc2c6575；浏览器120/120、原生60/60及真实hover通过，CSS前后冻结一致。设计原稿、运行与用户视觉验收各自记录，详见qa/input-controls-v4-20261026/global-validation-summary.json。未安装、未Git写入、未覆盖正式数据，旧包和失败过程保留。 最终独立Stitch控件规范页已归档为global-input-control-spec-final-20261026.html（screen7431d7b724c24d98afe325a0bac9f01e），44/44框体焦点、20/20状态及颜色值14/22/400通过；source SHA256 37022defa6fcd858c91c0ccccf26a0f31a7c1c59d65511a3ae99b0e33fa62e7a。示意菜单的32px/13px不覆盖原已确认r10的38px/14px生产菜单规范，外部画布也不作为产品布局依据。最终真实产品仍以冻结源码的120浏览器/60原生证据为准。
+
+### 待用户验证
+按最终回复中的人工验收清单执行。
+<!-- workflow:module-第十三阶段全局输入控件修正:end -->

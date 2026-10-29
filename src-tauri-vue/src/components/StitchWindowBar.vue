@@ -5,8 +5,10 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { ChevronDown, Crosshair, Ellipsis, Copy, X } from "@lucide/vue";
 import { isTauri, runtimeApi } from "../api/runtime";
 import { toUserFacingError } from "../composables/userError";
+import StitchNav from "./StitchNav.vue";
+import type { PanelNavigation } from "../types/runtime";
 
-withDefaults(defineProps<{ petName?: string; chat?: boolean }>(), { petName: "桌宠", chat: false });
+withDefaults(defineProps<{ petName?: string; chat?: boolean; desktopV4?: boolean; navigation?: PanelNavigation; active?: string }>(), { petName: "桌宠", chat: false, desktopV4: false, navigation: "top", active: "home" });
 const emit = defineEmits<{ navigate: [page: string]; chatSettings: [section: "roles" | "appearance" | "refresh"] }>();
 const native = isTauri();
 const maximized = ref(false);
@@ -82,10 +84,12 @@ onBeforeUnmount(() => { disposed = true; unlistenResize?.(); document.removeEven
 </script>
 
 <template>
-  <header ref="titlebar" class="stitch-ui stitch-titlebar">
+  <header ref="titlebar" class="stitch-ui stitch-titlebar" :class="{ 'v4-titlebar': desktopV4 }" @mousedown.self="drag" @dblclick.self="windowAction('maximize')">
     <div class="stitch-title-drag" @mousedown="drag" @dblclick.self="windowAction('maximize')">
+      <template v-if="desktopV4"><button class="v4-brand" type="button" title="返回陪伴" aria-label="返回陪伴" @click="navigate('home')"><svg width="18" height="22" viewBox="0 0 18 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M17 13.5C17 18 14 21 9 21S1 18 1 13.5 4 1 9 1s8 8 8 12.5Z" /></svg><span>蛋黄</span></button><i class="v4-brand-divider" aria-hidden="true" /></template>
       <button class="stitch-identity" type="button" title="查看和管理宠物" @click="navigate('identity')"><span>{{ petName }}</span><ChevronDown :size="12" /></button>
     </div>
+    <StitchNav v-if="desktopV4 && navigation === 'top'" :active="active" desktop-v4 position="top" @navigate="navigate" />
     <div class="stitch-title-tools">
       <button class="stitch-recover" type="button" :disabled="recovering || !native" :title="native ? '找回桌宠' : '找回桌宠（桌面程序中可用）'" aria-label="找回桌宠" @click="recoverPet"><Crosshair :size="16" /><span>找回桌宠</span></button>
       <button ref="moreButton" class="stitch-more" type="button" title="更多" aria-label="更多" aria-haspopup="menu" :aria-expanded="menuOpen" @click="toggleMenu"><Ellipsis :size="16" /></button>
@@ -106,7 +110,7 @@ onBeforeUnmount(() => { disposed = true; unlistenResize?.(); document.removeEven
       <button role="menuitem" type="button" @click="navigate('actions')">动作素材</button>
       <button role="menuitem" type="button" @click="navigate('stories')">宠物故事</button>
       <button role="menuitem" type="button" @click="navigate('appearance')">外观设置</button>
-      <button role="menuitem" type="button" @click="navigate('ai')">AI 设置</button>
+      <button role="menuitem" type="button" @click="navigate('ai')">智能对话</button>
       <button role="menuitem" type="button" @click="navigate('security')">隐私与数据</button>
     </div>
     <div v-if="error" class="stitch-window-error" role="alert"><span>{{ error }}</span><button type="button" aria-label="关闭提示" @click="error = ''"><X :size="14" /></button></div>

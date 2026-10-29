@@ -198,6 +198,7 @@ pub struct SettingsSummary {
     pub inertia: f64,
     pub idle_action_interval: f64,
     pub panel_theme: String,
+    pub panel_navigation: String,
     pub panel_advanced: bool,
     pub quick_menu_actions: Vec<String>,
     pub position_x: Option<i32>,
@@ -235,6 +236,7 @@ pub struct SettingsPatch {
     pub inertia: Option<f64>,
     pub idle_action_interval: Option<f64>,
     pub panel_theme: Option<String>,
+    pub panel_navigation: Option<String>,
     pub panel_advanced: Option<bool>,
     pub quick_menu_actions: Option<Vec<String>>,
     pub ai_enabled: Option<bool>,
@@ -268,6 +270,7 @@ pub struct ActionSpec {
     pub in_quick_menu: bool,
     pub base_action: bool,
     pub playable: bool,
+    pub can_revert_override: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -617,6 +620,8 @@ pub struct PetSetupStatus {
     pub pet: PetSummary,
     pub has_identity: bool,
     pub reference_count: usize,
+    pub reference_images: Vec<String>,
+    pub revertible_basic_actions: Vec<String>,
     pub basic_action_count: usize,
     pub completed_basic_actions: Vec<String>,
     pub required_basic_action_count: usize,

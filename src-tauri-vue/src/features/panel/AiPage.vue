@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { PlugZap, ShieldCheck, Trash2 } from "@lucide/vue";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import "./secondary-workspaces.css";
+import "./settings-v4.css";
 import { runtimeApi } from "../../api/runtime";
 import { toUserFacingError } from "../../composables/userError";
 import type { ProviderSummary } from "../../types/runtime";
@@ -88,7 +89,7 @@ async function refresh() {
 }
 
 async function save() {
-  if (!selectedId.value || busy.value) return;
+  if (!selectedId.value || busy.value || (!dirty.value && selectedProvider.value?.active)) return;
   saving.value = true;
   message.value = "";
   try {
@@ -111,6 +112,14 @@ async function save() {
   } finally {
     saving.value = false;
   }
+}
+
+function restoreDraft() {
+  if (busy.value || !selectedProvider.value) return;
+  // 还原只清理编辑草稿，不写入服务配置或系统凭据库。
+  applyProvider(selectedProvider.value);
+  messageKind.value = "success";
+  message.value = "已还原为保存的配置。";
 }
 
 async function testDraft() {
@@ -147,6 +156,9 @@ watch(apiKey, (value) => {
   if (value.trim()) clearSavedKey.value = false;
 });
 watch(dirty, (value) => emit("dirtyChanged", value), { immediate: true });
+watch([baseUrl, model, apiKey, enabled, clearSavedKey], () => {
+  if (dirty.value && messageKind.value === "success") message.value = "";
+});
 
 onMounted(refresh);
 watch(busy, value => emit("busyChanged", value), { flush: "sync" });
@@ -155,25 +167,27 @@ function selectProvider(id: string) { const provider = providers.value.find(item
 </script>
 
 <template>
-  <div class="provider-workspace">
+  <div class="provider-workspace settings-v4 provider-settings-v4">
     <div v-if="loadingProviders" class="s-state" role="status">正在读取服务配置…</div>
     <div v-else-if="!providers.length" class="s-state" role="alert"><strong>暂时无法读取服务</strong><span>{{ message || '没有读取到可配置的服务。' }}</span><button class="s-button" type="button" @click="refresh">重新读取</button></div>
-    <form v-else-if="selectedId" class="provider-workspace" :aria-busy="busy" @submit.prevent="save">
-      <div class="provider-fields" :inert="busy || undefined"><div class="provider-fields-inner">
-        <div class="s-field-row">
-          <label class="s-field"><span class="provider-field-label">服务提供方<small>{{ selectedProvider?.active ? '当前使用' : '保存后设为当前' }}</small></span><AppSelect variant="stitch" :model-value="selectedId" :options="providers.map(p => ({ id: p.id, label: p.display_name }))" label="服务提供方" @update:model-value="selectProvider" /></label>
-          <label class="s-field"><span>模型</span><AppSelect variant="stitch" v-model="model" :options="selectedProvider?.models ?? []" editable label="模型" placeholder="输入或选择模型" /></label>
-        </div>
-        <div class="s-field-row">
-          <label class="s-field"><span>接口地址</span><input v-model="baseUrl" inputmode="url" autocomplete="url" /></label>
-          <label class="s-field"><span>替换接口密钥</span><input v-model="apiKey" type="password" autocomplete="new-password" :placeholder="selectedProvider?.key_configured ? '留空保留已保存密钥' : '输入接口密钥'" /></label>
-        </div>
-        <div class="provider-key-note"><ShieldCheck :size="16" /><span>{{ apiKey.trim() ? '新密钥将在保存后生效' : clearSavedKey ? '保存后清除密钥' : selectedProvider?.key_configured ? '密钥已存入本机凭据库，不回显明文' : '尚未配置接口密钥' }}</span><button v-if="selectedProvider?.key_configured && !clearSavedKey" class="s-button quiet danger" type="button" @click="confirmClearKey = true"><Trash2 :size="15" />清除已保存密钥</button></div>
-        <label class="switch-row"><span><strong>启用此服务</strong><small>保存后生效，对话同时遵循隐私设置中的云端开关</small></span><input v-model="enabled" type="checkbox" role="switch" /></label>
-        <p v-if="message" class="s-feedback" :class="{ error: messageKind === 'error' }" :role="messageKind === 'error' ? 'alert' : 'status'">{{ message }}</p>
-      </div></div>
-      <footer class="s-form-footer"><span role="status">{{ testing ? '正在测试当前草稿…' : dirty ? '有未保存修改' : selectedProvider?.active ? '设置已保存' : '此服务尚未设为当前' }}</span><div class="s-footer-actions"><button class="s-button" type="button" :disabled="busy" @click="testDraft"><PlugZap :size="16" />{{ testing ? '连接中' : '测试连接' }}</button><button class="s-button primary" type="submit" :disabled="busy || (!dirty && selectedProvider?.active)">{{ saving ? '保存中' : '保存并设为当前' }}</button></div></footer>
+    <form v-else-if="selectedId" class="provider-workspace provider-settings-form" :aria-busy="busy" @submit.prevent="save">
+      <div class="settings-fields" :inert="busy || undefined">
+        <section class="content-section">
+          <header class="section-heading"><h2>服务配置</h2><span>连接当前使用的对话服务</span></header>
+          <div class="provider-setting-row"><div class="provider-row-copy"><strong>服务提供方</strong><small>{{ selectedProvider?.active ? '当前使用' : '保存后设为当前' }}</small></div><div class="provider-row-control"><AppSelect variant="stitch" :model-value="selectedId" :options="providers.map(p => ({ id: p.id, label: p.display_name }))" label="服务提供方" @update:model-value="selectProvider" /></div></div>
+          <div class="provider-setting-row"><div class="provider-row-copy"><strong>模型</strong><small>选择或输入服务支持的模型名称</small></div><div class="provider-row-control"><AppSelect variant="stitch" v-model="model" :options="selectedProvider?.models ?? []" editable label="模型" placeholder="输入或选择模型" /></div></div>
+          <label class="provider-setting-row"><span class="provider-row-copy"><strong>接口地址</strong><small>使用服务提供方给出的兼容接口地址</small></span><span class="provider-row-control"><input v-model="baseUrl" aria-label="接口地址" inputmode="url" autocomplete="url" /></span></label>
+        </section>
+        <section class="content-section">
+          <header class="section-heading"><h2>密钥与启用</h2><span>已保存的密钥不回显明文</span></header>
+          <div class="provider-setting-row"><label class="provider-row-copy" for="provider-api-key"><strong>替换接口密钥</strong><small>{{ apiKey.trim() ? '新密钥将在保存后生效' : clearSavedKey ? '保存后清除密钥' : selectedProvider?.key_configured ? '密钥已存入本机凭据库' : '尚未配置接口密钥' }}</small></label><div class="provider-row-control provider-key-control"><input id="provider-api-key" v-model="apiKey" aria-label="替换接口密钥" type="password" autocomplete="new-password" :placeholder="selectedProvider?.key_configured ? '留空保留已保存密钥' : '输入接口密钥'" /><button v-if="selectedProvider?.key_configured && !clearSavedKey" class="s-button quiet danger" type="button" @click="confirmClearKey = true"><Trash2 :size="15" />清除密钥</button></div></div>
+          <label class="switch-row"><span><strong>启用此服务</strong><small>保存后生效，对话同时遵循隐私设置中的云端开关</small></span><input v-model="enabled" type="checkbox" role="switch" /></label>
+          <p class="settings-helper"><ShieldCheck :size="14" />测试使用当前草稿，不会自动保存；密钥只在保存后替换或清除。</p>
+        </section>
+      </div>
+      <footer class="s-form-footer"><span :class="{ 'message-error': messageKind === 'error' && message && !busy }" :role="messageKind === 'error' && message && !busy ? 'alert' : 'status'">{{ saving ? '正在保存设置…' : testing ? '正在测试当前草稿…' : message || (dirty ? '有未保存修改' : selectedProvider?.active ? '设置已保存' : '此服务尚未设为当前') }}</span><div class="s-footer-actions"><button class="s-button" type="button" :disabled="busy" @click="testDraft"><PlugZap :size="16" />{{ testing ? '连接中' : '测试连接' }}</button><button class="s-button" type="button" :disabled="busy || !dirty" @click="restoreDraft">还原修改</button><button class="s-button primary" type="submit" :disabled="busy || (!dirty && selectedProvider?.active)">{{ saving ? '保存中' : '保存并设为当前' }}</button></div></footer>
     </form>
+    <footer v-if="loadingProviders || !providers.length || !selectedId" class="s-form-footer"><span role="status">{{ loadingProviders ? '正在读取服务配置…' : '暂时无法保存服务配置' }}</span><div class="s-footer-actions"><button class="s-button" type="button" disabled>测试连接</button><button class="s-button" type="button" disabled>还原修改</button><button class="s-button primary" type="button" disabled>保存并设为当前</button></div></footer>
     <ConfirmDialog
       v-if="pendingProvider"
       title="放弃未保存的 AI 配置？"

@@ -1,0 +1,87 @@
+/* v4 设置正文沿用既有语义配色；外观样板的专用布局保持不变。 */
+.settings-v4:not(.appearance-v4) .settings-fields { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 24px; gap: 16px; scrollbar-color: var(--v4-line) transparent; scrollbar-width: thin; }
+.settings-v4:not(.appearance-v4) .content-section { display: flex; flex: none; flex-direction: column; gap: 16px; min-width: 0; margin: 0; padding: 20px 24px; border: 1px solid var(--v4-line); border-radius: 18px; background: var(--v4-surface); }
+.settings-v4:not(.appearance-v4) .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding: 0; border: 0; }
+.settings-v4:not(.appearance-v4) .section-heading h2 { margin: 0; color: var(--v4-text); font-size: 16px; line-height: 24px; font-weight: 700; }
+.settings-v4:not(.appearance-v4) .section-heading > span { max-width: 64%; color: var(--v4-muted); text-align: right; font-size: 12px; line-height: 18px; }
+.settings-v4:not(.appearance-v4) .settings-helper { margin: 0; padding: 0; border: 0; background: transparent; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.settings-v4:not(.appearance-v4) .settings-control-group { display: flex; flex-direction: column; min-width: 0; gap: 16px; margin: 0; padding: 0; border: 0; }
+.settings-v4:not(.appearance-v4) .switch-row,
+.settings-v4:not(.appearance-v4) .range-field,
+.settings-v4 .provider-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 0; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--v4-line); border-radius: 0; background: transparent; }
+.settings-v4:not(.appearance-v4) .switch-row { min-height: 0; }
+.settings-v4:not(.appearance-v4) .switch-row:last-child,
+.settings-v4:not(.appearance-v4) .range-field:last-child,
+.settings-v4 .provider-setting-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.settings-v4:not(.appearance-v4) .switch-row > span,
+.settings-v4:not(.appearance-v4) .range-field > span:first-child,
+.settings-v4 .provider-row-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; color: var(--v4-text); font-size: 14px; line-height: 22px; font-weight: 600; }
+.settings-v4:not(.appearance-v4) .switch-row strong,
+.settings-v4 .provider-row-copy strong { font-size: 14px; line-height: 22px; font-weight: 600; }
+.settings-v4:not(.appearance-v4) .switch-row small,
+.settings-v4:not(.appearance-v4) .range-field small,
+.settings-v4 .provider-row-copy small { display: block; margin: 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; font-weight: 400; overflow-wrap: anywhere; }
+.settings-v4:not(.appearance-v4) .switch-row input[role="switch"] { flex: 0 0 48px; position: relative; width: 48px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 28px; appearance: none; background: var(--v4-line); cursor: pointer; }
+.settings-v4:not(.appearance-v4) .switch-row input[role="switch"]::after { width: 22px; height: 22px; top: 3px; left: 3px; background: var(--v4-control); transform: none; }
+.settings-v4:not(.appearance-v4) .switch-row input[role="switch"]:checked { background: var(--v4-primary); }
+.settings-v4:not(.appearance-v4) .switch-row input[role="switch"]:checked::after { background: var(--v4-on-primary); transform: translateX(20px); }
+.settings-v4:not(.appearance-v4) .settings-range-control { display: flex; flex: 0 0 280px; align-items: center; width: 280px; min-width: 0; gap: 12px; }
+.settings-v4:not(.appearance-v4) .range-field input[type="range"] { flex: 1; width: 100%; min-width: 0; height: 4px; margin: 0; padding: 0; border: 0; border-radius: 2px; background: var(--v4-line); box-shadow: none; appearance: none; cursor: pointer; }
+.settings-v4:not(.appearance-v4) .range-field input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--v4-primary); box-shadow: 0 1px 3px rgb(0 0 0 / 25%); appearance: none; }
+.settings-v4:not(.appearance-v4) .range-field input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--v4-primary); }
+.settings-v4:not(.appearance-v4) .range-field output { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 68px; height: 38px; padding: 0 8px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font-size: 14px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.settings-v4:not(.appearance-v4) :disabled { cursor: default; }
+.settings-v4:not(.appearance-v4) .settings-control-group:disabled .range-field,
+.settings-v4:not(.appearance-v4) .settings-control-group:disabled .switch-row { opacity: .5; }
+.behavior-presets { display: flex; gap: 4px; height: 38px; padding: 3px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-hover); }
+.desktop-v4 .behavior-presets > button { display: inline-flex; flex: 1; align-items: center; justify-content: center; height: 30px; min-height: 30px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent; color: var(--v4-muted); font-size: 13px; line-height: 22px; font-weight: 500; }
+.behavior-presets > button:hover:not(:disabled) { color: var(--v4-text); }
+.behavior-presets > button.active { background: var(--v4-control); color: var(--v4-text); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 6%); }
+.settings-v4:not(.appearance-v4) .sticky-form-actions,
+.settings-v4 .s-form-footer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex: none; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; height: 56px; min-height: 56px; margin: 0; padding: 0 24px; border-top: 1px solid var(--v4-line); background: var(--v4-page); }
+.settings-v4:not(.appearance-v4) .sticky-form-actions > span,
+.settings-v4 .s-form-footer > span { min-width: 0; max-height: 40px; overflow-y: auto; color: var(--v4-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.settings-v4:not(.appearance-v4) .sticky-form-actions > .message-error,
+.settings-v4 .s-form-footer > .message-error { color: var(--s-danger); }
+.settings-v4:not(.appearance-v4) .button,
+.settings-v4 .s-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; height: 38px; min-height: 38px; padding: 0 16px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font-size: 14px; line-height: 22px; font-weight: 500; box-shadow: none; }
+.settings-v4:not(.appearance-v4) .button.primary,
+.settings-v4 .s-button.primary { background: var(--v4-primary); border-color: var(--v4-primary); color: var(--v4-on-primary); }
+.settings-v4:not(.appearance-v4) .button:hover:not(:disabled),
+.settings-v4 .s-button:hover:not(:disabled) { background: var(--v4-hover); }
+.settings-v4:not(.appearance-v4) .button.primary:hover:not(:disabled),
+.settings-v4 .s-button.primary:hover:not(:disabled) { background: var(--v4-primary); opacity: .9; }
+.settings-v4:not(.appearance-v4) button:disabled { opacity: .45; }
+.settings-v4 .s-footer-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.settings-v4:not(.appearance-v4) .security-facts { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; }
+.settings-v4:not(.appearance-v4) .security-facts p { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.settings-v4:not(.appearance-v4) .security-facts svg { flex: none; width: 16px; height: 16px; }
+.settings-v4 .settings-backup-section { padding-top: 20px; }
+.settings-v4 .settings-backup-section h3 { font-size: 16px; line-height: 24px; font-weight: 700; }
+.settings-v4 .settings-backup-section header p,
+.settings-v4 .settings-backup-section .backup-restore-row p { font-size: 12px; line-height: 18px; }
+.settings-v4 .settings-backup-section .backup-includes { gap: 8px 16px; }
+.settings-v4 .settings-backup-section .check-row { font-size: 14px; line-height: 22px; }
+.settings-v4 .settings-backup-section .backup-restore-row { padding-top: 16px; }
+.settings-v4 .settings-data-note { padding: 0 4px; }
+.settings-v4.provider-workspace,
+.settings-v4 .provider-settings-form { position: static; flex: 1; min-height: 0; min-width: 0; }
+.settings-v4 .provider-row-control { display: flex; flex: 0 0 280px; align-items: center; gap: 8px; width: 280px; min-width: 0; }
+.settings-v4 .provider-row-control > .app-select,
+.settings-v4 .provider-row-control > input { flex: 1; min-width: 0; width: 100%; }
+.settings-v4 .provider-key-control { flex-wrap: wrap; }
+.settings-v4 .provider-key-control > input { flex-basis: 100%; }
+.settings-v4 .provider-key-control > button { margin-left: auto; }
+.settings-v4 .s-button.danger { color: #c33b3b; }
+.settings-v4 .s-state { flex: 1; }
+.provider-settings-v4 .settings-helper { display: flex; align-items: flex-start; gap: 8px; }
+.provider-settings-v4 .settings-helper svg { flex: none; }
+@media (max-width: 680px) {
+  .settings-v4:not(.appearance-v4) .settings-fields { padding: 16px; }
+  .settings-v4:not(.appearance-v4) .content-section { padding: 16px; }
+  .settings-v4:not(.appearance-v4) .settings-range-control,
+  .settings-v4 .provider-row-control { width: 200px; flex-basis: 200px; }
+  .settings-v4:not(.appearance-v4) .sticky-form-actions,
+  .settings-v4 .s-form-footer { padding: 0 16px; gap: 8px; }
+  .settings-v4 .s-footer-actions { gap: 8px; }
+}

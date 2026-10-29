@@ -1,4 +1,5 @@
 export type PanelTheme = "dawn" | "clear" | "garden" | "night";
+export type PanelNavigation = "top" | "left" | "bottom";
 
 export interface PetSummary {
   id: string;
@@ -48,6 +49,7 @@ export interface SettingsSummary {
   inertia: number;
   idle_action_interval: number;
   panel_theme: PanelTheme;
+  panel_navigation: PanelNavigation;
   panel_advanced: boolean;
   quick_menu_actions: string[];
   position_x: number | null;
@@ -131,6 +133,7 @@ export interface ActionSpec {
   in_quick_menu: boolean;
   base_action: boolean;
   playable: boolean;
+  can_revert_override: boolean;
 }
 
 export interface PetManifest {
@@ -355,6 +358,8 @@ export interface PetSetupStatus {
   pet: PetSummary;
   has_identity: boolean;
   reference_count: number;
+  reference_images: string[];
+  revertible_basic_actions: string[];
   basic_action_count: number;
   completed_basic_actions: string[];
   required_basic_action_count: number;

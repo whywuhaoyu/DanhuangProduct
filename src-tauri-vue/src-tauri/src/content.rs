@@ -209,12 +209,66 @@ pub fn pet_setup_status(store: &RuntimeStore, pet_id: &str) -> Result<PetSetupSt
         pet: store.pet_summary(&pet),
         has_identity,
         reference_count: pet.reference_images.len(),
+        reference_images: pet.reference_images.clone(),
+        revertible_basic_actions: existing_actions.iter()
+            .filter(|action| action.can_revert_override)
+            .map(|action| action.id.clone())
+            .collect(),
         basic_action_count,
         completed_basic_actions,
         required_basic_action_count: BASIC_ACTIONS.len(),
         ready_for_activation,
         qa_status,
     })
+}
+
+pub fn unlink_pet_reference(
+    store: &RuntimeStore,
+    pet_id: &str,
+    asset_path: &str,
+) -> Result<PetSetupStatus, String> {
+    validate_pet_id(pet_id)?;
+    if asset_path.trim().is_empty() {
+        return Err("请选择需要解除引用的参考图".to_string());
+    }
+    let pet = store.pet_entry(pet_id)?;
+    if pet.reference_images.iter().any(|path| path == asset_path) {
+        update_family_pet(store, pet_id, |entry| {
+            let references = entry.get_mut("reference_images")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(|| "参考图数据格式不正确".to_string())?;
+            references.retain(|item| item.as_str() != Some(asset_path));
+            Ok(())
+        })?;
+    }
+    // 只解除当前宠物引用，不删除图片，也不改其他宠物引用。
+    pet_setup_status(store, pet_id)
+}
+
+pub fn revert_basic_action_override(
+    store: &RuntimeStore,
+    pet_id: &str,
+    action_id: &str,
+) -> Result<PetSetupStatus, String> {
+    validate_pet_id(pet_id)?;
+    let pet = store.pet_entry(pet_id)?;
+    if pet.status != "ready" || !BASIC_ACTIONS.iter().any(|(id, _)| *id == action_id) {
+        return Err("只能恢复已完成宠物的五个基础动作".to_string());
+    }
+    if !pet.extension_assets.iter().any(|asset| asset.id == action_id) {
+        return pet_setup_status(store, pet_id);
+    }
+    // 在修改引用前完整解码原图集，并确认这个动作每一帧均可用。
+    store.validate_basic_action_atlas(&pet, action_id)?;
+    update_family_pet(store, pet_id, |entry| {
+        let extensions = entry.get_mut("extension_assets")
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| "扩展动作数据格式不正确".to_string())?;
+        extensions.retain(|asset| asset.get("id").and_then(Value::as_str) != Some(action_id));
+        Ok(())
+    })?;
+    // supported_actions 和快捷菜单保持原样；覆盖素材保留在本地。
+    pet_setup_status(store, pet_id)
 }
 
 pub fn select_asset_files(
@@ -1183,6 +1237,7 @@ fn personal_backup_paths(
         if include_chats {
             paths.insert(format!("pet-state/{}/chat-memory.json", pet.id));
             paths.insert(format!("pet-state/{}/memory-summary.json", pet.id));
+            paths.insert(format!("pet-state/{}/memory-learning.json", pet.id));
             paths.insert(format!("pet-state/{}/chat-ui-settings.json", pet.id));
         }
         if include_companion {
@@ -1373,6 +1428,7 @@ fn is_restorable_path(path: &str) -> bool {
         return false;
     }
     if path.ends_with("/memory-summary.json")
+        || path.ends_with("/memory-learning.json")
         || path.ends_with("/chat-memory.json")
         || path.ends_with("/companion-state.json")
         || path.ends_with("/chat-ui-settings.json")
@@ -1434,7 +1490,7 @@ fn validate_staged_restore(staging: &Path, entries: &[String]) -> Result<(), Str
             return Err("备份中存在不属于宠物清单的状态数据".to_string());
         }
         match tail {
-            "chat-memory.json" | "memory-summary.json" | "companion-state.json" => {
+            "chat-memory.json" | "memory-summary.json" | "memory-learning.json" | "companion-state.json" => {
                 validate_backup_json(staging, name)?;
             }
             "chat-ui-settings.json" => {
@@ -1460,6 +1516,9 @@ fn validate_backup_json(staging: &Path, relative: &str) -> Result<Value, String>
     let value = read_json_file(staging.join(relative))?;
     if !value.is_object() {
         return Err("备份中的状态数据格式不正确".to_string());
+    }
+    if relative.rsplit('/').next() == Some("memory-learning.json") {
+        crate::memory::validate_backup_value(&value)?;
     }
     let array_field = match relative.rsplit('/').next().unwrap_or(relative) {
         TODOS_FILE => Some("items"),
@@ -1648,5 +1707,197 @@ pub fn story_summary_from_value(store: &RuntimeStore, value: &Value) -> StorySum
             .get("pinned")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+    }
+}
+
+#[cfg(test)]
+mod material_tests {
+    use super::*;
+
+    fn isolated_store() -> RuntimeStore {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/material-tests")
+            .join(Uuid::new_v4().simple().to_string());
+        fs::create_dir_all(root.join("family/pet-a")).unwrap();
+        let store = RuntimeStore::for_test(root);
+        let mut settings = default_clean_settings();
+        settings["quick_menu_actions"] = json!(["idle", "waving"]);
+        store.write_value(SETTINGS_FILE, &settings).unwrap();
+        store.write_value(FAMILY_FILE, &json!({
+            "version": 1, "current_pet_id": "pet-a", "pets": [
+                { "id": "pet-a", "status": "ready", "display_name": "测试伙伴",
+                  "spritesheet": "family/pet-a/atlas.png", "action_pack_level": "basic",
+                  "reference_images": ["family/pet-a/reference.png"],
+                  "supported_actions": ["idle", "running-right", "running-left", "waving", "jumping"],
+                  "extension_assets": [{ "id": "idle", "strip": "family/pet-a/override.png", "frames": 6 }] },
+                { "id": "pet-b", "status": "draft", "reference_images": ["family/pet-a/reference.png"] }
+            ]
+        })).unwrap();
+        RgbaImage::from_pixel((CELL_WIDTH * 8) as u32, (CELL_HEIGHT * 5) as u32, image::Rgba([20, 40, 60, 255]))
+            .save(store.root().join("family/pet-a/atlas.png")).unwrap();
+        RgbaImage::from_pixel((CELL_WIDTH * 6) as u32, CELL_HEIGHT as u32, image::Rgba([90, 70, 30, 255]))
+            .save(store.root().join("family/pet-a/override.png")).unwrap();
+        RgbaImage::from_pixel(2, 2, image::Rgba([80, 80, 80, 255]))
+            .save(store.root().join("family/pet-a/reference.png")).unwrap();
+        store
+    }
+
+    #[test]
+    fn unlink_is_idempotent_and_keeps_file_and_other_pet() {
+        let store = isolated_store();
+        let path = "family/pet-a/reference.png";
+        let original = fs::read(store.root().join(path)).unwrap();
+        assert_eq!(unlink_pet_reference(&store, "pet-a", path).unwrap().reference_count, 0);
+        assert_eq!(unlink_pet_reference(&store, "pet-a", path).unwrap().reference_count, 0);
+        assert_eq!(fs::read(store.root().join(path)).unwrap(), original);
+        assert_eq!(store.pet_entry("pet-b").unwrap().reference_images, vec![path]);
+    }
+
+    #[test]
+    fn restore_keeps_supported_actions_menu_and_cover_file_after_reload() {
+        let store = isolated_store();
+        let before = store.pet_entry("pet-a").unwrap();
+        let settings = fs::read(store.root().join(SETTINGS_FILE)).unwrap();
+        let cover = fs::read(store.root().join("family/pet-a/override.png")).unwrap();
+        assert!(store.manifest(Some("pet-a")).unwrap().actions.iter()
+            .any(|action| action.id == "idle" && action.can_revert_override));
+        let result = revert_basic_action_override(&store, "pet-a", "idle").unwrap();
+        assert!(!result.revertible_basic_actions.contains(&"idle".to_string()));
+        revert_basic_action_override(&store, "pet-a", "idle").unwrap();
+        let reloaded = RuntimeStore::for_test(store.root().to_path_buf());
+        assert_eq!(reloaded.pet_entry("pet-a").unwrap().supported_actions, before.supported_actions);
+        assert!(reloaded.manifest(Some("pet-a")).unwrap().actions.iter()
+            .any(|action| action.id == "idle" && action.source == "atlas" && action.playable));
+        assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), settings);
+        assert_eq!(fs::read(store.root().join("family/pet-a/override.png")).unwrap(), cover);
+    }
+
+    #[test]
+    fn invalid_or_incomplete_atlas_does_not_change_override() {
+        let store = isolated_store();
+        let original = fs::read(store.root().join(FAMILY_FILE)).unwrap();
+        let path = store.root().join("family/pet-a/atlas.png");
+        fs::write(&path, b"not an image").unwrap();
+        assert!(revert_basic_action_override(&store, "pet-a", "idle").is_err());
+        RgbaImage::from_pixel((CELL_WIDTH * 5) as u32, CELL_HEIGHT as u32, image::Rgba([1, 1, 1, 255]))
+            .save(&path).unwrap();
+        assert!(revert_basic_action_override(&store, "pet-a", "idle").is_err());
+        RgbaImage::new((CELL_WIDTH * 8) as u32, (CELL_HEIGHT * 5) as u32).save(&path).unwrap();
+        assert!(revert_basic_action_override(&store, "pet-a", "idle").is_err());
+        assert!(revert_basic_action_override(&store, "pet-a", "running").is_err());
+        assert!(revert_basic_action_override(&store, "pet-b", "idle").is_err());
+        assert_eq!(fs::read(store.root().join(FAMILY_FILE)).unwrap(), original);
+        assert!(!store.manifest(Some("pet-a")).unwrap().actions.iter().any(|action| action.can_revert_override));
+    }
+
+    #[test]
+    fn personal_backup_includes_learning_only_with_chats() {
+        let store = isolated_store();
+        let relative = "pet-state/pet-a/memory-learning.json";
+        store.write_value(relative, &json!({ "version": 1 })).unwrap();
+        assert!(personal_backup_paths(&store, true, false, false, false).unwrap().contains(&relative.to_string()));
+        assert!(!personal_backup_paths(&store, false, false, false, false).unwrap().contains(&relative.to_string()));
+    }
+
+    #[test]
+    fn personal_backup_round_trip_restores_memory_assets_stories_todos_and_rejects_invalid_memory() {
+        let store = isolated_store();
+        let memory_path = "pet-state/pet-a/memory-learning.json";
+        let memory = json!({
+            "version": 1, "revision": 7, "enabled": true,
+            "excluded_turn_ids": ["seed-turn"], "batch": null,
+            "memories": [{ "id": "confirmed-tea", "category": "preference", "text": "喜欢喝茶",
+                "enabled": true, "created_at": "2026-10-22T10:00:00", "updated_at": "2026-10-22T10:00:00" }],
+            "processed_turn_count": 1, "completed_batch_count": 1,
+            "completed_batch_ids": ["seed-batch"], "last_error": "", "updated_at": "2026-10-22T10:00:00"
+        });
+        store.write_value(memory_path, &memory).unwrap();
+        store.write_value("pet-state/pet-a/chat-memory.json", &json!({
+            "version": 1, "messages": [{ "request_id": "seed-turn", "user": "我喜欢喝茶", "reply": "我们慢慢聊" }],
+            "learned_phrases": ["你好"], "reply_count": 1
+        })).unwrap();
+        store.write_value("pet-state/pet-a/memory-summary.json", &json!({ "preferences": ["散步"] })).unwrap();
+        let story_path = "pet-state/pet-a/pet-stories.json";
+        store.write_value(story_path, &json!({ "version": 1, "entries": [{
+            "id": "story-tea", "title": "喝茶的一天", "content": "一起安静读书。",
+            "image_refs": ["family/pet-a/reference.png"]
+        }] })).unwrap();
+        store.write_value(TODOS_FILE, &json!({ "version": 1, "items": [{
+            "id": "todo-reading", "title": "读一页书", "status": "open"
+        }] })).unwrap();
+        store.write_value(REMINDER_HISTORY_FILE, &json!({ "version": 1, "events": [{
+            "id": "event-created", "todo_id": "todo-reading", "action": "created"
+        }] })).unwrap();
+        store.write_value("pet-state/pet-a/companion-state.json", &json!({ "version": 1, "companion_seconds": 3600 })).unwrap();
+
+        let expected_paths = [
+            FAMILY_FILE, memory_path, "pet-state/pet-a/chat-memory.json",
+            "pet-state/pet-a/memory-summary.json", story_path, TODOS_FILE, REMINDER_HISTORY_FILE,
+            "pet-state/pet-a/companion-state.json", "family/pet-a/atlas.png",
+            "family/pet-a/override.png", "family/pet-a/reference.png",
+        ];
+        let before: Vec<_> = expected_paths.iter().map(|path| (*path, fs::read(store.root().join(path)).unwrap())).collect();
+        let backup = create_personal_backup(&store, BackupRequest {
+            include_chats: Some(true), include_reminders: Some(true),
+            include_companion: Some(true), include_stories: Some(true),
+        }).unwrap();
+        let backup_path = store.root().join(BACKUP_DIR).join(format!("{}.zip", backup.id));
+        let mut archive = ZipArchive::new(fs::File::open(&backup_path).unwrap()).unwrap();
+        for path in expected_paths { assert!(archive.by_name(path).is_ok(), "备份遗漏 {path}"); }
+        assert!(archive.by_name("danhuang-ai-providers.json").is_err());
+        let archive_entry_count = archive.len() - 1;
+        drop(archive);
+
+        // 修改真实隔离文件及引用，再通过正式恢复函数恢复整个 ZIP。
+        unlink_pet_reference(&store, "pet-a", "family/pet-a/reference.png").unwrap();
+        revert_basic_action_override(&store, "pet-a", "idle").unwrap();
+        crate::memory::update(&store, crate::memory::MemoryUpdateInput {
+            pet_id: "pet-a".into(), memory_id: "confirmed-tea".into(), expected_revision: 7,
+            category: crate::memory::MemoryCategory::Preference, text: "临时修改".into(), enabled: false,
+        }).unwrap();
+        store.write_value(story_path, &json!({ "version": 1, "entries": [] })).unwrap();
+        store.write_value(TODOS_FILE, &json!({ "version": 1, "items": [] })).unwrap();
+        RgbaImage::from_pixel(2, 2, image::Rgba([2, 3, 4, 255]))
+            .save(store.root().join("family/pet-a/reference.png")).unwrap();
+
+        let restored = restore_personal_backup(&store, &backup_path).unwrap();
+        assert_eq!(restored.restored_files, archive_entry_count);
+        for (path, bytes) in &before { assert_eq!(fs::read(store.root().join(path)).unwrap(), *bytes, "恢复内容不同: {path}"); }
+        let reloaded = RuntimeStore::for_test(store.root().to_path_buf());
+        let snapshot = crate::memory::snapshot(&reloaded, "pet-a").unwrap();
+        assert_eq!(snapshot.memories.len(), 1);
+        assert_eq!(snapshot.memories[0].text, "喜欢喝茶");
+        assert!(snapshot.memories[0].enabled);
+        assert!(crate::memory::prompt_context(&reloaded, "pet-a").unwrap().contains("喜欢喝茶"));
+        assert_eq!(reloaded.pet_entry("pet-a").unwrap().reference_images, vec!["family/pet-a/reference.png"]);
+        assert!(reloaded.manifest(Some("pet-a")).unwrap().actions.iter().any(|action| action.id == "idle" && action.can_revert_override));
+        assert!(fs::read_dir(store.root().join(BACKUP_DIR)).unwrap().filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|extension| extension.to_str()) == Some("zip")).count() >= 2);
+
+        // ZIP 仍是正常个人备份，仅把新记忆类别改坏；必须在替换任何运行文件前拒绝。
+        let invalid_id = format!("backup-invalid-memory-{}", Uuid::new_v4().simple());
+        let mut invalid_memory = memory.clone();
+        invalid_memory["memories"][0]["category"] = json!("unsupported-category");
+        write_backup_archive(&store, &invalid_id, "无法创建测试备份", |zip, options| {
+            let mut source = ZipArchive::new(fs::File::open(&backup_path).unwrap()).unwrap();
+            for index in 0..source.len() {
+                let mut entry = source.by_index(index).unwrap();
+                let name = entry.name().to_string();
+                if name == memory_path {
+                    write_zip_json(zip, &name, &invalid_memory, options)?;
+                } else {
+                    zip.start_file(&name, options).unwrap();
+                    std::io::copy(&mut entry, zip).unwrap();
+                }
+            }
+            Ok(())
+        }).unwrap();
+        let invalid_path = store.root().join(BACKUP_DIR).join(format!("{invalid_id}.zip"));
+        let error = restore_personal_backup(&store, &invalid_path).unwrap_err();
+        assert!(error.contains("陪伴记忆文件格式不正确"));
+        for (path, bytes) in &before { assert_eq!(fs::read(store.root().join(path)).unwrap(), *bytes, "拒绝非法备份后发生修改: {path}"); }
+        assert!(backup_path.is_file());
+        assert!(invalid_path.is_file());
+        // 保留隔离运行目录、有效备份、恢复前自动备份和非法备份，供后续检查。
     }
 }

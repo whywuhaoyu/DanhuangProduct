@@ -1,0 +1,1 @@
+只修当前133a9cd89bb94a94a2b266d6ee3cd35e规范页的一条CSS规则，禁止改其他代码和任何布局：.color-input中font-family:monospace改为font-family:inherit；font-size:13px改为font-size:14px；保留line-height22/font-weight400。原因实际产品所有值文字均为Montserrat/Alibaba PuHuiTi 14/22/400，这一行必须同样一致。独立规范页其他44项框体和20项状态已实际通过，所有HTML/JS/CSS其他字节请保留，生成修订后完整HTML。

@@ -1,0 +1,17 @@
+必须实改服务器返回HTML，不只是说明。当前r2仍保留错误的FAF7F2、18191C、页标题20px、660px断点和只local的字体声明。请按以下代码精确修订：删掉原4条仅local的@font-face（不要保留重复），把下列CSS作为最后一个<style id="settings-v4-contract-final">放在head末，代码逐字使用（媒体规则额外按下述修）：
+@font-face{font-family:"Alibaba PuHuiTi";src:url("/fonts/Alibaba-PuHuiTi-Medium.ttf") format("truetype");font-weight:400 600;font-display:swap}
+@font-face{font-family:"Alibaba PuHuiTi";src:url("/fonts/Alibaba-PuHuiTi-Bold.ttf") format("truetype");font-weight:700 900;font-display:swap}
+@font-face{font-family:Montserrat;src:url("/fonts/Montserrat-Regular.otf") format("opentype");font-weight:400 600;font-display:swap}
+@font-face{font-family:Montserrat;src:url("/fonts/Montserrat-Bold.otf") format("opentype");font-weight:700 900;font-display:swap}
+:root,[data-theme="clear"]{--bg-app:#FFFFFF!important;--surface:#E7E8EA!important;--control:#FFFFFF!important;--text:#191919!important;--text-secondary:#65676B!important;--line:#D9D9D9!important;--hover:#DDDFE2!important;--primary:#111111!important;--primary-contrast:#FFFFFF!important}
+[data-theme="dawn"]{--bg-app:#FAF8F2!important;--surface:#EFEBE1!important;--control:#FFFDF8!important;--text:#302D27!important;--text-secondary:#6E685C!important;--line:#D5CEC0!important;--hover:#E5DFD2!important;--primary:#514735!important;--primary-contrast:#FFFFFF!important}
+[data-theme="garden"]{--bg-app:#F7FAF7!important;--surface:#E5ECE6!important;--control:#FCFFFC!important;--text:#253C2C!important;--text-secondary:#617367!important;--line:#CBD9CE!important;--hover:#D9E4DC!important;--primary:#355E43!important;--primary-contrast:#FFFFFF!important}
+[data-theme="night"]{--bg-app:#1A1B1E!important;--surface:#2A2D32!important;--control:#33373D!important;--text:#F1F2F4!important;--text-secondary:#B3B8C1!important;--line:#555B65!important;--hover:#373B42!important;--primary:#E5E8ED!important;--primary-contrast:#1A1B1E!important}
+:root,[data-theme]{--control-border:var(--line)!important;--control-hover:var(--hover)!important;--text-muted:var(--text-secondary)!important;--line-light:var(--line)!important}
+body,button,input,select,textarea{font-family:Montserrat,"Alibaba PuHuiTi",sans-serif!important}
+.page-title{font-size:22px!important;line-height:30px!important}
+.back-btn,.cat-item,.mobile-category-select,.form-row select,.form-row input:not([type="range"]):not([type="checkbox"]),.form-row button,.settings-footer button,.preset-btn{border-radius:10px!important}
+
+所有660px媒体断点与注释全改680px，页头64px/顶栏56px/页脚56px/目录152px不改。再只改两个真实范围：behSpeakIntervalRange.max由1800改3600（Rust实际20–3600），patrolDistRange.max由900改1200，说明范围也改30–1200px；必须能表示现有合法设置值。
+移除所有虚构真实成功：testAiConnection不得alert测试成功/180ms；备份和恢复不得alert已生成文件/路径/成功。改成“这是静态设计预览，不会发起连接或写入文件”。清密钥确认后状态应为“保存后清除”，不能说已删除。恢复确认说明范围是全量个人数据，不是当前宠物。
+保留r2已经修对的AI记忆联网说明、全量备份说明、六分类和分区/预设/禁用/未保存/窄窗。其他DOM、四字段预设和业务入口不改，不改变整体风格、不添加额外插图。请交付真正含上述CSS和范围/文案修复的完整HTML，说明与全部可见文案中文。

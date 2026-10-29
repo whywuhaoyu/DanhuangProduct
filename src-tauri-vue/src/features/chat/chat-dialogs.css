@@ -1,0 +1,25 @@
+.sc-role-dialog .modal-dialog { width: min(520px, 100%); }
+.sc-appearance-dialog .modal-dialog { width: min(440px, 100%); }
+.sc-settings-content { display: flex; flex-direction: column; gap: 24px; color: var(--s-text); font-size: 14px; line-height: 1.5; }
+.sc-role-options { display: grid; gap: 8px; }
+.sc-role-options button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 64px; padding: 12px 16px; text-align: left; color: var(--s-text); background: var(--s-surface); border: 1px solid var(--s-line); border-radius: 6px; transition: border-color 100ms, background-color 100ms; }
+.sc-role-options button:hover:not(:disabled) { background: var(--s-hover); }
+.sc-role-options button.selected { border-color: var(--s-accent); background: var(--primary-soft); }
+.sc-role-options button > span { display: flex; flex-direction: column; gap: 4px; }
+.sc-role-options strong { font-weight: 600; }
+.sc-role-options small, .sc-role-boundary, .sc-settings-note { color: var(--s-muted); font-size: 12px; line-height: 1.5; }
+.sc-role-options svg { color: var(--s-accent); }
+.sc-role-boundary { padding-top: 16px; border-top: 1px solid var(--s-line); }
+.sc-settings-dialog .modal-dialog-footer { justify-content: space-between; }
+.sc-settings-note { flex: 1; }
+.sc-appearance-preview { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 120px; overflow: hidden; padding: 12px 16px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-hover); }
+.sc-appearance-image { position: absolute; z-index: -1; inset: 0; background-position: center; background-size: cover; }
+.sc-preview-caption { align-self: flex-end; font-size: 12px; color: var(--s-muted); background: var(--s-surface); }
+.sc-preview-message { padding: 6px 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-pet-bubble); }
+.sc-preview-message.owner { align-self: flex-end; background: var(--s-owner-bubble); }
+.sc-background-opacity { display: flex; flex-direction: column; gap: 8px; }
+.sc-background-opacity > span { display: flex; justify-content: space-between; gap: 16px; }
+.sc-background-opacity output { font-variant-numeric: tabular-nums; color: var(--s-muted); }
+.sc-background-opacity input { width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--s-accent); }
+.sc-background-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .sc-role-options button { transition: none; } }

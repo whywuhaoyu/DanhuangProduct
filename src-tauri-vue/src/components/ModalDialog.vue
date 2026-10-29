@@ -32,10 +32,17 @@ function handleKeydown(event: KeyboardEvent) {
   const focusable = Array.from(dialog.value.querySelectorAll<HTMLElement>(
     "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])",
   ));
-  if (!focusable.length) return;
+  if (!focusable.length) {
+    event.preventDefault();
+    dialog.value.focus();
+    return;
+  }
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
+  if (document.activeElement === dialog.value) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
     last.focus();
   } else if (!event.shiftKey && document.activeElement === last) {
@@ -49,8 +56,8 @@ onBeforeUnmount(() => previouslyFocused?.focus());
 </script>
 
 <template>
-  <div class="modal-backdrop" role="presentation" @click.self="close">
-    <section ref="dialog" class="modal-dialog" :class="{ wide }" role="dialog" aria-modal="true" :aria-labelledby="`${dialogId}-title`" :aria-describedby="description ? `${dialogId}-description` : undefined" @keydown="handleKeydown">
+  <div class="modal-backdrop stitch-ui" role="presentation" @click.self="close">
+    <section ref="dialog" class="modal-dialog" :class="{ wide }" tabindex="-1" role="dialog" aria-modal="true" :aria-labelledby="`${dialogId}-title`" :aria-describedby="description ? `${dialogId}-description` : undefined" @keydown="handleKeydown">
       <header class="modal-dialog-header">
         <div><h2 :id="`${dialogId}-title`">{{ title }}</h2><p v-if="description" :id="`${dialogId}-description`">{{ description }}</p></div>
         <button ref="closeButton" class="icon-button subtle" type="button" title="关闭" :disabled="busy" @click="close"><X :size="17" /></button>

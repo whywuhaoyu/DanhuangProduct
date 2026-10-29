@@ -51,7 +51,7 @@ onBeforeUnmount(() => previouslyFocused?.focus());
 </script>
 
 <template>
-  <div class="modal-backdrop" role="presentation" @click.self="cancel">
+  <div class="modal-backdrop stitch-ui" role="presentation" @click.self="cancel">
     <section ref="dialog" class="confirm-dialog" role="alertdialog" aria-modal="true" :aria-labelledby="`${dialogId}-title`" :aria-describedby="`${dialogId}-description`" @keydown="handleKeydown">
       <header>
         <span class="confirm-dialog-icon" :class="{ danger }"><AlertTriangle :size="20" /></span>

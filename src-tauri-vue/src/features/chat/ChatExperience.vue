@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ModalDialog from "../../components/ModalDialog.vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AlarmClock, ArrowLeft, BookOpenCheck, CheckCircle2, Clock3, ExternalLink, ImageOff, ImagePlus, LoaderCircle, MessageCircle, RefreshCw, RotateCcw, Send } from "@lucide/vue";
@@ -8,8 +8,9 @@ import { isTauri, runtimeApi } from "../../api/runtime";
 import { toUserFacingError } from "../../composables/userError";
 import { getChatDraft } from "./chatDrafts";
 import type { ChatAppearance, ChatRoleSkill, ChatSnapshot, ResearchSource } from "../../types/runtime";
+import "./chat-dialogs.css";
 
-const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
+const props = withDefaults(defineProps<{ compact?: boolean; desktopV4?: boolean }>(), { compact: false, desktopV4: false });
 const emit = defineEmits<{ navigate: [page: string] }>();
 const snapshot = ref<ChatSnapshot | null>(null);
 const snapshotLoading = ref(true);
@@ -163,9 +164,13 @@ async function chooseRole(role: ChatRoleSkill) {
 }
 
 async function changeBackgroundOpacity(event: Event) {
-  const opacity = Number((event.target as HTMLInputElement).value);
+  const input = event.target as HTMLInputElement;
+  const opacity = Number(input.value);
   const petId = snapshot.value?.pet_id;
   if (!petId || savingAppearance.value || changingBackground.value || !Number.isFinite(opacity)) return;
+  const dialog = props.desktopV4 ? input.closest<HTMLElement>("[role='dialog']") : null;
+  // 禁用当前滑块前先承接焦点，避免保存期间 Tab 从 body 进入底下的页面。
+  if (document.activeElement === input) dialog?.focus();
   savingAppearance.value = true;
   appearanceError.value = "";
   try {
@@ -173,7 +178,11 @@ async function changeBackgroundOpacity(event: Event) {
     if (snapshot.value?.pet_id === petId) snapshot.value.chat_appearance = appearance;
   } catch (reason) {
     if (snapshot.value?.pet_id === petId) appearanceError.value = toUserFacingError(reason, "聊天背景透明度没有保存，请重试。");
-  } finally { savingAppearance.value = false; }
+  } finally {
+    savingAppearance.value = false;
+    await nextTick();
+    if (!disposed && showAppearance.value && snapshot.value?.pet_id === petId && input.isConnected && document.activeElement === dialog) input.focus();
+  }
 }
 
 async function importBackground() {
@@ -235,6 +244,11 @@ async function scrollToBottom() {
   await nextTick();
   messageList.value?.scrollTo({ top: messageList.value.scrollHeight, behavior: "auto" });
 }
+function resizeComposer() {
+  if (!props.desktopV4 || !composer.value) return;
+  composer.value.style.height = "44px";
+  composer.value.style.height = `${Math.min(composer.value.scrollHeight, 100)}px`;
+}
 function formatDate(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN", {
@@ -254,6 +268,7 @@ function handleComposerKey(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return;
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
 }
+watch(text, () => void nextTick(resizeComposer));
 
 onMounted(async () => {
   if (isTauri()) {
@@ -276,12 +291,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="stitch-chat" :class="{ compact: props.compact }" :style="chatStyle">
+  <section class="stitch-chat" :class="{ compact: props.compact, 'is-desktop-v4': props.desktopV4 }" :style="chatStyle">
+    <div class="sc-workspace">
     <header class="sc-toolbar">
       <div class="sc-toolbar-left">
-        <button type="button" class="sc-back" @click="navigate('home')"><ArrowLeft :size="14" /><span>陪伴</span></button>
-        <span class="sc-divider" aria-hidden="true" />
-        <strong>和{{ snapshot?.pet_name ?? '桌宠' }}聊天</strong>
+        <template v-if="!props.desktopV4"><button type="button" class="sc-back" @click="navigate('home')"><ArrowLeft :size="14" /><span>陪伴</span></button><span class="sc-divider" aria-hidden="true" /></template>
+        <strong :title="`和${snapshot?.pet_name ?? '桌宠'}${props.desktopV4 ? '说说话' : '聊天'}`">和{{ snapshot?.pet_name ?? '桌宠' }}{{ props.desktopV4 ? '说说话' : '聊天' }}</strong>
       </div>
       <div class="sc-toolbar-right">
         <button type="button" title="历史记录" aria-label="查看聊天历史" @click="navigate('archives')"><Clock3 :size="16" /><span class="sc-tool-label">历史记录</span></button>
@@ -289,37 +304,50 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <ModalDialog v-if="showRoles" title="选择陪伴角色" :busy="changingRole" @close="showRoles = false">
-      <div class="sc-dialog-content">
+    <ModalDialog v-if="showRoles" class="sc-settings-dialog sc-role-dialog" :class="{ 'is-desktop-v4': props.desktopV4 }" title="选择陪伴角色" description="选择适合此刻的聊天方式。" :busy="changingRole" @close="showRoles = false">
+      <div class="sc-settings-content">
         <p v-if="roleError" class="sc-alert" role="alert">{{ roleError }}</p>
-        <div class="sc-role-list">
-          <button v-for="role in snapshot?.role_skills" :key="role.id" type="button" :class="{ selected: role.id === snapshot?.role_skill_id }" :aria-pressed="role.id === snapshot?.role_skill_id" :disabled="changingRole" @click="chooseRole(role)"><strong>{{ role.label }}</strong><span>{{ role.short }}</span></button>
+        <div class="sc-role-options" aria-label="陪伴角色">
+          <button v-for="role in snapshot?.role_skills" :key="role.id" type="button" :class="{ selected: role.id === snapshot?.role_skill_id }" :aria-pressed="role.id === snapshot?.role_skill_id" :disabled="changingRole" @click="chooseRole(role)"><span><strong>{{ role.label }}</strong><small>{{ role.short }}</small></span><CheckCircle2 v-if="role.id === snapshot?.role_skill_id" :size="16" aria-hidden="true" /></button>
         </div>
-        <p v-if="activeRole" class="sc-muted">{{ activeRole.best_for }}。{{ activeRole.boundary }}</p>
+        <p v-if="activeRole" class="sc-role-boundary">{{ activeRole.best_for }}。{{ activeRole.boundary }}</p>
       </div>
+      <template #footer><span class="sc-settings-note">{{ changingRole ? "正在切换角色…" : "选择后立即生效" }}</span><button class="button ghost" type="button" :disabled="changingRole" @click="showRoles = false">关闭</button></template>
     </ModalDialog>
-    <ModalDialog v-if="showAppearance" title="对话外观" description="调整聊天背景，不影响桌宠形象。" :busy="savingAppearance || changingBackground" @close="showAppearance = false">
-      <div class="sc-dialog-content">
+    <ModalDialog v-if="showAppearance" class="sc-settings-dialog sc-appearance-dialog" :class="{ 'is-desktop-v4': props.desktopV4 }" title="对话外观" description="只调整聊天背景。" :busy="savingAppearance || changingBackground" @close="showAppearance = false">
+      <div class="sc-settings-content">
+        <div class="sc-appearance-preview" aria-label="聊天背景效果预览">
+          <div v-if="backgroundDataUrl" class="sc-appearance-image" :style="{ backgroundImage: `url(${backgroundDataUrl})`, opacity: snapshot?.chat_appearance.background_opacity ?? 0.26 }" aria-hidden="true" />
+          <span class="sc-preview-caption">效果预览</span>
+          <span class="sc-preview-message">今天想聊些什么？</span><span class="sc-preview-message owner">和你待一会儿</span>
+        </div>
+        <label class="sc-background-opacity"><span>背景透明度<output>{{ Math.round((snapshot?.chat_appearance.background_opacity ?? 0.26) * 100) }}%</output></span><input :value="snapshot?.chat_appearance.background_opacity ?? 0.26" aria-label="背景透明度" type="range" min="0.08" max="0.9" step="0.02" :disabled="savingAppearance || changingBackground" @change="changeBackgroundOpacity" /></label>
+        <div class="sc-background-actions">
+          <button class="button ghost" type="button" :disabled="savingAppearance || changingBackground" @click="importBackground"><LoaderCircle v-if="changingBackground" :size="16" /><ImagePlus v-else :size="16" />选择聊天背景</button>
+          <button class="button ghost" type="button" :disabled="savingAppearance || changingBackground || !snapshot?.chat_appearance.background_asset" @click="clearBackground"><ImageOff :size="16" />恢复默认背景</button>
+        </div>
         <p v-if="appearanceError" class="sc-alert" role="alert">{{ appearanceError }}</p>
-        <label class="sc-opacity"><span>背景透明度</span><input :value="snapshot?.chat_appearance.background_opacity ?? 0.26" type="range" min="0.08" max="0.9" step="0.02" :disabled="savingAppearance || changingBackground" @change="changeBackgroundOpacity" /></label>
-        <button class="sc-dialog-button" type="button" :disabled="savingAppearance || changingBackground" @click="importBackground"><LoaderCircle v-if="changingBackground" :size="16" /><ImagePlus v-else :size="16" />选择聊天背景</button>
-        <button v-if="snapshot?.chat_appearance.background_asset" class="sc-dialog-button" type="button" :disabled="savingAppearance || changingBackground" @click="clearBackground"><ImageOff :size="16" />恢复默认背景</button>
       </div>
+      <template #footer><span class="sc-settings-note">{{ changingBackground || savingAppearance ? "正在保存…" : "调整后立即保存" }}</span><button class="button primary" type="button" :disabled="savingAppearance || changingBackground" @click="showAppearance = false">完成</button></template>
     </ModalDialog>
 
     <div class="sc-conversation">
       <div v-if="backgroundDataUrl" class="sc-background" aria-hidden="true" />
       <div ref="messageList" class="sc-messages" role="log" aria-label="对话消息" :aria-busy="snapshotLoading">
-        <p v-if="snapshotLoading && !snapshot" class="sc-empty" role="status">正在读取对话…</p>
+        <div v-if="props.desktopV4 && snapshotLoading && !snapshot" class="sc-state" role="status"><LoaderCircle :size="32" /><strong>正在读取对话…</strong><p>正在读取历史记录与最新对话</p></div>
+        <div v-else-if="props.desktopV4 && !snapshot && snapshotError" class="sc-state" role="status"><MessageCircle :size="32" /><strong>对话暂未读取</strong><p>{{ snapshotError }}</p><button type="button" class="sc-state-action" :disabled="snapshotLoading" @click="refresh">重新读取</button></div>
+        <div v-else-if="props.desktopV4 && !snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-state"><MessageCircle :size="32" /><strong>想说什么都可以。</strong><p>和{{ snapshot?.pet_name ?? '桌宠' }}聊聊天、记一个提醒，或者安静待一会儿。</p></div>
+        <p v-else-if="snapshotLoading && !snapshot" class="sc-empty" role="status">正在读取对话…</p>
         <p v-else-if="!snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-empty">还没有开始说话，写一句此刻想说的就好。</p>
         <template v-for="(message, index) in snapshot?.messages" :key="message.id">
           <time v-if="index === 0 || dayOf(message.time) !== dayOf(snapshot?.messages[index - 1]?.time ?? '')" class="sc-date" :datetime="message.time">{{ formatDateStamp(message.time) }}</time>
           <article class="sc-message" :class="message.role === 'owner' ? 'sc-owner' : 'sc-pet'" :title="formatDate(message.time)">
             <div v-if="message.role !== 'owner'" class="sc-avatar" :title="snapshot?.pet_name"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><MessageCircle v-else :size="16" aria-hidden="true" /></div>
+            <div v-else-if="props.desktopV4" class="sc-avatar sc-owner-avatar" aria-label="我">我</div>
             <div class="sc-message-content">
               <p class="sc-bubble">{{ message.content }}</p>
               <div v-if="draft?.receipts[message.id]" class="sc-receipt">
-                <div><span class="sc-receipt-title"><CheckCircle2 :size="14" />已添加提醒</span><span class="sc-muted sc-receipt-meta">{{ formatDate(draft.receipts[message.id]!.due_at) }} · {{ draft.receipts[message.id]!.title }}</span></div>
+                <div><span class="sc-receipt-title"><CheckCircle2 :size="14" />{{ props.desktopV4 ? '提醒已保存' : '已添加提醒' }}</span><span class="sc-muted sc-receipt-meta">{{ formatDate(draft.receipts[message.id]!.due_at) }} · {{ draft.receipts[message.id]!.title }}</span></div>
                 <button type="button" aria-label="前往提醒管理" title="前往提醒管理" @click="navigate('reminders')">查看</button>
               </div>
               <div v-if="message.role !== 'owner' && message.sources.length" class="sc-sources">
@@ -328,34 +356,41 @@ onBeforeUnmount(() => {
             </div>
           </article>
         </template>
-        <p v-if="loading" class="sc-pending" role="status"><LoaderCircle :size="15" />正在回复，内容已保留…</p>
+        <div v-if="loading && props.desktopV4" class="sc-pending" role="status"><div class="sc-avatar"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><MessageCircle v-else :size="16" aria-hidden="true" /></div><span>{{ snapshot?.pet_name ?? '桌宠' }}正在回复，内容已保留…</span></div>
+        <p v-else-if="loading" class="sc-pending" role="status"><LoaderCircle :size="15" />正在回复，内容已保留…</p>
+        <div v-if="props.desktopV4 && (error || draft?.feedback || (snapshotError && snapshot))" class="sc-feedback" :class="{ 'sc-feedback-local': draft?.fallback }" role="status">
+          <span>{{ snapshotError || error || draft?.feedback }}</span>
+          <div class="sc-feedback-actions"><button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh"><RefreshCw :size="14" />重新读取</button><button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button><button v-if="draft?.fallback" type="button" @click="navigate('ai')">智能对话设置</button></div>
+        </div>
       </div>
     </div>
 
-    <div v-if="snapshotError || error || draft?.feedback" class="sc-feedback" role="status">
+    <div v-if="!props.desktopV4 && (snapshotError || error || draft?.feedback)" class="sc-feedback" role="status">
       <span>{{ snapshotError || error || draft?.feedback }}</span>
       <button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh"><RefreshCw :size="14" />重新读取</button>
       <button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button>
-      <button v-if="draft?.fallback" type="button" @click="navigate('ai')">AI 设置</button>
+      <button v-if="draft?.fallback" type="button" @click="navigate('ai')">智能对话</button>
     </div>
     <form class="sc-composer-section" @submit.prevent="send()">
       <div class="sc-composer-card">
-        <div class="sc-input-row"><textarea ref="composer" v-model="text" rows="2" maxlength="4000" :placeholder="`和${snapshot?.pet_name ?? '桌宠'}说一句…`" aria-label="聊天内容" :disabled="composerDisabled" @keydown="handleComposerKey" /></div>
+        <div class="sc-input-row"><textarea ref="composer" v-model="text" rows="2" maxlength="4000" :placeholder="props.desktopV4 ? '说点什么…' : `和${snapshot?.pet_name ?? '桌宠'}说一句…`" aria-label="聊天内容" :disabled="composerDisabled" @input="resizeComposer" @keydown="handleComposerKey" /></div>
         <div class="sc-composer-footer">
-          <div class="sc-composer-tools"><button class="sc-reminder-tool" type="button" title="填写提醒内容" aria-label="填写提醒内容" :disabled="composerDisabled" @click="insertReminder"><AlarmClock :size="18" /></button><span class="sc-shortcut">回车发送 · Shift + Enter换行</span></div>
+          <div class="sc-composer-tools"><button class="sc-reminder-tool" type="button" title="填写提醒内容" aria-label="填写提醒内容" :disabled="composerDisabled" @click="insertReminder"><Clock3 v-if="props.desktopV4" :size="16" /><AlarmClock v-else :size="18" /></button><span class="sc-shortcut">{{ props.desktopV4 ? '按回车发送 · 换行请按上档键 + 回车' : '回车发送 · Shift + Enter换行' }}</span></div>
           <button class="sc-send" type="submit" :disabled="composerDisabled || !text.trim()"><span>{{ loading ? '回复中' : '发送' }}</span><Send :size="14" /></button>
         </div>
       </div>
     </form>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .stitch-chat { container-type: inline-size; display: flex; flex: 1; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--s-surface, #fff); color: var(--s-text, #202126); font-size: 14px; line-height: 1.5; }
+.sc-workspace { display: contents; }
 .stitch-chat *, .stitch-chat *::before, .stitch-chat *::after { box-sizing: border-box; }
 .stitch-chat button, .stitch-chat textarea, .stitch-chat input { font-family: inherit; font-size: 14px; line-height: 1.5; }
-.stitch-chat button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 4px 6px; border: 0; border-radius: 4px; box-shadow: none; color: var(--s-muted, #60646c); background: transparent; font-weight: 400; cursor: pointer; transition: background-color 100ms, color 100ms; }
-.stitch-chat button:hover:not(:disabled) { color: var(--s-text, #202126); background: var(--s-owner-bubble, #f1f3f5); }
+.stitch-chat button:not(:where(.sc-settings-dialog *)) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 4px 6px; border: 0; border-radius: 4px; box-shadow: none; color: var(--s-muted, #60646c); background: transparent; font-weight: 400; cursor: pointer; transition: background-color 100ms, color 100ms; }
+.stitch-chat button:not(:where(.sc-settings-dialog *)):hover:not(:disabled) { color: var(--s-text, #202126); background: var(--s-owner-bubble, #f1f3f5); }
 .stitch-chat button:disabled { opacity: .5; cursor: not-allowed; }
 .stitch-chat button:focus-visible, .stitch-chat input:focus-visible { outline: 2px solid var(--s-accent, #3565d8); outline-offset: 2px; }
 .stitch-chat p { margin: 0; }
@@ -407,14 +442,6 @@ onBeforeUnmount(() => {
 .sc-shortcut { color: var(--s-muted, #60646c); font-size: 12px; white-space: nowrap; }
 .stitch-chat .sc-send { height: 36px; padding: 0 14px; border-radius: 6px; background: var(--s-send, #3565d8); color: var(--s-send-text, #fff); font-size: 14px; font-weight: 500; gap: 6px; flex-shrink: 0; }
 .stitch-chat .sc-send:hover:not(:disabled) { background: var(--s-send-hover, #2954b8); color: var(--s-send-text, #fff); }
-.sc-dialog-content { display: flex; flex-direction: column; gap: 12px; font-size: 14px; color: var(--s-text, #202126); }
-.sc-role-list { display: grid; gap: 8px; }
-.sc-role-list button { flex-direction: column; align-items: flex-start; text-align: left; padding: 10px 12px; border: 1px solid var(--s-line, #e5e7eb); border-radius: 8px; }
-.sc-role-list button.selected { border-color: var(--s-accent, #3565d8); }
-.sc-role-list span { font-size: 13px; }
-.sc-opacity { display: flex; gap: 16px; align-items: center; }
-.sc-opacity input { flex: 1; min-width: 0; accent-color: var(--s-accent, #3565d8); }
-.stitch-chat .sc-dialog-button { min-height: 36px; align-self: flex-start; padding: 6px 12px; border: 1px solid var(--s-line, #e5e7eb); }
 .sc-alert { color: var(--s-text, #202126); border-left: 2px solid var(--s-accent, #3565d8); padding-left: 10px; }
 @container (min-width: 760px) {
   .sc-toolbar { padding: 0 24px; }
@@ -441,3 +468,4 @@ onBeforeUnmount(() => {
 @container (max-width: 440px) { .sc-shortcut { white-space: normal; font-size: 11px; } }
 @media (prefers-reduced-motion: reduce) { .stitch-chat button { transition: none; } }
 </style>
+<style scoped src="./chat-v4.css" />

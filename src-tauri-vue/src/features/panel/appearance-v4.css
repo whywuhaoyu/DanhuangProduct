@@ -1,0 +1,56 @@
+/* 外观样板保留既有几何；设置外壳与保存区由共同布局承载。 */
+.appearance-v4.settings-form { position: static; }
+.appearance-v4 .settings-fields { padding: 24px; gap: 16px; }
+.appearance-v4 .settings-fields { scrollbar-width: none; }
+.appearance-v4 .settings-fields::-webkit-scrollbar { display: none; }
+.appearance-v4 .content-section { display: flex; flex-direction: column; flex: none; padding: 20px 24px; gap: 16px; border: 0; border-radius: 18px; background: var(--v4-surface); }
+.appearance-v4 .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border: 0; margin: 0; padding: 0; }
+.appearance-v4 .section-heading h2 { font-size: 16px; line-height: 24px; font-weight: 700; }
+.appearance-v4 .section-heading > span { font-size: 12px; line-height: 18px; color: var(--v4-muted); }
+.appearance-v4 .theme-picker { gap: 12px; }
+.appearance-v4 .theme-picker > button { height: 82px; padding: 12px; gap: 10px; border: 1px solid var(--v4-line); border-radius: 12px; background: var(--v4-control); text-align: left; }
+.appearance-v4 .theme-picker > button.active { border-color: var(--v4-primary); box-shadow: 0 0 0 1px var(--v4-primary); background: var(--v4-control); }
+.appearance-v4 .theme-picker > button > i { flex: none; height: 24px; border: 1px solid rgb(0 0 0 / 8%); border-radius: 6px; }
+.appearance-v4 .theme-picker > .theme-clear > i { background: linear-gradient(90deg, #fff 33.33%, #e7e8ea 33.33% 66.66%, #111 66.66%); }
+.appearance-v4 .theme-picker > .theme-dawn > i { background: linear-gradient(90deg, #faf8f2 33.33%, #efebe1 33.33% 66.66%, #514735 66.66%); }
+.appearance-v4 .theme-picker > .theme-garden > i { background: linear-gradient(90deg, #f7faf7 33.33%, #e5ece6 33.33% 66.66%, #355e43 66.66%); }
+.appearance-v4 .theme-picker > .theme-night > i { background: linear-gradient(90deg, #1a1b1e 33.33%, #2a2d32 33.33% 66.66%, #e5e8ed 66.66%); }
+.appearance-v4 .theme-picker strong { font-size: 14px; line-height: 22px; font-weight: 600; }
+.appearance-v4 .theme-picker svg { width: 16px; height: 16px; }
+.v4-navigation-picker { display: flex; gap: 2px; height: 38px; border-radius: 10px; background: rgb(0 0 0 / 4%); box-shadow: inset 0 0 0 1px var(--v4-line); }
+.desktop-v4 .v4-navigation-picker button { flex: 1; height: 38px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--v4-muted); font-size: 14px; font-weight: 600; }
+.v4-navigation-picker button:hover { background: var(--v4-hover); }
+.v4-navigation-picker button.active { background: var(--v4-control); color: var(--v4-text); box-shadow: 0 1px 3px rgb(0 0 0 / 8%); }
+.desktop-v4 .appearance-v4 .range-grid { gap: 0; margin: 0; padding: 0; border: 0; background: transparent; }
+.appearance-v4 .range-field { grid-template-columns: 188px minmax(0, 1fr) 60px; gap: 16px; padding: 0 0 12px; border-bottom: 1px solid var(--v4-line); }
+.appearance-v4 .range-field > span { display: flex; flex-direction: column; gap: 0; font-size: 14px; line-height: 22px; font-weight: 600; }
+.appearance-v4 .range-field small { display: block; font-size: 12px; line-height: 18px; color: var(--v4-muted); font-weight: 400; }
+.appearance-v4 .range-field input { height: 4px; border: 0; box-shadow: none; accent-color: var(--v4-primary); appearance: auto; background: transparent; }
+.appearance-v4 .range-field + .range-field { padding-top: 12px; }
+.appearance-v4 .range-field:last-child { border-bottom: 0; padding-bottom: 0; }
+.appearance-v4 .range-field output { height: 38px; border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font-size: 13px; font-weight: 600; line-height: normal; }
+.appearance-v4 .bubble-design-preview { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 0; background: var(--v4-control); border: 1px solid var(--v4-line); border-radius: 10px; padding: 16px; }
+.appearance-v4 .bubble-design-preview > span { font-size: 12px; line-height: 18px; color: var(--v4-muted); }
+.v4-bubble-config { display: flex; align-items: center; gap: 24px; }
+.v4-bubble-config > .app-select { flex: 0 1 200px; min-width: 120px; }
+.v4-color-entries { display: flex; align-items: center; gap: 16px; }
+.v4-color-entries button { display: inline-flex; align-items: center; gap: 6px; padding: 0; min-height: 38px; border: 0; background: transparent; color: var(--v4-text); font-size: 12px; white-space: nowrap; }
+.v4-color-entries i { width: 24px; height: 24px; border: 1px solid var(--v4-line); border-radius: 50%; }
+.appearance-v4 :is(.choice-trigger, .color-value) { height: 38px; min-height: 38px; border-radius: 10px; background: var(--v4-control); }
+.appearance-v4 .sticky-form-actions { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; min-height: 56px; margin: 0; padding: 0 24px; background: var(--v4-page); }
+.appearance-v4 .sticky-form-actions > span { font-size: 12px; line-height: 18px; color: var(--v4-muted); }
+.appearance-v4 .sticky-form-actions > span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; vertical-align: middle; border-radius: 50%; background: currentColor; }
+.appearance-v4 .sticky-form-actions > .message-error { color: var(--s-danger); }
+.appearance-v4 .appearance-footer-actions { gap: 12px; }
+.desktop-v4 .appearance-v4 .button { height: 38px; min-height: 38px; border-radius: 10px; padding: 0 16px; font-size: 14px; line-height: 22px; font-weight: 600; }
+.appearance-v4 .button.primary { background: var(--v4-primary); color: var(--v4-on-primary); border-color: var(--v4-primary); }
+.desktop-v4 .appearance-v4 .button.ghost { background: var(--v4-control); }
+.appearance-v4 .button:disabled { opacity: .45; }
+@media (max-width: 680px) {
+  .appearance-v4 .settings-fields { padding: 16px; }
+  .appearance-v4 .theme-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .appearance-v4 .section-heading > span { max-width: 50%; text-align: right; }
+  .appearance-v4 .sticky-form-actions { padding: 0 16px; gap: 8px; }
+  .appearance-v4 .range-field { grid-template-columns: minmax(100px, 1fr) minmax(70px, 1fr) 60px; gap: 12px; }
+  .v4-bubble-config { flex-wrap: wrap; gap: 12px; }
+}

@@ -16,9 +16,9 @@ function apply(value: string) {
 }
 </script>
 <template>
-  <div class="color-editor">
+  <div class="color-editor stitch-ui">
     <div class="color-value"><span class="color-sample" :style="{ backgroundColor: modelValue }" /><input v-model="draft" :aria-label="`${label}颜色码`" maxlength="7" spellcheck="false" :aria-invalid="Boolean(error)" @change="apply(draft)" @keydown.enter.prevent="apply(draft)" /><button type="button" :aria-label="`应用${label}颜色`" @click="apply(draft)"><Check :size="15" /></button></div>
-    <div class="color-presets" :aria-label="`${label}预设颜色`"><button v-for="color in colors" :key="color" type="button" :style="{ backgroundColor: color }" :aria-label="`${label} ${color}`" :aria-pressed="color.toLowerCase() === modelValue.toLowerCase()" @click="apply(color)" /></div>
+    <div class="color-presets" :aria-label="`${label}预设颜色`"><button v-for="color in colors" :key="color" type="button" :aria-label="`${label} ${color}`" :aria-pressed="color.toLowerCase() === modelValue.toLowerCase()" @click="apply(color)"><span :style="{ backgroundColor: color }" aria-hidden="true" /></button></div>
     <span v-if="error" class="color-error" role="alert">{{ error }}</span>
   </div>
 </template>

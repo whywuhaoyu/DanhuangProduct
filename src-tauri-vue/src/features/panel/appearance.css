@@ -1,5 +1,4 @@
-/* 白与墨外观页：按Stitch设置稿组织连续分组，仅作用于已迁移页面。 */
-.settings-fields { display: contents; }
+/* 白与墨设置页：按 Stitch 设置稿组织连续分组。 */
 .stitch-settings-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .stitch-settings-heading { flex: none; padding: 14px 28px 0; border-bottom: 1px solid var(--s-line); }
 .stitch-settings-title { display: flex; align-items: center; gap: 24px; margin-bottom: 14px; }

@@ -87,12 +87,6 @@
 .stitch-ui .appearance-stitch .range-grid { margin-top: 12px; }
 .stitch-ui .appearance-stitch .security-facts { background: transparent; padding: 0; border: 0; }
 .stitch-ui .appearance-stitch .security-facts p { color: var(--s-muted); font-size: 13px; line-height: 21px; }
-.stitch-ui .appearance-stitch .data-management { margin-top: 24px; padding: 0; border: 0; border-top: 1px solid var(--s-line); border-radius: 0; background: transparent; }
-.appearance-stitch .data-management header { margin: 16px 0; }
-.appearance-stitch .data-management h3 { margin: 0; font-size: 14px; font-weight: 600; }
-.appearance-stitch .data-action-row, .appearance-stitch .data-restore-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
-.appearance-stitch .data-restore-row > span { flex: 1; min-width: 220px; color: var(--s-muted); font-size: 13px; }
-.stitch-ui .appearance-stitch .data-management .button { min-height: 36px; height: auto; font-size: 14px; line-height: 21px; padding: 6px 12px; border-radius: 6px; }
 .stitch-ui .operations-workspace .secondary-heading { min-height: 52px; padding: 8px 20px; }
 .operations-scroll { overflow-y: auto; flex: 1; min-height: 0; padding: 16px 28px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .interaction-stage { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }

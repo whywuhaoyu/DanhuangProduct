@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { ArrowLeft, Check, ImagePlus, Pause, Play, Plus, Star, Trash2 } from "@lucide/vue";
+import { ArrowLeft, Check, ImagePlus, Pause, Play, Plus, RotateCcw, Star, Trash2 } from "@lucide/vue";
 import AppSelect from "../../components/AppSelect.vue";
 import SpritePlayer from "../../components/SpritePlayer.vue";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import PetSetupWizard from "./PetSetupWizard.vue";
 import { categorySubtypes, categoryTypes, petCategoryGroups } from "./petCategories";
 import { runtimeApi } from "../../api/runtime";
+import { materialsApi } from "../../api/materials";
 import { toUserFacingError } from "../../composables/userError";
 import type { PetManifest, PetProfileInput, PetSummary, RuntimeSummary } from "../../types/runtime";
 import "./pet-manager.css";
@@ -26,7 +27,12 @@ const switching = ref(false);
 const importing = ref(false);
 const discarding = ref(false);
 const quickSaving = ref(false);
-const busy = computed(() => saving.value || switching.value || importing.value || discarding.value || quickSaving.value);
+const restoring = ref(false);
+const restoreAction = ref<{ petId: string; id: string; label: string } | null>(null);
+const restoreActionError = ref("");
+const setupBusy = ref(false);
+const setupDirty = ref(false);
+const busy = computed(() => saving.value || switching.value || importing.value || discarding.value || quickSaving.value || setupBusy.value || restoring.value);
 const setupOpen = ref(false);
 const setupPetId = ref<string | null>(null);
 const discardTarget = ref<PetSummary | null>(null);
@@ -44,6 +50,7 @@ const form = reactive<PetProfileInput>({
 });
 const baseline = ref<PetProfileInput>({ ...form });
 const profileDirty = computed(() => JSON.stringify(form) !== JSON.stringify(baseline.value));
+const pageDirty = computed(() => profileDirty.value || setupDirty.value);
 const typeOptions = computed(() => {
   const options = categoryTypes(form.category_group);
   return options.some(item => item.id === form.category) ? options
@@ -56,8 +63,8 @@ const subtypeOptions = computed(() => {
 });
 const selectedAction = computed(() => preview.value?.actions.find(action => action.id === previewAction.value));
 function spriteAction(actionId: string) {
-  const action = preview.value?.actions.find(item => item.id === actionId);
-  return action?.source === "movement" && action.id === "running" ? "running-right" : actionId;
+  // “跑一小段”与桌宠播放一致，始终使用向右跑素材。
+  return actionId === "running" ? "running-right" : actionId;
 }
 const previewScale = computed(() => preview.value ? Math.min(160 / preview.value.cell_width, 172 / preview.value.cell_height, 1) : 1);
 const isCompanion = computed(() => selectedId.value === props.runtime.current_pet_id);
@@ -88,6 +95,8 @@ function restoreProfile() {
   Object.assign(form, baseline.value);
   resetRequested.value = false;
   message.value = "";
+  // 父页面确认放弃修改后，同时关闭向导；已经保存的素材不做撤回。
+  if (setupOpen.value) closeSetup();
 }
 function changeGroup(value: string) {
   form.category_group = value;
@@ -156,6 +165,11 @@ function playPreview(actionId: string) {
 async function importAction(actionId?: string) {
   const pet = selectedPet.value;
   if (!pet || busy.value) return;
+  if (actionId === "running") {
+    message.value = "跑一小段使用向右跑素材，请在“向右跑”中替换。";
+    messageIsError.value = true;
+    return;
+  }
   importing.value = true;
   message.value = "";
   messageIsError.value = false;
@@ -188,10 +202,37 @@ async function toggleQuickAction(actionId: string) {
   } catch (reason) { reportError(reason, "右键菜单没有更新，请重试。"); }
   finally { quickSaving.value = false; }
 }
+function requestActionRestore(actionId: string, label: string) {
+  if (busy.value) return;
+  restoreAction.value = { petId: selectedId.value, id: actionId, label };
+  restoreActionError.value = "";
+}
+async function confirmActionRestore() {
+  const target = restoreAction.value;
+  if (!target || busy.value) return;
+  restoring.value = true;
+  restoreActionError.value = "";
+  try {
+    await materialsApi.revertBasicAction(target.petId, target.id);
+    if (selectedId.value !== target.petId) return;
+    restoreAction.value = null;
+    message.value = `${target.label}已恢复原图集，覆盖素材仍保留在本地`;
+    messageIsError.value = false;
+    await loadPreview();
+    emit("switched");
+  } catch (reason) {
+    if (selectedId.value === target.petId) restoreActionError.value = toUserFacingError(reason, "原图集没有恢复，当前覆盖保持不变。");
+  } finally { restoring.value = false; }
+}
 function openSetup(petId: string | null = null) {
   if (busy.value) return;
   setupPetId.value = petId;
   setupOpen.value = true;
+}
+function closeSetup() {
+  setupOpen.value = false;
+  setupDirty.value = false;
+  setupBusy.value = false;
 }
 async function confirmDiscard() {
   const pet = discardTarget.value;
@@ -217,6 +258,8 @@ watch(selectedPet, (pet, previous) => {
     return;
   }
   if (pet.id !== previous?.id) {
+    restoreAction.value = null;
+    restoreActionError.value = "";
     resetForm(pet);
     message.value = "";
     void loadPreview();
@@ -228,9 +271,9 @@ watch(selectedPet, (pet, previous) => {
 }, { immediate: true });
 watch(() => props.manifest, () => { if (selectedPet.value?.status === "ready") void loadPreview(); });
 watch(() => props.initialTab, value => { tab.value = value === "actions" ? "actions" : "profile"; });
-watch(profileDirty, value => emit("dirtyChanged", value), { immediate: true });
+watch(pageDirty, value => emit("dirtyChanged", value), { immediate: true, flush: "sync" });
 watch(form, () => { if (profileDirty.value && !messageIsError.value) message.value = ""; });
-watch(busy, value => emit("busyChanged", value));
+watch(() => busy.value || Boolean(restoreAction.value), value => emit("busyChanged", value), { flush: "sync" });
 onBeforeUnmount(() => { manifestRequest++; emit("dirtyChanged", false); emit("busyChanged", false); });
 defineExpose({ restoreProfile });
 </script>
@@ -297,8 +340,8 @@ defineExpose({ restoreProfile });
               <li v-for="action in preview.actions" :key="action.id" :class="{ selected: playing && previewAction === action.id }">
                 <div class="pet-action-thumbnail" aria-hidden="true" inert><SpritePlayer v-if="action.asset_path" :manifest="preview" :action-id="spriteAction(action.id)" :scale="Math.min(40 / preview.cell_width, 40 / preview.cell_height)" /><Play v-else :size="16" /></div>
                 <button class="pet-action-play" type="button" :disabled="!action.playable" :aria-label="'预览' + action.label" @click="playPreview(action.id)"><Play :size="16" /></button>
-                <div class="pet-action-meta"><strong>{{ action.label }}<small>{{ action.source === 'extension' ? "已保存的扩展素材" : "来自原图集" }}</small></strong><span>{{ action.frame_count }} 帧 · {{ action.playable ? "可播放" : "素材未就绪" }}</span></div>
-                <button class="pet-button" type="button" :disabled="busy" @click="importAction(action.id)">{{ importing ? "导入中…" : "替换素材" }}</button>
+                <div class="pet-action-meta"><strong>{{ action.label }}<small>{{ action.id === 'running' ? "使用向右跑素材，请在向右跑中替换" : action.source === 'extension' ? "已保存的扩展素材" : "来自原图集" }}</small></strong><span>{{ action.frame_count }} 帧 · {{ action.playable ? "可播放" : "素材未就绪" }}</span></div>
+                <div v-if="action.id !== 'running'" class="pet-action-controls"><button class="pet-button" type="button" :disabled="busy" @click="importAction(action.id)">{{ importing ? "导入中…" : "替换素材" }}</button><button v-if="action.can_revert_override" class="pet-button" type="button" :disabled="busy" @click="requestActionRestore(action.id, action.label)"><RotateCcw :size="14" />恢复原图集</button></div>
                 <button class="pet-action-favorite" type="button" :disabled="busy || !isCompanion || !action.playable" :aria-label="(runtime.settings.quick_menu_actions.includes(action.id) ? '从右键菜单移除' : '加入右键菜单') + action.label" :title="isCompanion ? '桌宠右键菜单' : '切换为当前陪伴后可设置右键菜单'" @click="toggleQuickAction(action.id)"><Check v-if="runtime.settings.quick_menu_actions.includes(action.id) && isCompanion" :size="16" /><Star v-else :size="16" /></button>
               </li>
             </ul>
@@ -313,7 +356,8 @@ defineExpose({ restoreProfile });
     </template>
     <ConfirmDialog v-if="pendingPet" title="放弃未保存的资料？" description="查看另一只宠物前，请先保存或放弃当前修改。不会切换桌面陪伴。" confirm-label="放弃并查看" @cancel="pendingPet = null" @confirm="discardAndSelect" />
     <ConfirmDialog v-if="resetRequested" title="还原资料修改？" description="恢复为最近保存的资料，当前未保存修改将被放弃。" confirm-label="还原修改" @cancel="resetRequested = false" @confirm="restoreProfile" />
-    <PetSetupWizard v-if="setupOpen" :initial-pet-id="setupPetId" @close="setupOpen = false" @changed="refreshFamily" />
+    <ConfirmDialog v-if="restoreAction" title="恢复原图集中的动作？" :description="`将“${restoreAction.label}”恢复为原图集中的动作帧。`" confirm-label="恢复原图集" :busy="restoring" @cancel="restoreAction = null" @confirm="confirmActionRestore"><p class="pet-material-note">当前覆盖素材仍保留在本地，动作支持和右键菜单设置保持不变。</p><p v-if="restoreActionError" class="pet-error" role="alert">{{ restoreActionError }}</p></ConfirmDialog>
+    <PetSetupWizard v-if="setupOpen" :initial-pet-id="setupPetId" @close="closeSetup" @changed="refreshFamily" @dirty-changed="setupDirty = $event" @busy-changed="setupBusy = $event" />
     <ConfirmDialog v-if="discardTarget" title="丢弃宠物草稿" :description="'将移除“' + discardTarget.display_name + '”草稿，素材会保留在本地恢复区。'" confirm-label="丢弃草稿" danger :busy="discarding" @cancel="discardTarget = null" @confirm="confirmDiscard"><p v-if="discardError" class="pet-error" role="alert">{{ discardError }}</p></ConfirmDialog>
   </section>
 </template>

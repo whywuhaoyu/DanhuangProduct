@@ -53,7 +53,7 @@ onBeforeUnmount(() => { revision++; window.clearTimeout(timer); unlisteners.forE
 
 <style scoped>
 .speech-window { padding: 6px; width: max-content; }
-.speech-window .pet-speech { position: relative; top: auto; left: auto; transform: none; max-width: 268px; max-height: 440px; margin: 0; font-size: 13px; box-shadow: none; }
+.speech-window .pet-speech { position: relative; top: auto; left: auto; transform: none; max-width: 268px; max-height: 440px; margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 14px; line-height: 21px; background: var(--bubble-fill); box-shadow: none; }
 .speech-window .pet-speech > span { display: block; max-height: 396px; overflow: auto; }
 .speech-window.below { padding-top: 12px; }
 .speech-window.below .pet-speech > i { top: -6px; bottom: auto; transform: rotate(225deg); }

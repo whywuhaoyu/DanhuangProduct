@@ -135,6 +135,7 @@ const settings: SettingsSummary = {
   inertia: 0.72,
   idle_action_interval: 45,
   panel_theme: "clear",
+  panel_navigation: "top",
   panel_advanced: false,
   quick_menu_actions: ["waving", "jumping", "sleeping", "rolling"],
   position_x: null,
@@ -305,6 +306,7 @@ function mockManifest(petId?: string): PetManifest {
     in_quick_menu: settings.quick_menu_actions.includes(id),
     base_action: ["idle", "running-right", "running-left", "waving", "jumping", "waiting"].includes(id),
     playable: true,
+    can_revert_override: false,
   });
   return {
     pet: petId ? pets.find((pet) => pet.id === petId) ?? currentPet() : currentPet(),
@@ -637,6 +639,8 @@ export const runtimeApi = {
       pet,
       has_identity: false,
       reference_count: 0,
+      reference_images: [],
+      revertible_basic_actions: [],
       basic_action_count: 0,
       completed_basic_actions: [],
       required_basic_action_count: 5,
@@ -662,6 +666,8 @@ export const runtimeApi = {
       pet,
       has_identity: pet.identity_available,
       reference_count: pet.reference_image_count,
+      reference_images: [],
+      revertible_basic_actions: [],
       basic_action_count: 0,
       completed_basic_actions: [],
       required_basic_action_count: 5,

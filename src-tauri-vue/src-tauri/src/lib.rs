@@ -1,6 +1,7 @@
 mod commands;
 mod content;
 mod features;
+mod memory;
 mod models;
 mod runtime;
 mod windows;
@@ -148,12 +149,20 @@ pub fn run() {
             commands::test_provider_draft,
             commands::list_archives,
             commands::get_archive_detail,
+            commands::get_pet_memory,
+            commands::set_pet_memory_enabled,
+            commands::extract_pet_memory,
+            commands::review_pet_memory,
+            commands::update_pet_memory,
+            commands::export_pet_memory,
             commands::query_chat_history,
             commands::list_stories,
             commands::upsert_story,
             commands::create_pet_draft,
             commands::discard_pet_draft,
             commands::get_pet_setup_status,
+            commands::unlink_pet_reference,
+            commands::revert_basic_action_override,
             commands::pick_and_import_assets,
             commands::delete_story,
             commands::create_personal_backup,

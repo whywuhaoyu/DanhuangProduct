@@ -92,13 +92,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="app-select" :class="{ 'is-disabled': disabled, 'is-editable': editable }">
+  <div ref="root" class="app-select stitch-ui" :class="{ 'is-disabled': disabled, 'is-editable': editable }">
     <input v-if="editable" :value="modelValue" :disabled="disabled" :aria-label="label || '输入或选择'" :placeholder="placeholder" @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)" @keydown.down.prevent.stop="open" />
     <button ref="trigger" class="choice-trigger" type="button" :disabled="disabled" :aria-label="label ? `${label}：${selectedLabel}` : selectedLabel" aria-haspopup="listbox" :aria-expanded="opened" :aria-controls="listId" @click.stop="open" @keydown.down.prevent.stop="open" @keydown.up.prevent.stop="open">
       <span v-if="!editable">{{ selectedLabel }}</span><ChevronDown :size="15" />
     </button>
     <Teleport to="body">
-      <div :id="listId" ref="popup" class="choice-popup" :class="{ 'stitch-ui': variant === 'stitch' }" popover="manual" role="listbox" :aria-label="label || '可选项'" tabindex="-1" :style="position" @keydown.stop="keydown" @click.stop>
+      <div :id="listId" ref="popup" class="choice-popup stitch-ui" popover="manual" role="listbox" :aria-label="label || '可选项'" tabindex="-1" :style="position" @keydown.stop="keydown" @click.stop>
         <button v-for="item in items" :key="item.id" type="button" role="option" tabindex="-1" :aria-selected="item.id === modelValue" @click="select(item.id)"><span>{{ item.label }}</span><Check v-if="item.id === modelValue" :size="15" /></button>
         <p v-if="!items.length" class="choice-empty">暂无可选项{{ editable ? '，可直接输入' : '' }}</p>
       </div>

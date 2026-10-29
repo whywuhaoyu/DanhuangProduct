@@ -12,7 +12,7 @@ function iconFor(tone: string) {
 </script>
 
 <template>
-  <aside class="toast-host" aria-live="polite" aria-atomic="true">
+  <aside class="toast-host stitch-ui" aria-live="polite" aria-atomic="true">
     <div v-for="toast in feedback.toasts" :key="toast.id" class="toast-item" :class="`toast-${toast.tone}`">
       <component :is="iconFor(toast.tone)" :size="18" />
       <span>{{ toast.message }}</span>

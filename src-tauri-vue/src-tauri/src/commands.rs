@@ -1,5 +1,6 @@
 use crate::content;
 use crate::features;
+use crate::memory::{self, MemoryExportResult, MemoryReviewInput, MemoryUpdateInput, PetMemorySnapshot};
 use crate::models::{
     ArchiveDetail, ArchivePetSummary, AssetImportRequest, BackupInspection, BackupRequest,
     BackupSummary, ChatAppearance, ChatAppearancePatch, ChatHistoryPage, ChatHistoryQuery, ChatRoleSkill, ChatSendRequest,
@@ -16,6 +17,7 @@ use serde_json::json;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{Manager, AppHandle, Emitter, State};
 
@@ -34,6 +36,7 @@ pub struct AppState {
     io_lock: Arc<Mutex<()>>,
     in_flight_reminders: Mutex<VecDeque<String>>,
     restore_grants: Mutex<HashMap<String, RestoreGrant>>,
+    ai_config_revision: AtomicU64,
 }
 
 struct RestoreGrant {
@@ -161,6 +164,8 @@ pub fn update_runtime_settings(
         .io_lock
         .lock()
         .map_err(|_| "设置写入锁不可用".to_string())?;
+    let changes_ai = patch.ai_enabled.is_some();
+    if changes_ai { state.ai_config_revision.fetch_add(1, Ordering::SeqCst); }
     let updated = store(&app)?.update_settings(patch)?;
     windows::set_pet_always_on_top(&app, updated.always_on_top)?;
     emit_runtime_changed(&app);
@@ -447,14 +452,36 @@ pub async fn send_chat_message(
         }
     };
     let prepared = features::execute_chat_message(prepared).await?;
-    let _guard = state.lock_io("聊天记录写入锁不可用")?;
-    let result = features::persist_chat_message(&runtime_store, prepared)?;
+    let pet_id = prepared.pet_id.clone();
+    let user_message_id = prepared.user_message.id.clone();
+    let (result, extraction) = {
+        let _guard = state.lock_io("聊天记录写入锁不可用")?;
+        let result = features::persist_chat_message(&runtime_store, prepared)?;
+        // 整理失败不影响已经保存的聊天；仅在一轮新对话保存后检查自动触发条件。
+        let extraction = if result.user_message.id == user_message_id {
+            memory::prepare(&runtime_store, &pet_id, false,
+                state.ai_config_revision.load(Ordering::SeqCst)).ok().flatten()
+        } else { None };
+        (result, extraction)
+    };
     let _ = app.emit_to(
         "pet",
         "pet-speech",
         json!({ "text": result.pet_message.content }),
     );
     let _ = app.emit("chat-changed", ());
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    if let Some(extraction) = extraction {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let completed = memory::execute(extraction).await;
+            let state = app.state::<AppState>();
+            if let Ok(_guard) = state.lock_io("记忆整理写入锁不可用") {
+                let _ = memory::finish(&runtime_store, completed, state.ai_config_revision.load(Ordering::SeqCst));
+            }
+            let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+        });
+    }
     if result.reminder_created.is_some() {
         let _ = app.emit("reminders-changed", ());
     }
@@ -637,6 +664,8 @@ pub fn update_provider(
         .io_lock
         .lock()
         .map_err(|_| "AI 配置写入锁不可用".to_string())?;
+    // 凭据库可能先于配置文件完成更新，即使后续写文件失败也要使旧请求失效。
+    state.ai_config_revision.fetch_add(1, Ordering::SeqCst);
     let result = features::update_provider(&store(&app)?, input)?;
     emit_runtime_changed(&app);
     Ok(result)
@@ -666,6 +695,75 @@ pub fn list_archives(app: AppHandle) -> CommandResult<Vec<ArchivePetSummary>> {
 #[tauri::command]
 pub fn get_archive_detail(app: AppHandle, pet_id: String) -> CommandResult<ArchiveDetail> {
     Ok(features::archive_detail(&store(&app)?, &pet_id)?)
+}
+
+#[tauri::command]
+pub fn get_pet_memory(app: AppHandle, state: State<'_, AppState>, pet_id: String) -> CommandResult<PetMemorySnapshot> {
+    let _guard = state.lock_io("记忆读取锁不可用")?;
+    Ok(memory::snapshot(&store(&app)?, &pet_id)?)
+}
+
+#[tauri::command]
+pub fn set_pet_memory_enabled(app: AppHandle, state: State<'_, AppState>, pet_id: String,
+    enabled: bool, expected_revision: u64) -> CommandResult<PetMemorySnapshot> {
+    let _guard = state.lock_io("记忆设置写入锁不可用")?;
+    let result = memory::set_enabled(&store(&app)?, &pet_id, enabled, expected_revision)?;
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn extract_pet_memory(app: AppHandle, state: State<'_, AppState>, pet_id: String) -> CommandResult<PetMemorySnapshot> {
+    let runtime = store(&app)?;
+    let extraction = {
+        let _guard = state.lock_io("记忆整理读取锁不可用")?;
+        memory::prepare(&runtime, &pet_id, true, state.ai_config_revision.load(Ordering::SeqCst))?
+    };
+    let Some(extraction) = extraction else {
+        let _guard = state.lock_io("记忆读取锁不可用")?;
+        return Ok(memory::snapshot(&runtime, &pet_id)?);
+    };
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    let completed = memory::execute(extraction).await;
+    let result = {
+        let _guard = state.lock_io("记忆整理写入锁不可用")?;
+        memory::finish(&runtime, completed, state.ai_config_revision.load(Ordering::SeqCst))?
+    };
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn review_pet_memory(app: AppHandle, state: State<'_, AppState>, input: MemoryReviewInput) -> CommandResult<PetMemorySnapshot> {
+    let _guard = state.lock_io("记忆审核写入锁不可用")?;
+    let pet_id = input.pet_id.clone();
+    let result = memory::review(&store(&app)?, input)?;
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn update_pet_memory(app: AppHandle, state: State<'_, AppState>, input: MemoryUpdateInput) -> CommandResult<PetMemorySnapshot> {
+    let _guard = state.lock_io("记忆写入锁不可用")?;
+    let pet_id = input.pet_id.clone();
+    let result = memory::update(&store(&app)?, input)?;
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn export_pet_memory(app: AppHandle, state: State<'_, AppState>, pet_id: String) -> CommandResult<MemoryExportResult> {
+    let bytes = {
+        let _guard = state.lock_io("记忆导出读取锁不可用")?;
+        memory::export_bytes(&store(&app)?, &pet_id)?
+    };
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        let path = rfd::FileDialog::new().set_title("导出陪伴记忆")
+            .set_file_name(format!("{pet_id}-陪伴记忆.json")).add_filter("JSON 记忆文件", &["json"]).save_file();
+        let Some(path) = path else { return Ok::<_, String>(MemoryExportResult { saved: false }); };
+        std::fs::write(path, bytes).map_err(|_| "记忆文件未能写入，请选择可写入的位置".to_string())?;
+        Ok(MemoryExportResult { saved: true })
+    }).await.map_err(|_| "记忆导出任务没有完成".to_string())??)
 }
 
 #[tauri::command]
@@ -727,6 +825,24 @@ pub fn discard_pet_draft(
 #[tauri::command]
 pub fn get_pet_setup_status(app: AppHandle, pet_id: String) -> CommandResult<PetSetupStatus> {
     Ok(content::pet_setup_status(&store(&app)?, &pet_id)?)
+}
+
+#[tauri::command]
+pub fn unlink_pet_reference(app: AppHandle, state: State<'_, AppState>, pet_id: String, asset_path: String) -> CommandResult<PetSetupStatus> {
+    let _guard = state.lock_io("素材写入锁不可用")?;
+    let result = content::unlink_pet_reference(&store(&app)?, &pet_id, &asset_path)?;
+    refresh_current_pet_manifest(&app, &pet_id)?;
+    emit_runtime_changed(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn revert_basic_action_override(app: AppHandle, state: State<'_, AppState>, pet_id: String, action_id: String) -> CommandResult<PetSetupStatus> {
+    let _guard = state.lock_io("素材写入锁不可用")?;
+    let result = content::revert_basic_action_override(&store(&app)?, &pet_id, &action_id)?;
+    refresh_current_pet_manifest(&app, &pet_id)?;
+    emit_runtime_changed(&app);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -825,13 +941,26 @@ pub async fn restore_personal_backup(
 ) -> CommandResult<RestoreSummary> {
     let path = state.take_restore_grant(&token)?;
     let runtime = store(&app)?;
-    let io_lock = state.io_lock_handle();
+    let restore_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let _guard = io_lock.lock().map_err(|_| "恢复写入锁不可用".to_string())?;
-        content::restore_personal_backup(&runtime, &path)
+        let state = restore_app.state::<AppState>();
+        let _guard = state.lock_io("恢复写入锁不可用")?;
+        // 和替换文件处于同一把锁内，旧网络结果不能在恢复完成后抢先提交。
+        state.ai_config_revision.fetch_add(1, Ordering::SeqCst);
+        let restored = content::restore_personal_backup(&runtime, &path);
+        // 部分文件替换后失败时也作废运行中的记忆请求，同时优先保留原恢复错误。
+        let invalidated = memory::invalidate_restored_extractions(&runtime);
+        let result = restored?;
+        invalidated?;
+        Ok::<_, String>(result)
     })
     .await
     .map_err(|_| "备份恢复任务没有完成".to_string())??;
+    if let Ok(family) = store(&app).and_then(|runtime| runtime.family()) {
+        for pet in family.pets {
+            let _ = app.emit("pet-memory-changed", json!({"pet_id": pet.id}));
+        }
+    }
     if let Ok(manifest) = store(&app)?.manifest(None) {
         let _ = emit_pet_manifest_changed(&app, &manifest);
     }

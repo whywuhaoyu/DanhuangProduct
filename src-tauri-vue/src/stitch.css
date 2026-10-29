@@ -1,4 +1,4 @@
-/* 白与墨：仅用于已迁移的窗口栏和聊天工作区，不改变透明桌宠窗口。 */
+/* 白与墨：普通窗口、控件和浮层各自声明主题，透明桌宠几何不受影响。 */
 .stitch-ui {
   --s-text: #202126;
   --s-muted: #60646c;
@@ -14,15 +14,31 @@
   --s-pet-bubble: #fafafb;
   --s-owner-bubble: #f1f3f5;
   --s-hover: #f5f6f8;
+  --s-danger: #c44545;
+  --s-danger-soft: #fff1f1;
+  --s-success: #317a55;
+  --s-success-soft: #edf7f1;
   --text: var(--s-text);
   --muted: var(--s-muted);
+  --faint: var(--s-muted);
   --border: var(--s-line);
+  --page-bg: var(--s-surface);
+  --sidebar-bg: var(--s-surface);
   --surface: var(--s-surface);
+  --surface-strong: var(--s-surface);
   --surface-soft: var(--s-hover);
   --primary: var(--s-accent);
   --primary-hover: var(--s-accent-hover);
+  --on-primary: #fff;
   --primary-soft: #eef3ff;
   --border-strong: var(--s-line);
+  --cyan: var(--s-accent);
+  --cyan-soft: var(--primary-soft);
+  --sage: var(--s-success);
+  --sage-soft: var(--s-success-soft);
+  --danger: var(--s-danger);
+  --danger-soft: var(--s-danger-soft);
+  --shadow: 0 8px 28px #00000016;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-size: 14px;
   line-height: 1.5;
@@ -44,17 +60,37 @@
   --s-pet-bubble: #25272d;
   --s-owner-bubble: #2a2c34;
   --s-hover: #25272d;
+  --s-danger: #f08e8e;
+  --s-danger-soft: #3d252b;
+  --s-success: #91c9ac;
+  --s-success-soft: #24362d;
 }
 .stitch-ui *, .stitch-ui *::before, .stitch-ui *::after { box-sizing: border-box; }
 .stitch-ui button, .stitch-ui textarea, .stitch-ui input { font-family: inherit; }
 .stitch-ui button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
+.stitch-ui:where(.modal-backdrop) { background: rgba(20, 28, 26, 0.42); }
+.stitch-ui:where(.toast-host) { background: transparent; }
 .stitch-ui .modal-dialog { background: var(--s-surface); color: var(--s-text); border-color: var(--s-line); }
 .stitch-ui .modal-dialog-header { border-color: var(--s-line); }
-.stitch-ui .modal-dialog-header h2 { color: var(--s-text); }
+.stitch-ui .modal-dialog-header h2 { color: var(--s-text); font-size: 20px; line-height: 28px; }
 .stitch-ui .modal-dialog-header p { color: var(--s-muted); }
 .stitch-ui .modal-dialog-header .icon-button { border-color: var(--s-line); color: var(--s-muted); background: transparent; }
+.stitch-ui .modal-dialog-footer { flex-shrink: 0; }
+.stitch-ui .modal-dialog .button, .stitch-ui .confirm-dialog .button { min-height: 36px; padding: 6px 12px; border-radius: 6px; font-size: 14px; line-height: 21px; }
+.stitch-ui .modal-dialog .button.primary, .stitch-ui .confirm-dialog .button.primary { color: #fff; background: var(--s-send); border-color: var(--s-send); }
+.stitch-ui .modal-dialog .button.primary:hover:not(:disabled), .stitch-ui .confirm-dialog .button.primary:hover:not(:disabled) { background: var(--s-send-hover); border-color: var(--s-send-hover); }
+.stitch-ui .modal-dialog .field > input { height: 36px; min-height: 36px; padding: 6px 10px; font-size: 14px; border-radius: 6px; }
+.stitch-ui .modal-dialog .field > span { font-size: 14px; font-weight: 500; }
+.stitch-ui .confirm-dialog { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); overflow: hidden; padding: 24px; gap: 24px; background: var(--s-surface); border-color: var(--s-line); color: var(--s-text); box-shadow: 0 8px 28px #00000016; }
+.stitch-ui .confirm-dialog > header { flex-shrink: 0; grid-template-columns: 24px minmax(0, 1fr) 36px; gap: 12px; }
+.stitch-ui .confirm-dialog > .confirm-dialog-body { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.stitch-ui .confirm-dialog-icon { width: 24px; height: 28px; background: transparent; border: 0; border-radius: 0; color: var(--s-muted); }
+.stitch-ui .confirm-dialog-icon.danger { color: var(--danger); }
+.stitch-ui .confirm-dialog h2 { font-size: 20px; line-height: 28px; }
+.stitch-ui .confirm-dialog p { margin-top: 8px; font-size: 14px; line-height: 21px; color: var(--s-muted); }
+.stitch-ui .confirm-dialog .icon-button { width: 36px; height: 36px; color: var(--s-muted); background: transparent; border-color: transparent; }
+.stitch-ui .confirm-dialog > footer { flex-shrink: 0; flex-wrap: wrap; }
 .stitch-panel-frame { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
-.stitch-panel-frame > .panel-shell { flex: 1; height: auto; min-height: 0; }
 .stitch-workspace { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .stitch-page-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; overflow-y: auto; text-align: center; }
 .stitch-page-state strong { font-size: 22px; font-weight: 600; }

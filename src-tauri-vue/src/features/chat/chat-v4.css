@@ -1,0 +1,346 @@
+/* v4 仅用于主面板聊天样板，独立聊天窗口继续使用既有样式。 */
+.stitch-chat.is-desktop-v4 {
+  --s-text: var(--v4-text);
+  --s-muted: var(--v4-muted);
+  --s-line: var(--v4-line);
+  --s-surface: var(--v4-control);
+  --s-hover: var(--v4-hover);
+  --s-accent: var(--v4-primary);
+  --s-send: var(--v4-primary);
+  --s-send-hover: var(--v4-primary);
+  --s-pet-bubble: var(--v4-control);
+  --s-owner-bubble: var(--v4-primary);
+  container-type: normal;
+  padding: 24px;
+  background: var(--v4-page);
+  color: var(--v4-text);
+  font-size: 14px;
+  line-height: 22px;
+  letter-spacing: 0;
+}
+.stitch-chat.is-desktop-v4 .sc-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  border-radius: 18px;
+  background: var(--v4-surface);
+}
+.stitch-chat.is-desktop-v4 button:not(:where(.sc-settings-dialog *)) {
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--v4-line);
+  border-radius: 10px;
+  background: var(--v4-control);
+  color: var(--v4-text);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  gap: 6px;
+}
+.stitch-chat.is-desktop-v4 button:not(:where(.sc-settings-dialog *)):hover:not(:disabled) {
+  background: var(--v4-hover);
+  color: var(--v4-text);
+}
+.stitch-chat.is-desktop-v4 :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--v4-focus, var(--v4-primary));
+  outline-offset: 2px;
+}
+.stitch-chat.is-desktop-v4 .sc-toolbar {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  gap: 8px;
+  border-bottom: 1px solid rgb(0 0 0 / 6%);
+}
+.stitch-chat.is-desktop-v4 .sc-toolbar-left strong {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.stitch-chat.is-desktop-v4 .sc-toolbar-right { gap: 4px; }
+.stitch-chat.is-desktop-v4 .sc-toolbar-right button,
+.stitch-chat.is-desktop-v4 .sc-reminder-tool {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v4-text);
+  font-weight: 400;
+}
+.stitch-chat.is-desktop-v4 .sc-toolbar-right svg,
+.stitch-chat.is-desktop-v4 .sc-reminder-tool svg { stroke-width: 1.75; }
+.stitch-chat.is-desktop-v4 .sc-tool-label { display: none; }
+.stitch-chat.is-desktop-v4 .sc-messages {
+  padding: 20px 24px;
+  gap: 16px;
+  scrollbar-color: var(--v4-line) transparent;
+}
+/* 日期仍保留语义及消息的完整时间提示，不增加原稿没有的可见分隔行。 */
+.stitch-chat.is-desktop-v4 .sc-date {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.stitch-chat.is-desktop-v4 .sc-message {
+  align-self: flex-start;
+  width: auto;
+  max-width: 75%;
+  gap: 12px;
+}
+.stitch-chat.is-desktop-v4 .sc-message-content,
+.stitch-chat.is-desktop-v4 .sc-owner .sc-message-content {
+  max-width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+.stitch-chat.is-desktop-v4 .sc-owner {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+}
+.stitch-chat.is-desktop-v4 .sc-avatar {
+  width: 32px;
+  height: 32px;
+  margin-top: 0;
+  border: 1px solid var(--v4-line);
+  border-radius: 16px;
+  background: var(--v4-control);
+  color: var(--v4-text);
+}
+.stitch-chat.is-desktop-v4 .sc-avatar img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.stitch-chat.is-desktop-v4 .sc-owner-avatar {
+  border: 0;
+  background: var(--v4-primary);
+  color: var(--v4-on-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 700;
+}
+.stitch-chat.is-desktop-v4 .sc-bubble {
+  padding: 10px 14px;
+  border: 1px solid var(--v4-line);
+  border-radius: 12px;
+  border-top-left-radius: 4px;
+  background: var(--v4-control);
+  color: var(--v4-text);
+  font-size: 14px;
+  line-height: 22px;
+}
+.stitch-chat.is-desktop-v4 .sc-owner .sc-bubble {
+  border: 0;
+  border-radius: 12px;
+  border-top-right-radius: 4px;
+  background: var(--v4-primary);
+  color: var(--v4-on-primary);
+}
+.stitch-chat.is-desktop-v4 .sc-receipt {
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 320px;
+  padding: 12px 14px;
+  margin-top: 2px;
+  border: 1px solid var(--v4-line);
+  border-radius: 10px;
+  background: var(--v4-control);
+}
+.stitch-chat.is-desktop-v4 .sc-receipt > div {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.stitch-chat.is-desktop-v4 .sc-receipt-title {
+  gap: 4px;
+  color: var(--v4-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+}
+.stitch-chat.is-desktop-v4 .sc-receipt-meta {
+  margin: 0;
+  color: var(--v4-text);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.stitch-chat.is-desktop-v4 .sc-receipt button {
+  align-self: center;
+  padding: 0 14px;
+}
+.stitch-chat.is-desktop-v4 .sc-sources button {
+  height: auto;
+  min-height: 38px;
+  text-align: left;
+  color: var(--v4-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.stitch-chat.is-desktop-v4 .sc-pending {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-shrink: 0;
+  max-width: 75%;
+}
+.stitch-chat.is-desktop-v4 .sc-pending > span {
+  padding: 10px 14px;
+  border: 1px solid var(--v4-line);
+  border-radius: 4px 12px 12px;
+  background: var(--v4-control);
+  color: var(--v4-muted);
+  font-size: 14px;
+  line-height: 22px;
+}
+.stitch-chat.is-desktop-v4 .sc-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: auto;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--v4-muted);
+}
+.stitch-chat.is-desktop-v4 .sc-state strong {
+  color: var(--v4-text);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.stitch-chat.is-desktop-v4 .sc-state p {
+  max-width: 320px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.stitch-chat.is-desktop-v4 .sc-feedback {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  align-self: flex-end;
+  max-width: 75%;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  color: var(--v4-text);
+  font-size: 12px;
+  line-height: 18px;
+}
+.stitch-chat.is-desktop-v4 .sc-feedback-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.stitch-chat.is-desktop-v4 .sc-feedback-local {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  max-width: 100%;
+  padding: 10px 14px;
+  margin-top: 4px;
+  border: 1px solid var(--v4-line);
+  border-radius: 10px;
+  background: var(--v4-control);
+  font-size: 14px;
+  line-height: 22px;
+}
+.stitch-chat.is-desktop-v4 .sc-composer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--v4-line);
+  background: var(--v4-control);
+  box-shadow: none;
+}
+.stitch-chat.is-desktop-v4 .sc-composer-card { display: contents; }
+.stitch-chat.is-desktop-v4 .sc-input-row { margin: 0; }
+.stitch-chat.is-desktop-v4 textarea {
+  display: block;
+  height: 44px;
+  min-height: 44px;
+  max-height: 100px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--v4-text);
+  font-size: 14px;
+  line-height: 22px;
+}
+.stitch-chat.is-desktop-v4 textarea::placeholder { color: var(--v4-muted); }
+.stitch-chat.is-desktop-v4 textarea { caret-color: var(--v4-text); }
+.stitch-chat.is-desktop-v4 textarea:is(:focus, :focus-visible) { border: 0; outline: none; box-shadow: none; }
+.stitch-chat.is-desktop-v4 .sc-composer-footer { height: 38px; }
+.stitch-chat.is-desktop-v4 .sc-composer-tools { gap: 4px; }
+.stitch-chat.is-desktop-v4 .sc-shortcut {
+  color: var(--v4-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.stitch-chat.is-desktop-v4 .sc-send {
+  padding: 0 18px;
+  border: 0;
+  background: var(--v4-primary);
+  color: var(--v4-on-primary);
+}
+.stitch-chat.is-desktop-v4 .sc-send:hover:not(:disabled) {
+  background: var(--v4-primary);
+  color: var(--v4-on-primary);
+  opacity: .9;
+}
+.stitch-chat.is-desktop-v4 .sc-send:disabled { opacity: .4; }
+.stitch-chat.is-desktop-v4 .sc-alert { color: var(--v4-text); border-color: var(--v4-primary); }
+
+/* ModalDialog 的结构与焦点、Escape 和保存契约继续复用；只统一本页外观。 */
+.stitch-chat.is-desktop-v4 .sc-settings-dialog.is-desktop-v4 {
+  --s-text: var(--v4-text);
+  --s-muted: var(--v4-muted);
+  --s-line: var(--v4-line);
+  --s-surface: var(--v4-control);
+  --s-hover: var(--v4-hover);
+  --s-accent: var(--v4-primary);
+  --s-send: var(--v4-primary);
+  --s-send-hover: var(--v4-primary);
+  --s-pet-bubble: var(--v4-control);
+  --s-owner-bubble: var(--v4-primary);
+  top: 56px;
+  padding: 16px;
+  font-family: inherit;
+}
+.sc-settings-dialog.is-desktop-v4 :deep(.modal-dialog) { max-height: 100%; border-radius: 18px; background: var(--v4-page); color: var(--v4-text); border-color: var(--v4-line); }
+.sc-settings-dialog.is-desktop-v4 :deep(.modal-dialog-header),
+.sc-settings-dialog.is-desktop-v4 :deep(.modal-dialog-footer) { border-color: var(--v4-line); }
+.sc-settings-dialog.is-desktop-v4 :deep(.modal-dialog-header h2) { font-size: 22px; line-height: 30px; }
+.sc-settings-dialog.is-desktop-v4 :deep(.modal-dialog-header p) { color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.sc-settings-dialog.is-desktop-v4 :deep(.icon-button) { width: 36px; height: 36px; min-height: 36px; border: 0; border-radius: 10px; color: var(--v4-text); }
+.sc-settings-dialog.is-desktop-v4 :deep(.button) { height: 38px; min-height: 38px; padding: 0 14px; border-radius: 10px; color: var(--v4-text); background: var(--v4-control); border-color: var(--v4-line); font-size: 14px; line-height: 22px; }
+.sc-settings-dialog.is-desktop-v4 :deep(.button.primary) { color: var(--v4-on-primary); background: var(--v4-primary); border-color: var(--v4-primary); }
+.sc-settings-dialog.is-desktop-v4 .sc-role-options button { border-radius: 10px; }
+.sc-settings-dialog.is-desktop-v4 .sc-role-options button.selected { border-color: var(--v4-primary); background: var(--v4-surface); }
+.sc-settings-dialog.is-desktop-v4 .sc-settings-content { color: var(--v4-text); line-height: 22px; }
+.sc-settings-dialog.is-desktop-v4 .sc-preview-message.owner { color: var(--v4-on-primary); }
+.sc-settings-dialog.is-desktop-v4 :is(.sc-appearance-preview, .sc-preview-message) { border-radius: 10px; }
+
+@media (max-width: 680px) {
+  .stitch-chat.is-desktop-v4 { padding: 16px; }
+  .stitch-chat.is-desktop-v4 .sc-feedback-local { flex-wrap: wrap; }
+}
+@media (max-width: 640px) {
+  .stitch-chat.is-desktop-v4 .sc-shortcut { display: none; }
+}

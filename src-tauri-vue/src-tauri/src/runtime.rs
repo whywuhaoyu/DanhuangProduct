@@ -6,6 +6,7 @@ use crate::models::{
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use chrono::Local;
+use image::{GenericImageView, ImageReader, RgbaImage};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -33,6 +34,11 @@ pub struct RuntimeStore {
 }
 
 impl RuntimeStore {
+    #[cfg(test)]
+    pub(crate) fn for_test(root: PathBuf) -> Self {
+        Self { root, source_label: "隔离测试目录".to_string() }
+    }
+
     pub fn locate(app: &AppHandle) -> Result<Self, String> {
         if let Ok(configured) = std::env::var("DANHUANG_RUNTIME_DIR") {
             let path = PathBuf::from(configured);
@@ -136,6 +142,7 @@ impl RuntimeStore {
             output
                 .sync_all()
                 .map_err(|_| "无法同步恢复内容".to_string())?;
+            drop(output);
             replace_file(&temporary, &target).map_err(|_| "无法替换恢复内容".to_string())
         })();
         if copy_result.is_err() {
@@ -261,6 +268,11 @@ impl RuntimeStore {
             idle_action_interval: number_value(&settings, "idle_action_interval", 45.0)
                 .clamp(5.0, 1200.0),
             panel_theme: string_value(&settings, "panel_theme", "clear"),
+            panel_navigation: match string_value(&settings, "panel_navigation", "top").as_str() {
+                "left" => "left".to_string(),
+                "bottom" => "bottom".to_string(),
+                _ => "top".to_string(),
+            },
             panel_advanced: bool_value(&settings, "panel_advanced", false),
             quick_menu_actions: string_array(&settings, "quick_menu_actions"),
             position_x: integer_value(&settings, "position_x"),
@@ -338,12 +350,15 @@ impl RuntimeStore {
             .collect();
         let mut seen = HashSet::new();
         let mut actions = Vec::new();
+        let revertible_actions = self.revertible_basic_actions(&pet);
 
         for action_id in &pet.supported_actions {
             if !seen.insert(action_id.clone()) {
                 continue;
             }
-            actions.push(action_spec(&pet, action_id, &quick_actions));
+            let mut action = action_spec(&pet, action_id, &quick_actions);
+            action.can_revert_override = revertible_actions.iter().any(|id| id == action_id);
+            actions.push(action);
         }
 
         if !seen.contains("running")
@@ -361,6 +376,7 @@ impl RuntimeStore {
                 in_quick_menu: quick_actions.contains("running"),
                 base_action: true,
                 playable: true,
+                can_revert_override: false,
             });
         }
 
@@ -378,6 +394,61 @@ impl RuntimeStore {
             atlas_rows,
             actions,
         })
+    }
+
+    pub fn validate_basic_action_atlas(
+        &self,
+        pet: &PetEntryFile,
+        action_id: &str,
+    ) -> Result<(), String> {
+        if pet.status != "ready" || !is_revertible_basic_action(action_id) {
+            return Err("只能恢复已完成宠物的五个基础动作".to_string());
+        }
+        let atlas = self.decode_basic_atlas(pet)?;
+        if !atlas_contains_action(&atlas, action_id) {
+            return Err("原图集缺少完整动作帧，当前覆盖已保留".to_string());
+        }
+        Ok(())
+    }
+
+    fn revertible_basic_actions(&self, pet: &PetEntryFile) -> Vec<String> {
+        if pet.status != "ready"
+            || !pet.extension_assets.iter().any(|asset| is_revertible_basic_action(&asset.id))
+        {
+            return Vec::new();
+        }
+        let Ok(atlas) = self.decode_basic_atlas(pet) else { return Vec::new(); };
+        pet.extension_assets.iter()
+            .filter(|asset| is_revertible_basic_action(&asset.id) && atlas_contains_action(&atlas, &asset.id))
+            .map(|asset| asset.id.clone())
+            .collect()
+    }
+
+    fn decode_basic_atlas(&self, pet: &PetEntryFile) -> Result<RgbaImage, String> {
+        let relative = normalized_relative_path(&pet.spritesheet)
+            .map_err(|_| "原图集路径不可用，当前覆盖已保留".to_string())?;
+        let root = self.root.canonicalize()
+            .map_err(|_| "原图集无法读取，当前覆盖已保留".to_string())?;
+        let path = root.join(relative).canonicalize()
+            .map_err(|_| "原图集无法读取，当前覆盖已保留".to_string())?;
+        if !path.starts_with(&root) {
+            return Err("原图集不在运行目录内，当前覆盖已保留".to_string());
+        }
+        let metadata = fs::metadata(&path)
+            .map_err(|_| "原图集无法读取，当前覆盖已保留".to_string())?;
+        if metadata.len() > MAX_ASSET_BYTES {
+            return Err("原图集过大，当前覆盖已保留".to_string());
+        }
+        let reader = ImageReader::open(path)
+            .and_then(|reader| reader.with_guessed_format())
+            .map_err(|_| "原图集无法读取，当前覆盖已保留".to_string())?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some((CELL_WIDTH * ATLAS_COLUMNS) as u32);
+        limits.max_image_height = Some((CELL_HEIGHT * 32) as u32);
+        let mut reader = reader;
+        reader.limits(limits);
+        reader.decode().map(|image| image.to_rgba8())
+            .map_err(|_| "原图集无法解码，当前覆盖已保留".to_string())
     }
 
     pub fn runtime_asset(&self, asset_path: &str) -> Result<RuntimeAsset, String> {
@@ -499,6 +570,12 @@ impl RuntimeStore {
             &["dawn", "clear", "garden", "night"],
         )?;
         set_bool(object, "panel_advanced", patch.panel_advanced);
+        set_choice(
+            object,
+            "panel_navigation",
+            patch.panel_navigation,
+            &["top", "left", "bottom"],
+        )?;
         set_bool(object, "ai_enabled", patch.ai_enabled);
         set_bool(object, "ai_fallback_enabled", patch.ai_fallback_enabled);
         if let Some(actions) = patch.quick_menu_actions {
@@ -881,6 +958,7 @@ fn action_spec(pet: &PetEntryFile, action_id: &str, quick_actions: &HashSet<&str
             in_quick_menu: quick_actions.contains(action_id),
             base_action,
             playable: !asset.strip.trim().is_empty(),
+            can_revert_override: false,
         };
     }
 
@@ -896,6 +974,7 @@ fn action_spec(pet: &PetEntryFile, action_id: &str, quick_actions: &HashSet<&str
             in_quick_menu: quick_actions.contains(action_id),
             base_action,
             playable: !pet.spritesheet.trim().is_empty(),
+            can_revert_override: false,
         };
     }
 
@@ -910,7 +989,24 @@ fn action_spec(pet: &PetEntryFile, action_id: &str, quick_actions: &HashSet<&str
         in_quick_menu: quick_actions.contains(action_id),
         base_action,
         playable: false,
+        can_revert_override: false,
     }
+}
+
+fn is_revertible_basic_action(action_id: &str) -> bool {
+    matches!(action_id, "idle" | "running-right" | "running-left" | "waving" | "jumping")
+}
+
+fn atlas_contains_action(atlas: &RgbaImage, action_id: &str) -> bool {
+    let Some((row, durations)) = atlas_action(action_id) else { return false; };
+    if atlas.width() < (durations.len() * CELL_WIDTH) as u32
+        || atlas.height() < ((row + 1) * CELL_HEIGHT) as u32
+    {
+        return false;
+    }
+    (0..durations.len()).all(|frame| atlas
+        .view((frame * CELL_WIDTH) as u32, (row * CELL_HEIGHT) as u32, CELL_WIDTH as u32, CELL_HEIGHT as u32)
+        .pixels().any(|(_, _, pixel)| pixel.0[3] > 0))
 }
 
 fn normalized_durations(asset: &ExtensionAssetFile, frame_count: usize) -> Vec<u64> {
@@ -1190,4 +1286,88 @@ pub fn validate_pet_id(pet_id: &str) -> Result<(), String> {
         return Err("宠物 ID 不合法".to_string());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod navigation_v4_tests {
+    use super::*;
+
+    fn navigation_v4_store(settings: Value) -> RuntimeStore {
+        let project_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("测试必须位于产品工程目录内");
+        let root = project_root
+            .join("data-dev/qa-desktop-v4-20261023/navigation-tests")
+            .join(Uuid::new_v4().simple().to_string());
+        fs::create_dir_all(&root).expect("应能创建隔离导航测试目录");
+        let store = RuntimeStore::for_test(root);
+        store
+            .write_value(SETTINGS_FILE, &settings)
+            .expect("应能写入虚构测试设置");
+        eprintln!("navigation_v4 fixture retained: {}", store.root().display());
+        store
+    }
+
+    #[test]
+    fn navigation_v4_old_settings_default_top_without_rewriting_theme() {
+        for theme in ["clear", "dawn", "garden", "night"] {
+            let store = navigation_v4_store(json!({"panel_theme": theme}));
+            let before = fs::read(store.root().join(SETTINGS_FILE)).unwrap();
+            let summary = store.settings_summary().unwrap();
+            assert_eq!(summary.panel_navigation, "top");
+            assert_eq!(summary.panel_theme, theme);
+            assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), before);
+            assert!(store.settings_value().unwrap().get("panel_navigation").is_none());
+        }
+    }
+
+    #[test]
+    fn navigation_v4_valid_positions_persist_across_store_recreation() {
+        let store = navigation_v4_store(json!({
+            "panel_theme": "garden", "fixture_marker": "navigation-only"
+        }));
+        for position in ["top", "left", "bottom", "top"] {
+            let updated = store
+                .update_settings(SettingsPatch {
+                    panel_navigation: Some(position.to_string()),
+                    ..SettingsPatch::default()
+                })
+                .unwrap();
+            assert_eq!(updated.panel_navigation, position);
+            assert_eq!(updated.panel_theme, "garden");
+
+            let reloaded = RuntimeStore::for_test(store.root().to_path_buf());
+            let persisted = reloaded.settings_value().unwrap();
+            assert_eq!(persisted["panel_navigation"], json!(position));
+            assert_eq!(persisted["fixture_marker"], json!("navigation-only"));
+            let summary = reloaded.settings_summary().unwrap();
+            assert_eq!(summary.panel_navigation, position);
+            assert_eq!(summary.panel_theme, "garden");
+        }
+    }
+
+    #[test]
+    fn navigation_v4_invalid_position_never_commits_partial_settings() {
+        let store = navigation_v4_store(json!({
+            "panel_navigation": "left", "panel_theme": "dawn", "opacity": 0.8
+        }));
+        let before = fs::read(store.root().join(SETTINGS_FILE)).unwrap();
+        for invalid in ["right", "TOP", "", " left ", "../bottom"] {
+            let result = store.update_settings(SettingsPatch {
+                panel_navigation: Some(invalid.to_string()),
+                panel_theme: Some("night".to_string()),
+                opacity: Some(0.5),
+                ..SettingsPatch::default()
+            });
+            assert!(result.is_err(), "不应接受导航值: {invalid:?}");
+            assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), before);
+
+            let reloaded = RuntimeStore::for_test(store.root().to_path_buf());
+            let summary = reloaded.settings_summary().unwrap();
+            assert_eq!(summary.panel_navigation, "left");
+            assert_eq!(summary.panel_theme, "dawn");
+            assert_eq!(summary.opacity, 0.8);
+        }
+    }
 }

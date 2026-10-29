@@ -1,0 +1,58 @@
+/* 普通窗口共用输入规范：叶子控件自己画框，组合控件仅由外壳画框。
+ * @author why
+ */
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :where(
+  input:not([type]), input[type="text"], input[type="password"], input[type="url"], input[type="email"], input[type="search"], input[type="number"], textarea,
+  .choice-trigger, .date-time-picker-trigger, .app-select.is-editable, .number-field, .color-value, .reminder-search
+):where(:not(.sc-input-row > textarea):not(.story-title-input):not(.story-body-input)) {
+  box-sizing: border-box; min-width: 0; border: 1px solid var(--v4-line); border-radius: 10px;
+  background: var(--v4-control); color: var(--v4-text); font-family: var(--v4-font);
+  font-size: 14px; line-height: 22px; font-weight: 400; letter-spacing: 0; outline: none; box-shadow: none;
+  transition: border-color 100ms;
+}
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :where(
+  input:not([type]), input[type="text"], input[type="password"], input[type="url"], input[type="email"], input[type="search"], input[type="number"],
+  .choice-trigger, .date-time-picker-trigger, .app-select.is-editable, .number-field, .color-value, .reminder-search
+):where(:not(.story-title-input):not(.story-body-input):not(.sc-input-row > textarea)) { height: 38px; min-height: 38px; padding: 0 12px; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui textarea:where(:not(.sc-input-row > textarea):not(.story-body-input)) { padding: 8px 12px; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :where(input, textarea)::placeholder { color: var(--v4-muted); opacity: 1; }
+
+/* 悬停与聚焦共用同一边线，聚焦及展开状态优先。 */
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :where(
+  input:not([type]), input[type="text"], input[type="password"], input[type="url"], input[type="email"], input[type="search"], input[type="number"], textarea,
+  .choice-trigger, .date-time-picker-trigger, .app-select.is-editable, .number-field, .color-value, .reminder-search
+):where(:not(.sc-input-row > textarea):not(.story-title-input):not(.story-body-input)):hover { border-color: color-mix(in srgb, var(--v4-text) 35%, var(--v4-line)); }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :where(
+  input:not([type]), input[type="text"], input[type="password"], input[type="url"], input[type="email"], input[type="search"], input[type="number"], textarea,
+  .choice-trigger, .date-time-picker-trigger, .app-select.is-editable, .number-field, .color-value, .reminder-search
+):where(:not(.sc-input-row > textarea):not(.story-title-input):not(.story-body-input)):is(:focus, :focus-within, [aria-expanded="true"]) { border-color: var(--v4-primary); outline: none; box-shadow: none; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .app-select.is-editable:has(> .choice-trigger[aria-expanded="true"]) { border-color: var(--v4-primary); }
+
+/* 组合框内的输入和操作按钮不再绘制第二层框；保留各宿主已有布局。 */
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.app-select.is-editable, .number-field, .color-value, .reminder-search) > :is(input, button) {
+  height: 36px; min-height: 36px; border: 0; border-radius: 0; background: transparent; outline: none; box-shadow: none;
+}
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.app-select.is-editable, .number-field, .color-value, .reminder-search) > input { width: 0; min-width: 0; flex: 1 1 0%; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.app-select.is-editable, .number-field) { padding: 0; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .app-select.is-editable { display: flex; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .app-select.is-editable > input { padding: 0 12px; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .app-select.is-editable > .choice-trigger { flex: 0 0 36px; width: 36px; padding: 0; justify-content: center; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .app-select:not(.is-editable) { background: transparent; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .reminder-search > input { padding: 0; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .color-value { padding: 0 0 0 8px; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .color-value > input { padding: 0; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.number-field, .color-value) > button:focus-visible { background: var(--v4-hover); }
+
+/* 整组禁用以输入状态为准，数值达到边界时不把整个步进器变灰。 */
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :where(input:not([type]), input[type="text"], input[type="password"], input[type="url"], input[type="email"], input[type="search"], input[type="number"], textarea, .choice-trigger, .date-time-picker-trigger):disabled,
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.app-select.is-disabled, .number-field:has(> input:disabled), .color-value:has(> input:disabled), .reminder-search:has(> input:disabled)) { opacity: .5; cursor: default; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.app-select.is-disabled, .number-field:has(> input:disabled), .color-value:has(> input:disabled), .reminder-search:has(> input:disabled)) > :is(input, button) { opacity: 1; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(input, textarea)[aria-invalid="true"],
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .color-value:has(> input[aria-invalid="true"]) { border-color: var(--s-danger); }
+
+/* 各多行编辑区保留原有高度，日历的时分输入保留窄宽与居中。 */
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.story-title-input, .story-body-input, .sc-input-row > textarea):is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .pet-profile-form textarea { height: 96px; min-height: 96px; resize: vertical; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .date-time-picker-dialog .date-time-picker-time-inputs input { width: 44px; padding: 0 3px; text-align: center; font-variant-numeric: tabular-nums; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui > button { min-height: 38px; font-size: 14px; line-height: 22px; font-weight: 400; color: var(--v4-text); }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui > button:is(:hover, :focus-visible, [aria-selected="true"]) { background: var(--v4-hover); outline: none; box-shadow: none; }

@@ -1,0 +1,62 @@
+/* 独立提醒与到期提醒：白与墨局部样式，不影响主面板和透明桌宠。 */
+.stitch-reminder-window { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.stitch-reminder-window .reminder-titlebar { display: flex; flex: 0 0 40px; height: 40px; align-items: center; border-bottom: 1px solid var(--s-line); user-select: none; }
+.stitch-reminder-window .reminder-title-drag { display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; padding-left: 14px; color: var(--s-text); font-size: 14px; font-weight: 600; }
+.stitch-reminder-window .reminder-system-buttons { display: flex; height: 40px; }
+.stitch-reminder-window .reminder-system-buttons button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--s-muted); cursor: pointer; box-shadow: none; transition: background-color 100ms, color 100ms; }
+.stitch-reminder-window .reminder-system-buttons button:hover:not(:disabled) { color: var(--s-text); background: var(--s-hover); }
+.stitch-reminder-window .reminder-system-buttons .reminder-window-close:hover:not(:disabled) { color: #fff; background: #e81123; }
+.stitch-reminder-window .reminder-system-buttons button:disabled { opacity: .5; cursor: default; }
+.stitch-reminder-window .reminder-window-feedback { flex: 0 0 auto; margin: 0; padding: 8px 14px; max-height: 72px; overflow: auto; color: var(--s-muted); border-bottom: 1px solid var(--s-line); font-size: 12px; overflow-wrap: anywhere; }
+.stitch-reminder-window .reminder-list-host { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.stitch-reminder-window .stitch-today.reminder-manager { display: flex; flex: 1; flex-direction: column; height: auto; min-height: 0; gap: 0; padding: 0; overflow: hidden; }
+.stitch-reminder-window .today-heading { flex: 0 0 auto; align-items: center; gap: 8px; padding: 10px 14px 8px; border-bottom: 1px solid var(--s-hairline); }
+.stitch-reminder-window .today-heading > div { display: flex; gap: 4px 8px; }
+.stitch-reminder-window .today-heading h1 { font-size: 22px; line-height: 28px; font-weight: 700; }
+.stitch-reminder-window .today-heading span { font-size: 12px; }
+.stitch-reminder-window .today-create { height: 36px; padding-inline: 14px; border-radius: 6px; }
+.stitch-reminder-window .reminder-list-toolbar { flex: 0 0 auto; gap: 8px; padding: 8px 14px; background: var(--s-pet-bubble); }
+.stitch-reminder-window .segmented-control { flex-basis: 100%; gap: 16px; margin: 0; }
+.stitch-reminder-window .segmented-control button.active { color: var(--s-accent); }
+.stitch-reminder-window .reminder-search { flex: 1 1 180px; border-radius: 6px; }
+.stitch-reminder-window .reminder-category-filter { flex: 0 0 112px; width: 112px; }
+.stitch-reminder-window .reminder-category-filter .choice-trigger { border-radius: 6px; padding-inline: 10px; }
+.stitch-reminder-window .stitch-today .todo-list { flex: 1; min-height: 0; padding: 6px 14px 10px; overflow-y: auto; }
+.stitch-reminder-window .stitch-today .today-group { padding: 0; }
+.stitch-reminder-window .stitch-today .today-group + .today-group { border-top: 0; }
+.stitch-reminder-window .today-group-title { padding: 8px 0 4px; color: var(--s-muted); }
+.stitch-reminder-window .stitch-today .todo-item { grid-template-columns: 36px minmax(0, 1fr) 36px; min-height: 48px; gap: 2px 6px; padding: 4px 0; border-bottom: 1px solid var(--s-hairline); border-radius: 0; }
+.stitch-reminder-window .todo-title-line { gap: 4px 8px; }
+.stitch-reminder-window .todo-title-line strong { font-size: 14px; line-height: 20px; }
+.stitch-reminder-window .todo-metadata { gap: 4px; margin-top: 0; font-size: 12px; line-height: 18px; }
+.stitch-reminder-window .reminder-item-more { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px; color: var(--s-muted); background: transparent; cursor: pointer; box-shadow: none; }
+.stitch-reminder-window .reminder-item-more:hover, .stitch-reminder-window .reminder-item-more[aria-expanded="true"] { background: var(--s-hover); color: var(--s-accent); }
+.stitch-reminder-window .stitch-today .todo-actions { grid-column: 2 / -1; justify-content: flex-start; gap: 8px; }
+.stitch-reminder-window .stitch-today .todo-actions:has(:only-child) { grid-column: 3; }
+.stitch-reminder-window .stitch-today .reminder-history { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; border: 0; overflow-y: auto; }
+.stitch-reminder-window .reminder-manager > .inline-alert { flex-shrink: 0; max-height: 72px; margin: 4px 14px; overflow-y: auto; }
+.stitch-reminder-window .reminder-window-footer { display: flex; flex: 0 0 40px; height: 40px; align-items: center; justify-content: space-between; padding: 0 14px; border-top: 1px solid var(--s-line); }
+.stitch-reminder-window .reminder-window-footer button, .stitch-reminder-window .reminder-due-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--s-muted); font-size: 14px; cursor: pointer; box-shadow: none; }
+.stitch-reminder-window .reminder-window-footer button:hover:not(:disabled), .stitch-reminder-window .reminder-due-link:hover:not(:disabled) { color: var(--s-accent); }
+.stitch-reminder-window .reminder-due { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.stitch-reminder-window .reminder-due-content { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 12px; }
+.stitch-reminder-window .reminder-due-time { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--s-accent); font-size: 12px; font-weight: 600; }
+.stitch-reminder-window .reminder-due-time > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--primary-soft); }
+.stitch-reminder-window .reminder-due h1 { margin: 0 0 6px; color: var(--s-text); font-size: 22px; font-weight: 700; line-height: 30px; overflow-wrap: anywhere; }
+.stitch-reminder-window .reminder-due-note { margin: 0 0 12px; color: var(--s-text); font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stitch-reminder-window .reminder-due-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; color: var(--s-muted); font-size: 12px; }
+.stitch-reminder-window .reminder-due-important { color: var(--s-accent); }
+.stitch-reminder-window .reminder-due-queue { margin: 8px 0 0; color: var(--s-muted); font-size: 12px; }
+.stitch-reminder-window .reminder-due-link { margin-top: 4px; }
+.stitch-reminder-window .reminder-due-footer { flex: 0 0 auto; display: grid; gap: 8px; padding: 10px 24px 14px; border-top: 1px solid var(--s-line); background: var(--s-surface); }
+.stitch-reminder-window .reminder-due-footer button { display: inline-flex; align-items: center; justify-content: center; height: 36px; min-height: 36px; padding: 0 12px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-surface); color: var(--s-text); font-size: 14px; line-height: 1.5; cursor: pointer; box-shadow: none; transition: background-color 100ms, color 100ms; }
+.stitch-reminder-window .reminder-due-footer button:hover:not(:disabled) { border-color: var(--s-accent); color: var(--s-accent); background: var(--s-hover); }
+.stitch-reminder-window .reminder-due-footer .reminder-due-complete { color: var(--s-send-text); border-color: transparent; background: var(--s-send); }
+.stitch-reminder-window .reminder-due-footer .reminder-due-complete:hover:not(:disabled) { color: var(--s-send-text); background: var(--s-send-hover); }
+.stitch-reminder-window .reminder-due-snooze { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stitch-reminder-window .reminder-due-hint { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 0; color: var(--s-muted); font-size: 12px; }
+.stitch-reminder-window .reminder-due-error { max-height: 72px; margin: 0; overflow-y: auto; color: var(--s-text); font-size: 12px; overflow-wrap: anywhere; }
+.stitch-reminder-window .reminder-due button:disabled { opacity: .5; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) {
+  .stitch-reminder-window *, .stitch-reminder-window *::before, .stitch-reminder-window *::after { transition: none; animation: none; scroll-behavior: auto; }
+}

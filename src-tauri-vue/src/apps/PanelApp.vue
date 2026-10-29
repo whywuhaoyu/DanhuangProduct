@@ -14,6 +14,7 @@ import ReminderManager from "../features/reminders/ReminderManager.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import StitchWindowBar from "../components/StitchWindowBar.vue";
 import StitchNav from "../components/StitchNav.vue";
+import AppSelect from "../components/AppSelect.vue";
 import { isTauri, runtimeApi } from "../api/runtime";
 import { toUserFacingError } from "../composables/userError";
 import { useRuntimeStore } from "../stores/runtime";
@@ -22,6 +23,10 @@ import type { WindowState } from "../types/runtime";
 const store = useRuntimeStore();
 const { runtime, manifest, currentPet, loading, error, manifestError } = store;
 const activePage = ref("home");
+const panelNavigation = computed(() => runtime.value?.settings.panel_navigation ?? "top");
+const corePage = computed(() => activePage.value === "pet" && ["archives", "stories"].includes(petSection.value) ? "archives" : activePage.value);
+const chatVisited = ref(false);
+watch(activePage, page => { if (page === "chat") chatVisited.value = true; }, { immediate: true });
 
 const remindersVisited = ref(false);
 watch(activePage, (page) => { if (page === "reminders") remindersVisited.value = true; }, { immediate: true });
@@ -34,6 +39,17 @@ function openChatSettings(section: "roles" | "appearance" | "refresh") {
 const petSection = ref<"identity" | "actions" | "archives" | "stories">("identity");
 const archivesActive = computed(() => activePage.value === "pet" && petSection.value === "archives");
 const archivesVisited = ref(false);
+const archivesView = ref<InstanceType<typeof ArchivesPage> | null>(null);
+const memoryDirty = ref(false);
+const memoryBusy = ref(false);
+const pendingMemoryNavigation = ref<string | null>(null);
+function discardMemoryAndContinue() {
+  const page = pendingMemoryNavigation.value;
+  pendingMemoryNavigation.value = null;
+  archivesView.value?.discardMemoryDraft();
+  memoryDirty.value = false;
+  if (page) applyNavigation(page);
+}
 watch(archivesActive, value => { if (value) archivesVisited.value = true; }, { immediate: true });
 const storyContext = ref<{ id: string; name: string } | null>(null);
 function manageArchiveStories(id: string, name: string) {
@@ -69,13 +85,21 @@ let unlistenWindowState: UnlistenFn | null = null;
 const navPages = ["home", "chat", "reminders", "operations", "pet", "settings"];
 
 const settingsTabs = [
-  { id: "appearance" as const, label: "外观" },
-  { id: "behavior" as const, label: "行为" },
-  { id: "patrol" as const, label: "巡游" },
-  { id: "ai" as const, label: "AI" },
-  { id: "security" as const, label: "隐私与数据" },
   { id: "settings" as const, label: "通用" },
+  { id: "appearance" as const, label: "外观" },
+  { id: "behavior" as const, label: "桌宠行为" },
+  { id: "patrol" as const, label: "桌面巡游" },
+  { id: "ai" as const, label: "智能对话" },
+  { id: "security" as const, label: "隐私与数据" },
 ];
+const settingsPageCopy = {
+  settings: { title: "通用设置", description: "调整桌宠窗口、边界与操作偏好" },
+  appearance: { title: "外观设置", description: "调整界面和桌宠的显示方式" },
+  behavior: { title: "桌宠行为设置", description: "配置日常节奏、说话间隔与拖动反馈" },
+  patrol: { title: "桌面巡游设置", description: "设置巡游节奏和屏幕活动范围" },
+  ai: { title: "智能对话设置", description: "配置对话服务、模型与连接" },
+  security: { title: "隐私与数据设置", description: "管理云端使用与本机数据备份" },
+};
 
 function applyNavigation(page: string) {
   if (page === "stories") storyContext.value = null;
@@ -96,7 +120,10 @@ function applyNavigation(page: string) {
 }
 
 function navigate(page: string) {
-  if (formBusy.value) return;
+  if (formBusy.value || memoryBusy.value) return;
+  if (archivesActive.value && memoryDirty.value && page !== "archives") {
+    pendingMemoryNavigation.value = page; return;
+  }
   // 重复打开故事入口时保留当前档案与草稿，避免退回正在陪伴的宠物。
   if (page === "stories" && activePage.value === "pet" && petSection.value === "stories") return;
   if ((activePage.value === "settings" && settingsDirty.value && page !== "settings" && page !== settingsSection.value)
@@ -168,10 +195,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="stitch-panel-frame stitch-ui">
-    <StitchWindowBar :pet-name="currentPet?.display_name" :chat="activePage === 'chat'" @navigate="navigate" @chat-settings="openChatSettings" />
+  <div class="stitch-panel-frame stitch-ui desktop-v4" :data-navigation="panelNavigation" :data-active-page="activePage">
+    <StitchWindowBar :pet-name="currentPet?.display_name" :chat="activePage === 'chat'" desktop-v4 :navigation="panelNavigation" :active="corePage" @navigate="navigate" @chat-settings="openChatSettings" />
+    <div class="v4-body">
+    <StitchNav v-if="panelNavigation === 'left' && activePage !== 'settings'" :active="corePage" desktop-v4 position="left" @navigate="navigate" />
     <main class="stitch-workspace">
-      <ChatExperience v-if="activePage === 'chat'" ref="chatView" @navigate="navigate" />
+      <ChatExperience v-if="chatVisited" v-show="activePage === 'chat'" ref="chatView" desktop-v4 @navigate="navigate" />
       <template v-if="activePage === 'home'">
         <div v-if="loading && !runtime" class="stitch-page-state" role="status">正在读取陪伴状态…</div>
         <div v-else-if="!runtime" class="stitch-page-state" role="alert"><strong>暂时无法读取陪伴状态</strong><p>{{ error }}</p><button type="button" @click="store.refresh">重新读取</button></div>
@@ -179,18 +208,24 @@ onBeforeUnmount(() => {
         <div v-else-if="!runtime.current_pet" class="stitch-page-state"><strong>迎接你的第一只桌宠</strong><p>从宠物资料和形象开始，也可以恢复已有备份。</p><button type="button" @click="navigate('pet')">创建宠物</button><button type="button" @click="navigate('security')">恢复备份</button></div>
         <div v-else class="stitch-page-state" role="alert"><strong>宠物形象暂时没有加载出来</strong><p>{{ manifestError }}</p><button type="button" @click="store.refresh">重新读取素材</button><button type="button" @click="navigate('pet')">管理宠物</button></div>
       </template>
-      <ReminderManager v-if="remindersVisited" v-show="activePage === 'reminders'" variant="stitch" :active="activePage === 'reminders'" />
+      <ReminderManager v-if="remindersVisited" v-show="activePage === 'reminders'" :active="activePage === 'reminders'" />
       <template v-if="activePage === 'pet' && ['identity', 'actions'].includes(petSection)">
         <IdentityPage v-if="runtime" ref="identityView" :runtime="runtime" :manifest="manifest" :initial-tab="petSection" @switched="store.refresh" @dirty-changed="profileDirty = $event" @busy-changed="formBusy = $event" @navigate="navigate" />
         <div v-else class="stitch-page-state" :role="loading ? 'status' : 'alert'"><p>{{ loading ? '正在读取宠物资料…' : error }}</p><button v-if="!loading" type="button" @click="store.refresh">重新读取</button></div>
       </template>
-      <section v-if="activePage === 'settings'" class="stitch-settings-workspace">
-        <header class="stitch-settings-heading"><div class="stitch-settings-title"><button type="button" :disabled="formBusy" @click="navigate('home')"><ArrowLeft :size="16" />陪伴</button><h1>设置</h1></div><nav class="stitch-settings-tabs" aria-label="设置分类"><button v-for="tab in settingsTabs" :key="tab.id" type="button" :disabled="formBusy" :class="{ active: settingsSection === tab.id }" :aria-current="settingsSection === tab.id ? 'page' : undefined" @click="selectSettingsSection(tab.id)">{{ tab.id === 'ai' ? '智能对话' : tab.label }}</button></nav></header>
+      <section v-if="activePage === 'settings'" class="stitch-settings-workspace v4-settings" :class="{ 'is-appearance': settingsSection === 'appearance' }">
+        <header class="v4-settings-heading"><button type="button" :disabled="formBusy" @click="navigate('home')"><ArrowLeft :size="14" />返回陪伴</button><div><h1>{{ settingsPageCopy[settingsSection].title }}</h1><p>{{ settingsPageCopy[settingsSection].description }}</p></div></header>
+        <div class="v4-settings-body">
+        <nav class="v4-settings-categories" aria-label="设置分类"><button v-for="tab in settingsTabs" :key="tab.id" type="button" :disabled="formBusy" :class="{ active: settingsSection === tab.id }" :aria-current="settingsSection === tab.id ? 'page' : undefined" @click="selectSettingsSection(tab.id)">{{ tab.label }}</button></nav>
+        <div class="v4-settings-content">
+        <div class="v4-settings-compact"><AppSelect label="设置分类" variant="stitch" :model-value="settingsSection" :options="settingsTabs" :disabled="formBusy" @update:model-value="selectSettingsSection($event as typeof settingsSection)" /></div>
         <AiPage v-if="settingsSection === 'ai'" @dirty-changed="aiDirty = $event" @busy-changed="formBusy = $event" />
-        <SettingsPage v-else-if="runtime" :key="settingsSection" variant="stitch" :mode="settingsSection" :settings="runtime.settings" :advanced="runtime.settings.panel_advanced" :notes="settingsSection === 'security' ? runtime.checks.notes : undefined" @dirty-changed="settingsDirty = $event" @busy-changed="formBusy = $event" @saved="store.refresh" />
+        <SettingsPage v-else-if="runtime" :key="settingsSection" :mode="settingsSection" :settings="runtime.settings" :advanced="runtime.settings.panel_advanced" :notes="settingsSection === 'security' ? runtime.checks.notes : undefined" @dirty-changed="settingsDirty = $event" @busy-changed="formBusy = $event" @saved="store.refresh" />
         <div v-else class="stitch-page-state" :role="loading ? 'status' : 'alert'"><p>{{ loading ? '正在读取设置…' : error }}</p><button v-if="!loading" type="button" @click="store.refresh">重新读取</button></div>
+        </div>
+        </div>
       </section>
-      <ArchivesPage v-if="archivesVisited && runtime" v-show="archivesActive" :current-pet-id="runtime.current_pet_id" :active="archivesActive" @manage-stories="manageArchiveStories" />
+      <ArchivesPage v-if="archivesVisited && runtime" ref="archivesView" v-show="archivesActive" :current-pet-id="runtime.current_pet_id" :active="archivesActive" @manage-stories="manageArchiveStories" @dirty-changed="memoryDirty = $event" @busy-changed="memoryBusy = $event" />
       <template v-if="activePage === 'pet' && petSection === 'stories'">
         <StoriesPage v-if="runtime" :pet-id="storyContext?.id ?? runtime.current_pet_id" :pet-name="storyContext?.name ?? currentPet?.display_name ?? '桌宠'" @dirty-changed="storyDirty = $event" @busy-changed="formBusy = $event" @back="navigate('archives')" />
         <div v-else class="stitch-page-state" role="status">正在读取故事…</div>
@@ -199,9 +234,11 @@ onBeforeUnmount(() => {
         <OperationsPage v-if="manifest" :manifest="manifest" @navigate="navigate" @busy-changed="formBusy = $event" />
         <div v-else class="stitch-page-state" :role="loading ? 'status' : 'alert'"><p>{{ loading ? '正在读取动作…' : manifestError || '还没有可用的动作素材' }}</p><button type="button" @click="navigate('pet')">管理宠物</button><button v-if="!loading" type="button" @click="store.refresh">重新读取素材</button></div>
       </template>
-      <StitchNav :active="activePage === 'pet' && ['archives', 'stories'].includes(petSection) ? 'archives' : activePage" @navigate="navigate" />
     </main>
+    </div>
+    <StitchNav v-if="panelNavigation === 'bottom'" :active="corePage" desktop-v4 position="bottom" @navigate="navigate" />
 <ConfirmDialog v-if="pendingFormNavigation" title="放弃未保存的修改？" description="离开当前页面后，尚未保存的设置或宠物资料不会保留。" confirm-label="放弃并离开" @cancel="pendingFormNavigation = null" @confirm="discardFormAndContinue" />
+    <ConfirmDialog v-if="pendingMemoryNavigation" title="放弃未保存的记忆修改？" description="已保存的记忆会保留，当前候选或编辑内容的修改不会保存。" confirm-label="放弃并离开" @cancel="pendingMemoryNavigation = null" @confirm="discardMemoryAndContinue" />
     <ConfirmDialog
       v-if="pendingNavigation"
       title="放弃未保存的 AI 配置？"

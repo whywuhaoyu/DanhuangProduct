@@ -15,6 +15,7 @@ import {
 import SpritePlayer from "../components/SpritePlayer.vue";
 import { isTauri, runtimeApi } from "../api/runtime";
 import type { PetManifest, RuntimeSummary } from "../types/runtime";
+import { monitorAllowsCenterRoam, planRoamPath, type RoamArea } from "../features/pet/roamPolicy";
 
 type MotionMode = "idle" | "drag-pending" | "drag" | "inertia" | "roam" | "action";
 
@@ -64,6 +65,7 @@ let idleTimer = 0;
 let positionSaveTimer = 0;
 let inertiaFrame = 0;
 let motionToken = 0;
+let roamSettingsRevision = 0;
 let lastInteractionAt = 0;
 let dragSession: DragSession | null = null;
 let boundsContext: BoundsContext | null = null;
@@ -461,9 +463,10 @@ function moveDrag(event: PointerEvent) {
   session.lastTick = now;
   updateDragDirection(session, now, deltaX);
 
+  // 按住时保持抓取点，灵敏度仅影响动作和松手惯性，不能缩放鼠标位移。
   queuePosition(new PhysicalPosition(
-    session.startPosition.x + Math.round(rawTotalX * sensitivity),
-    session.startPosition.y + Math.round(rawTotalY * sensitivity),
+    session.startPosition.x + Math.round(rawTotalX),
+    session.startPosition.y + Math.round(rawTotalY),
   ));
 }
 
@@ -621,51 +624,70 @@ function scheduleRoam() {
 }
 
 async function roamOnce() {
-  if (!settings.value || motionMode.value !== "idle") return;
+  if (!settings.value?.roam_enabled || motionMode.value !== "idle") return;
   const token = ++motionToken;
+  const settingsRevision = roamSettingsRevision;
   const [position, current, primary, context] = await Promise.all([
     desktopWindow().outerPosition(),
     currentMonitor(),
     primaryMonitor(),
     refreshBounds(),
   ]);
-  if (token !== motionToken || !current || !context?.monitors.length) return;
+  if (token !== motionToken || settingsRevision !== roamSettingsRevision
+    || !settings.value?.roam_enabled || !current || !context?.monitors.length) return;
   lastKnownPosition = position;
-  const canChangeMonitor = settings.value.multi_monitor_roam && !settings.value.roam_current_monitor_only;
-  const targetMonitor = canChangeMonitor
-    ? context.monitors[Math.floor(Math.random() * context.monitors.length)]
-    : current;
-  const area = targetMonitor.workArea;
-  const minX = area.position.x + SCREEN_PADDING;
-  const minY = area.position.y + SCREEN_PADDING;
-  const maxX = Math.max(minX, area.position.x + area.size.width - context.size.width - SCREEN_PADDING);
-  const maxY = Math.max(minY, area.position.y + area.size.height - context.size.height - SCREEN_PADDING);
-  const edgeOnly = !settings.value.roam_allow_center
-    && ((primary?.name === targetMonitor.name && settings.value.primary_monitor_edge_only)
-      || (primary?.name !== targetMonitor.name && !settings.value.secondary_monitor_full_roam));
-  let targetX = edgeOnly ? (Math.random() > 0.5 ? minX : maxX) : randomBetween(minX, maxX);
-  let targetY = randomBetween(minY, maxY);
-  if (targetMonitor.name === current.name) {
-    const distance = Math.hypot(targetX - position.x, targetY - position.y);
-    if (distance > settings.value.roam_distance) {
-      targetX = Math.round(position.x + ((targetX - position.x) / distance) * settings.value.roam_distance);
-      targetY = Math.round(position.y + ((targetY - position.y) / distance) * settings.value.roam_distance);
-    }
-  }
-  const distance = Math.hypot(targetX - position.x, targetY - position.y);
-  if (distance < 10) return;
+  const policy = settings.value;
+  const sameMonitor = (left: Monitor, right: Monitor) => left.position.x === right.position.x
+    && left.position.y === right.position.y && left.size.width === right.size.width && left.size.height === right.size.height;
+  const primaryTarget = primary ?? context.monitors[0];
+  // “只在当前屏”优先；关闭跨屏时回到主屏，与 Tk 的屏幕集合保持一致。
+  const targetMonitor = policy.roam_current_monitor_only ? current : policy.multi_monitor_roam
+    ? context.monitors[Math.floor(Math.random() * context.monitors.length)] : primaryTarget;
+  const areaFor = (monitor: Monitor): RoamArea => {
+    const area = monitor.workArea;
+    const left = area.position.x + SCREEN_PADDING;
+    const top = area.position.y + SCREEN_PADDING;
+    return {
+      left, top,
+      right: Math.max(left, area.position.x + area.size.width - context.size.width - SCREEN_PADDING),
+      bottom: Math.max(top, area.position.y + area.size.height - context.size.height - SCREEN_PADDING),
+    };
+  };
+  const targetArea = areaFor(targetMonitor);
+  const currentAllowsCenter = monitorAllowsCenterRoam(policy, sameMonitor(current, primaryTarget));
+  const targetAllowsCenter = monitorAllowsCenterRoam(policy, sameMonitor(targetMonitor, primaryTarget));
+  const path = planRoamPath({
+    start: position, currentArea: areaFor(current), targetArea,
+    sameMonitor: sameMonitor(current, targetMonitor), currentAllowsCenter, targetAllowsCenter,
+    distance: policy.roam_distance,
+    destination: { x: randomBetween(targetArea.left, targetArea.right), y: randomBetween(targetArea.top, targetArea.bottom) },
+  });
+  let previous = { x: position.x, y: position.y };
+  const totalDistance = path.reduce((total, point) => {
+    const segment = Math.hypot(point.x - previous.x, point.y - previous.y);
+    previous = point;
+    return total + segment;
+  }, 0);
+  if (totalDistance < 1 || (totalDistance < 10 && currentAllowsCenter && targetAllowsCenter)) return;
   motionMode.value = "roam";
-  playAction(targetX < position.x ? "running-left" : "running-right");
-  const steps = Math.min(180, Math.max(10, Math.ceil(distance / Math.max(3, settings.value.roam_speed * 3))));
-  for (let step = 1; step <= steps; step += 1) {
-    if (token !== motionToken || motionMode.value !== "roam") break;
-    const progress = step / steps;
-    const eased = progress * (2 - progress);
-    queuePosition(new PhysicalPosition(
-      Math.round(position.x + (targetX - position.x) * eased),
-      Math.round(position.y + (targetY - position.y) * eased),
-    ));
-    await delay(28);
+  const frameBudget = Math.min(180, Math.max(10, Math.ceil(totalDistance / Math.max(3, policy.roam_speed * 3))));
+  let from = { x: position.x, y: position.y };
+  for (const target of path) {
+    const distance = Math.hypot(target.x - from.x, target.y - from.y);
+    if (!distance) continue;
+    playAction(target.x < from.x ? "running-left" : "running-right");
+    const steps = Math.max(1, Math.ceil(frameBudget * distance / totalDistance));
+    for (let step = 1; step <= steps; step += 1) {
+      if (token !== motionToken || motionMode.value !== "roam") return;
+      const progress = step / steps;
+      const eased = progress * (2 - progress);
+      queuePosition(new PhysicalPosition(
+        Math.round(from.x + (target.x - from.x) * eased),
+        Math.round(from.y + (target.y - from.y) * eased),
+      ));
+      await delay(28);
+    }
+    from = target;
   }
   if (token !== motionToken) return;
   motionMode.value = "idle";
@@ -735,6 +757,14 @@ onMounted(async () => {
       const nextRuntime = await runtimeApi.getRuntimeSummary();
       const previousSettings = runtime.value?.settings;
       runtime.value = nextRuntime;
+      const roamKeys = ["roam_enabled", "roam_interval", "roam_speed", "roam_distance", "roam_allow_center",
+        "roam_current_monitor_only", "multi_monitor_roam", "primary_monitor_edge_only", "secondary_monitor_full_roam"] as const;
+      const roamSettingsChanged = roamKeys.some(key => previousSettings?.[key] !== nextRuntime.settings[key]);
+      if (roamSettingsChanged) {
+        // 独立版本同时作废等待 IPC 的旧初始化，不打断拖拽、惯性和手动动作。
+        roamSettingsRevision += 1;
+        if (motionMode.value === "roam") stopMovement();
+      }
       if (previousSettings?.scale !== nextRuntime.settings.scale
         || previousSettings?.lock_size_across_monitors !== nextRuntime.settings.lock_size_across_monitors) await fitPetWindow();
       await constrainCurrentWindow();
@@ -743,10 +773,7 @@ onMounted(async () => {
         || previousSettings?.talk_after_interaction_delay !== nextRuntime.settings.talk_after_interaction_delay) {
         scheduleTalk();
       }
-      if (previousSettings?.roam_enabled !== nextRuntime.settings.roam_enabled
-        || previousSettings?.roam_interval !== nextRuntime.settings.roam_interval) {
-        scheduleRoam();
-      }
+      if (roamSettingsChanged) scheduleRoam();
       if (previousSettings?.idle_action_interval !== nextRuntime.settings.idle_action_interval) {
         scheduleIdleAction();
       }

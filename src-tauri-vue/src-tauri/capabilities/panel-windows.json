@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "panel-windows",
-  "description": "控制面板和独立聊天的一体化窗口按钮",
-  "windows": ["main", "chat"],
+  "description": "控制面板、独立聊天和提醒的一体化窗口按钮",
+  "windows": ["main", "chat", "reminder"],
   "permissions": [
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",

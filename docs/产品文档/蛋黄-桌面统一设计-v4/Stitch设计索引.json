@@ -1,0 +1,390 @@
+{
+  "version": 4,
+  "status": "ConfirmedForThreeVueSamples",
+  "date": "2026-10-23",
+  "projectId": "3438689560410121307",
+  "designSystem": "assets/16451854327271899143",
+  "screens": [
+    {
+      "key": "home",
+      "label": "陪伴",
+      "screen_id": "74a712fc12124a5b8b1f8a941649657e",
+      "html": "Stitch原稿/home-r5.html",
+      "screenshot": "Stitch原稿/home-r5-Stitch.png",
+      "supports": {
+        "themes": [
+          "clear",
+          "dawn",
+          "garden",
+          "night"
+        ],
+        "navs": [
+          "top",
+          "left",
+          "bottom"
+        ],
+        "states": [
+          "default",
+          "asset-error",
+          "hidden",
+          "window-unknown",
+          "todo-loading",
+          "todo-empty",
+          "todo-error",
+          "todo-overdue"
+        ],
+        "menuQuery": "menu=open"
+      },
+      "history": [
+        {
+          "screen_id": "92b194d070ac40418da8eb37ede08066",
+          "html": "Stitch原稿/home.html",
+          "screenshot": "Stitch原稿/home-Stitch.png",
+          "review": "RejectedForRevision"
+        },
+        {
+          "screen_id": "ddcb7f93546a4fde8f24366275bb5684",
+          "html": "Stitch原稿/home-r2.html",
+          "screenshot": "Stitch原稿/home-r2-Stitch.png",
+          "review": "RejectedForRevision"
+        },
+        {
+          "screen_id": "f9188a6018634f75924862b89954f4dc",
+          "html": "Stitch原稿/home-r3.html",
+          "screenshot": "Stitch原稿/home-r3-Stitch.png",
+          "review": "RejectedMissingCssAndFonts"
+        },
+        {
+          "screen_id": "c0d7a6d0e6304af893e6dcad3c60f952",
+          "html": "Stitch原稿/home-r4.html",
+          "screenshot": "Stitch原稿/home-r4-Stitch.png",
+          "review": "RevisedControlGeometryAndFocus"
+        }
+      ],
+      "review": "UserConfirmedForThreeVueSamples",
+      "sha256": "ef8c37e3cfe7350be99dba8f0ae30930bfe6554d0477818d4c9c29d6e96b5729",
+      "fixtureLimitations": [
+        "素材失败标题固定虚构名称团团；不作为换宠物业务验证"
+      ]
+    },
+    {
+      "key": "chat",
+      "label": "聊天",
+      "screen_id": "f223200dff954a008db322c3f2fe666d",
+      "html": "Stitch原稿/chat-r10.html",
+      "supports": {
+        "themes": [
+          "clear",
+          "dawn",
+          "garden",
+          "night"
+        ],
+        "navs": [
+          "top",
+          "left",
+          "bottom"
+        ],
+        "states": [
+          "default",
+          "sending",
+          "failed",
+          "local-saved",
+          "menu",
+          "loading",
+          "load-error",
+          "empty"
+        ],
+        "menuQuery": "menu=open"
+      },
+      "history": [
+        {
+          "screen_id": "f6f08fcaa4464fa0b82eb3d86029d4c9",
+          "html": "Stitch原稿/chat.html",
+          "screenshot": "Stitch原稿/chat-Stitch.png",
+          "review": "RejectedForRevision"
+        },
+        {
+          "screen_id": "13fcc73637d44c9b9fc32ea4c3c212ae",
+          "html": "Stitch原稿/chat-r2.html",
+          "screenshot": "Stitch原稿/chat-r2-Stitch.png",
+          "review": "RejectedForRevision"
+        },
+        {
+          "screen_id": "37c9b5f85134498491936385df8062dd",
+          "html": "Stitch原稿/chat-r3.html",
+          "review": "RejectedMissingFontFace"
+        },
+        {
+          "screen_id": "4d7093f88f614f6dbed53ffae5478eef",
+          "html": "Stitch原稿/chat-r4.html",
+          "screenshot": "Stitch原稿/chat-r4-Stitch.png",
+          "review": "RevisedSharedHeaderAndControls"
+        },
+        {
+          "screen_id": "0aa6487d6fe746ec8d26b52b8b7ceddb",
+          "html": "Stitch原稿/chat-r5.html",
+          "screenshot": "Stitch原稿/chat-r5-Stitch.png",
+          "review": "RevisedHeaderGapAndInlineButtons"
+        },
+        {
+          "screen_id": "1f1abb03136645489ad165bd46857470",
+          "html": "Stitch原稿/chat-r6.html",
+          "screenshot": "Stitch原稿/chat-r6-Stitch.png",
+          "review": "RevisedSharedBrandSpacing"
+        },
+        {
+          "screen_id": "d207f4ce17ff4c318b76cfa758071d0b",
+          "html": "Stitch原稿/chat-r7.html",
+          "screenshot": "Stitch原稿/chat-r7-Stitch.png",
+          "review": "UnifiedInactiveNavigationWeight"
+        },
+        {
+          "screen_id": "0ae00b3c5b4a4ff9a7b232df87020141",
+          "html": "Stitch原稿/chat-r8.html",
+          "screenshot": "Stitch原稿/chat-r8-Stitch.png",
+          "sha256": "cf2ed9402f510654902e4ea8a6a72902f7125d6efdf63e70b7bb613b70a60672",
+          "review": "UserConfirmedThenAmendedByComposerFocusRequest"
+        },
+        {
+          "screen_id": "a1eec8e5c2a249c9a298eedc2a01b949",
+          "html": "Stitch原稿/chat-r9.html",
+          "screenshot": "Stitch原稿/chat-r9-Stitch.png",
+          "sha256": "d5ceb4e4cc754066d133e2e8fbf79613b5722a209da69b41b54fc269be6f72bd",
+          "review": "UserRejectedFullComposerFocusFrame"
+        }
+      ],
+      "screenshot": "Stitch原稿/chat-r10-Stitch.png",
+      "review": "UserDirectedComposerNoFrameRevision",
+      "sha256": "e37fc7e6de673cf3f73667527aef63393ca3850e5540ac2e9734ca384cc0a279",
+      "fixtureLimitations": [
+        "petName参数未同步静态顶栏名称；不作为换宠物业务验证",
+        "消息状态截图需在真实消息滚动区滚至末尾"
+      ]
+    },
+    {
+      "key": "appearance",
+      "label": "外观设置",
+      "screen_id": "b731640e159f4806abb93c03fea8fed1",
+      "html": "Stitch原稿/appearance-r8.html",
+      "supports": {
+        "themes": [
+          "clear",
+          "dawn",
+          "garden",
+          "night"
+        ],
+        "navs": [
+          "top",
+          "left",
+          "bottom"
+        ],
+        "states": [
+          "default",
+          "unsaved",
+          "saving",
+          "failed",
+          "confirm",
+          "loading",
+          "load-error"
+        ],
+        "menuQuery": "menu=open"
+      },
+      "history": [
+        {
+          "screen_id": "90108cdcdd26477e9090935da34184ec",
+          "html": "Stitch原稿/appearance.html",
+          "screenshot": "Stitch原稿/appearance-Stitch.png",
+          "review": "RejectedForRevision"
+        },
+        {
+          "screen_id": "61021bce6baf4811bc942b020e4e2c98",
+          "html": "Stitch原稿/appearance-r2.html",
+          "screenshot": "Stitch原稿/appearance-r2-Stitch.png",
+          "review": "RejectedForRevision"
+        },
+        {
+          "screen_id": "8ef40e96622d4a97ba3a1afbb3958d39",
+          "html": "Stitch原稿/appearance-r4.html",
+          "screenshot": "Stitch原稿/appearance-r4-Stitch.png",
+          "review": "RevisedHeaderAndStateGeometry"
+        },
+        {
+          "screen_id": "ba30712320ee41578ee53a3bb879c7b3",
+          "html": "Stitch原稿/appearance-r5.html",
+          "screenshot": "Stitch原稿/appearance-r5-Stitch.png",
+          "review": "RevisedSegmentAndOverlayFocus"
+        },
+        {
+          "screen_id": "a7d1c815e522488aa5b5e11db1ff8155",
+          "html": "Stitch原稿/appearance-r6.html",
+          "screenshot": "Stitch原稿/appearance-r6-Stitch.png",
+          "review": "RevisedOverlayHitTestingAndNativeButtonReset"
+        },
+        {
+          "screen_id": "fc2e043e3f9c4a279aad363d7adf740e",
+          "html": "Stitch原稿/appearance-r7.html",
+          "screenshot": "Stitch原稿/appearance-r7-Stitch.png",
+          "sha256": "90a21b14837968e003fadf31ca156d779ecf266fba0cca06c75498f92ea38e21",
+          "review": "UserConfirmedThenAmendedByExplicitSidebarRequest"
+        }
+      ],
+      "screenshot": "Stitch原稿/appearance-r8-Stitch.png",
+      "review": "UserDirectedSidebarRevision",
+      "sha256": "81a32598aac79c66a771161188ac872a4b841f46eee1f5aef2e8a6659c3cc991",
+      "fixtureLimitations": [
+        "静态预览不代表外观保存、持久化和重启验收",
+        "菜单aria-expanded完整同步留待Vue组件接入"
+      ]
+    }
+  ],
+  "frozen": true,
+  "confirmedByUser": true,
+  "reviewedAt": "2026-10-23T07:09:57.819Z",
+  "verification": {
+    "summary": "../../../qa/desktop-design-v4-20261023/render-summary.json",
+    "total": 86,
+    "passed": 86,
+    "failed": 0,
+    "foundationImages": 36,
+    "fontMode": "source-only",
+    "productionImplementationStarted": true,
+    "historicalDesignScope": "86项只对应初次确认home-r5/chat-r8/appearance-r7，不冒充r8重新全量设计审查"
+  },
+  "userConfirmation": {
+    "date": "2026-10-23",
+    "text": "按这版开发三个样板",
+    "scope": [
+      "共享外壳与导航",
+      "陪伴",
+      "聊天",
+      "外观设置"
+    ],
+    "nextGate": "三个真实Vue样板经用户验收后才推广其他页面",
+    "sidebarAmendment": {
+      "date": "2026-10-23",
+      "text": "到设置页面不要再展示最左侧的目录栏，和studydesk一样，不然看起来很挤",
+      "scope": "仅设置页隐藏外层左主导航，保留设置分类，返回业务页恢复",
+      "stitchScreen": "b731640e159f4806abb93c03fea8fed1"
+    },
+    "composerAmendment": {
+      "date": "2026-10-23",
+      "text": "输入框这里不太好看",
+      "scope": "去内层直角深框，聚焦提示放在外层输入区1px主题细边",
+      "stitchScreen": "a1eec8e5c2a249c9a298eedc2a01b949",
+      "finalRevision": {
+        "text": "还是有点问题，并补充夜间与暖米截图",
+        "scope": "删除整圈焦点描边，只保留顶部细分隔、插入光标与按钮焦点",
+        "stitchScreen": "f223200dff954a008db322c3f2fe666d"
+      }
+    }
+  },
+  "nativeSampleVerification": "../../../qa/desktop-samples-v4-20261023/validation-summary.json",
+  "settingsExtension": {
+    "date": "2026-10-26",
+    "revision": "r8",
+    "screen_id": "089de0161916408f9dd6175b663f1933",
+    "html": "Stitch原稿/settings-parity-r8-20261026.html",
+    "screenshot": "Stitch原稿/settings-parity-r8-20261026-Stitch.png",
+    "sha256": "93b011adc5cae62b8a7c68de9de4a62bc720cf925d5865160dabebf8dcb77447",
+    "status": "ImplementedCandidatePendingVisualAcceptance",
+    "scope": [
+      "general",
+      "behavior",
+      "patrol",
+      "ai",
+      "privacy"
+    ],
+    "appearanceBaseline": "appearance-r8.html",
+    "history": [
+      {
+        "html": "Stitch原稿/settings-parity-20261026.html",
+        "screen_id": "f560eb9258e745cd89ef9d02d49dd2e1",
+        "review": "初稿颜色/几何/假能力不采纳",
+        "sha256": "3d18b8477b5660953dd9f1b2d44ff0bb98c517955f496fb9111e22ea0b82a100"
+      },
+      {
+        "html": "Stitch原稿/settings-parity-r2-20261026.html",
+        "screen_id": "4d1030f36ba4460798259a168da35116",
+        "review": "未完整修正样式",
+        "sha256": "b93ecacd0fe938b55a17dad1c5be25bb7179acd0d8f72c116a785ef3329d7da0"
+      },
+      {
+        "html": "Stitch原稿/settings-parity-r3-20261026.html",
+        "screen_id": "392c3017391b4347940af94bcd65b8af",
+        "review": "修正颜色字体，几何未齐",
+        "sha256": "668f706e52cab460314d35bcb2186ae8c66e86f05eab1efa354479a717317ec3"
+      },
+      {
+        "html": "Stitch原稿/settings-parity-r4-20261026.html",
+        "screen_id": "1e126e04c4514ecf8697b85da6f72115",
+        "review": "基础令牌通过，真实能力和窄窗待修",
+        "sha256": "8794573f258b7b53544b780db8304543abe030f6cbcbe125cfadfeb49946b717"
+      },
+      {
+        "html": "Stitch原稿/settings-parity-r5-20261026.html",
+        "screen_id": "59f583274e89477b8853d10c99168a69",
+        "review": "去除自启假能力，四个巡游开关",
+        "sha256": "e5bd23a37f233114def72d0685d654a5c4186c1adde69a8ee85aef47356f09bc"
+      },
+      {
+        "html": "Stitch原稿/settings-parity-r6-20261026.html",
+        "screen_id": "9bbf78daa9e7455abdf9ee25cd09d6ff",
+        "review": "外壳修正，发现重复滑块ID",
+        "sha256": "3cf02ac57296b8d396ed587191a89967f3f9fc5853a8a21a8e344d69ef418dfc"
+      },
+      {
+        "html": "Stitch原稿/settings-parity-r7-20261026.html",
+        "screen_id": "8629d0abea744986945b9340d8928eef",
+        "review": "修复说话/静默ID",
+        "sha256": "5e58e1c4f1c5248b6bb14cfa0c4eec566b8f6173f5495c3e1312a744b0d54cf1"
+      }
+    ],
+    "qa": "../../../qa/tk-parity-settings-20261026/逐页对照.html",
+    "limits": [
+      "用户整体视觉尚未确认；公共几何通过不等于整页严格还原。",
+      "620分类控件纵向仍差6px；AI字段宽度、隐私事实/备份说明位置与稿件仍有差异，详见逐页对照。",
+      "真实外部AI、物理输入法、物理鼠标拖动、完整跨屏巡游、正式安装未验。",
+      "45e57前一构建的175%负坐标副屏观察后进程退出，原因未确认；最终候选主屏稳定性已验，不能据此将多屏标通过。",
+      "普惠体完整公开再分发许可尚未核实；当前仅本机私下候选。"
+    ]
+  },
+  "globalInputControls": {
+    "date": "2026-10-26",
+    "status": "ImplementedPendingVisualAcceptance",
+    "source": "src-tauri-vue/src/forms-v4.css",
+    "sourceSha256": "f056ac767699dbcfc7a0dbf880144888a9235a0bdd89f8f77a4081dd69328d75",
+    "reference": {
+      "StudyDesk": "1.7.2/5b3d49c",
+      "ToolDesk": "1.2.0/cdaf3d2"
+    },
+    "r10": {
+      "screen_id": "1b9380b2c8b9413e8ea6a3d17a0d65a0",
+      "html": "Stitch原稿/settings-inputs-r10-20261026.html",
+      "review": "16/16两页控件原稿状态通过"
+    },
+    "r11": {
+      "screen_id": "3792525165334ee29ab4dc15c5ba410c",
+      "html": "Stitch原稿/settings-inputs-r11-20261026.html",
+      "review": "RejectedMissingStylesAndHandlers"
+    },
+    "r12": {
+      "status": "TransportFailedNotRetried"
+    },
+    "board": {
+      "screen_id": "7431d7b724c24d98afe325a0bac9f01e",
+      "html": "Stitch原稿/global-input-control-spec-final-20261026.html",
+      "sha256": "37022defa6fcd858c91c0ccccf26a0f31a7c1c59d65511a3ae99b0e33fa62e7a",
+      "review": "44/44框体焦点、20/20状态，颜色值14/22/400实测通过",
+      "authority": "本规范板用于框体/焦点；下拉菜单尺寸使用原已确认r10及规范38px/14px，演示菜单32px/13px和外部画布不覆盖生产规范。"
+    },
+    "evidence": "../../../qa/input-controls-v4-20261026/global-validation-summary.json",
+    "boardHistory": [
+      {
+        "screen_id": "133a9cd89bb94a94a2b266d6ee3cd35e",
+        "html": "Stitch原稿/global-input-control-spec-20261026.html",
+        "sha256": "2a891cfb3ec1440fdc71d90dd441a25501f4c8715251a9096fb4d85926d32b01",
+        "review": "独立控件规范页，详见global-design-final报告"
+      }
+    ]
+  }
+}

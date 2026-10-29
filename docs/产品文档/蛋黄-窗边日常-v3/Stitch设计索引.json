@@ -1,6 +1,6 @@
 {
-  "date": "2026-09-18",
-  "stage": "第六阶段三类工作区内容布局调整，限定原生验收完成，视觉待用户复核",
+  "date": "2026-10-22",
+  "stage": "第九阶段：AI记忆、素材维护设计与实现；原生和浏览器验收按独立证据记录，人工验收待完成",
   "userSelection": "白底＋墨黑，少量冷蓝",
   "paletteFeedback": "很简约，不杂乱，好多了",
   "projectId": "3438689560410121307",
@@ -124,6 +124,41 @@
       "cssHeight": 640,
       "status": "ImplementedPendingUserVisualReview",
       "notes": "按内容重新组织；实际控件遵循已确认14px/36px，生成稿虚构状态与额外能力不落地。"
+    },
+    {
+      "title": "白与墨 · 创建宠物向导 · 920×640 (文案精修)",
+      "id": "6d6ce68f986046929d967eb7fb973f0e",
+      "stem": "第七阶段/创建宠物",
+      "status": "ImplementedPendingVerification",
+      "notes": "按既有白墨冷蓝14px/36px控件规范续作；保留真实业务语义，窗口尺寸响应式。"
+    },
+    {
+      "title": "白与墨 · 独立提醒双窗口套件 (420×360 规范精修)",
+      "id": "c8daa44f41784af297e4db6172422632",
+      "stem": "第七阶段/独立提醒",
+      "status": "ImplementedPendingVerification",
+      "notes": "按既有白墨冷蓝14px/36px控件规范续作；保留真实业务语义，窗口尺寸响应式。"
+    },
+    {
+      "title": "白与墨 · 快捷菜单与说话气泡组件设计稿",
+      "id": "146d442c279c4d7497ba1f124cea7eb4",
+      "stem": "第七阶段/菜单气泡",
+      "status": "ImplementedPendingVerification",
+      "notes": "按既有白墨冷蓝14px/36px控件规范续作；保留真实业务语义，窗口尺寸响应式。"
+    },
+    {
+      "title": "白与墨·陪伴记忆与候选审核·第九阶段",
+      "id": "b00e44c8fbda4eae9645a66f314f812a",
+      "stem": "第九阶段/陪伴记忆-Stitch原稿",
+      "cssWidth": 920,
+      "cssHeight": 640
+    },
+    {
+      "title": "白与墨·参考图与动作恢复·第九阶段",
+      "id": "f015021412894de192563c8dde0a31f3",
+      "stem": "第九阶段/素材维护-Stitch原稿",
+      "cssWidth": 920,
+      "cssHeight": 640
     }
   ],
   "localPreview": "data-dev/ui-design-20260918/白与墨-本地视觉预览.html",
@@ -214,7 +249,7 @@
       "回忆仍是12px竖排底导航、36px系统按钮宽和12px日期字，未通过设计核对"
     ]
   },
-  "updatedAt": "2026-10-01T06:10:58.393Z",
+  "updatedAt": "2026-10-04",
   "phase4": {
     "date": "2026-09-29",
     "implemented": [
@@ -283,5 +318,88 @@
     "codeReview": "Approved",
     "verification": "qa/stitch-phase6-20261001/acceptance.json",
     "compatibility": "仅Vue局部展示和互动入口，保留原业务调用；不修改Rust、Tk、JSON或个人运行数据"
+  },
+  "phase7": {
+    "pages": [
+      "创建与素材向导",
+      "独立提醒",
+      "到期提醒",
+      "快捷菜单与气泡"
+    ],
+    "evidence": "qa/stitch-phase7-20261004",
+    "date": "2026-10-04",
+    "visualReview": "PendingUserValidation",
+    "gallery": "第七阶段/设计与实现.html",
+    "allPagesCompleted": false,
+    "status": "ImplementedPendingUserVisualAndNativeValidation",
+    "screens": [
+      {
+        "title": "白与墨 · 创建宠物向导 · 920×640 (文案精修)",
+        "id": "6d6ce68f986046929d967eb7fb973f0e",
+        "stem": "第七阶段/创建宠物",
+        "status": "ImplementedWithLimitedVerification",
+        "notes": "按既有白墨冷蓝14px/36px控件规范续作；保留真实业务语义，窗口尺寸响应式。"
+      },
+      {
+        "title": "白与墨 · 独立提醒双窗口套件 (420×360 规范精修)",
+        "id": "c8daa44f41784af297e4db6172422632",
+        "stem": "第七阶段/独立提醒",
+        "status": "ImplementedWithLimitedVerification",
+        "notes": "按既有白墨冷蓝14px/36px控件规范续作；保留真实业务语义，窗口尺寸响应式。"
+      },
+      {
+        "title": "白与墨 · 快捷菜单与说话气泡组件设计稿",
+        "id": "146d442c279c4d7497ba1f124cea7eb4",
+        "stem": "第七阶段/菜单气泡",
+        "status": "ImplementedWithLimitedVerification",
+        "notes": "按既有白墨冷蓝14px/36px控件规范续作；保留真实业务语义，窗口尺寸响应式。"
+      }
+    ],
+    "verification": "qa/stitch-phase7-20261004/acceptance.json",
+    "nativeGallery": "qa/stitch-phase7-20261004/实际界面.html",
+    "codeReview": "P2FixedAndStaticallyReReviewed"
+  },
+  "phase8": {
+    "date": "2026-10-04",
+    "status": "ImplementedPendingUserVisualAndNativeValidation",
+    "pages": [
+      "设置与提醒历史分支",
+      "共享控件与弹层",
+      "聊天角色与外观",
+      "备份恢复"
+    ],
+    "screen": "6027b58eb9e642ec8a9b7bbdc563ada8",
+    "design": "第八阶段/弹窗组件-原稿.html",
+    "notes": "Stitch修改返回成功但下载仍是旧占位文案，未称最终稿；Vue使用真实业务标签，详见范围说明",
+    "scope": "第八阶段/实现范围与验收.md",
+    "verification": "qa/stitch-phase8-20261004/acceptance.json",
+    "actualGallery": "qa/stitch-phase8-20261004/实际界面.html",
+    "sourceFiles": [
+      "src-tauri-vue/src/stitch.css",
+      "src-tauri-vue/src/styles.css",
+      "src-tauri-vue/src/workbench.css",
+      "src-tauri-vue/src/apps/PanelApp.vue",
+      "src-tauri-vue/src/apps/ReminderWindow.vue",
+      "src-tauri-vue/src/components/AppSelect.vue",
+      "src-tauri-vue/src/components/ColorField.vue",
+      "src-tauri-vue/src/components/ConfirmDialog.vue",
+      "src-tauri-vue/src/components/DateTimePicker.vue",
+      "src-tauri-vue/src/components/FeedbackHost.vue",
+      "src-tauri-vue/src/components/ModalDialog.vue",
+      "src-tauri-vue/src/components/NumberField.vue",
+      "src-tauri-vue/src/components/StitchWindowBar.vue",
+      "src-tauri-vue/src/features/chat/chat-dialogs.css",
+      "src-tauri-vue/src/features/chat/ChatExperience.vue",
+      "src-tauri-vue/src/features/panel/appearance.css",
+      "src-tauri-vue/src/features/panel/data-management.css",
+      "src-tauri-vue/src/features/panel/DataManagementPanel.vue",
+      "src-tauri-vue/src/features/panel/secondary-workspaces.css",
+      "src-tauri-vue/src/features/panel/SettingsPage.vue",
+      "src-tauri-vue/src/features/reminders/ReminderManager.vue"
+    ],
+    "codeReview": "ApprovedWithRuntimeAndVisualValidationPending",
+    "visualReview": "PendingUserValidation",
+    "native": "Isolated startup and chat rendered; further Computer Use stopped by user Escape",
+    "allTkFunctionsComplete": false
   }
 }

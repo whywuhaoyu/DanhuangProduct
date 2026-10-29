@@ -241,10 +241,10 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
 
 <template>
   <button
-    class="date-time-picker-trigger"
+    class="date-time-picker-trigger stitch-ui date-time-picker-stitch"
     type="button"
     data-testid="date-time-picker-trigger"
-    :class="{ 'is-empty': !modelValue, 'date-time-picker-stitch': variant === 'stitch' }"
+    :class="{ 'is-empty': !modelValue }"
     :disabled="disabled"
     :aria-label="label ? label + '：' + valueLabel : valueLabel"
     :title="valueLabel"
@@ -259,8 +259,7 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
     <dialog
       :id="dialogId"
       ref="dialog"
-      class="date-time-picker-dialog"
-      :class="{ 'stitch-ui date-time-picker-stitch': variant === 'stitch' }"
+      class="date-time-picker-dialog stitch-ui date-time-picker-stitch"
       data-testid="date-time-picker-dialog"
       :aria-labelledby="`${dialogId}-title`"
       :aria-describedby="`${dialogId}-help`"
@@ -326,10 +325,8 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
 
 <style scoped>
 .date-time-picker-stitch { --text: var(--s-text, #202126); --muted: var(--s-muted, #60646c); --border: var(--s-line, #e5e7eb); --surface: var(--s-surface, #fff); --surface-soft: var(--s-hover, #f5f6f8); --primary: var(--s-accent, #3565d8); --primary-hover: var(--s-accent-hover, #2954b8); --faint: var(--s-muted, #60646c); }
-.date-time-picker-trigger.date-time-picker-stitch { height: 36px; font-size: 14px; }
-.date-time-picker-stitch .date-time-picker-day, .date-time-picker-stitch .date-time-picker-footer button, .date-time-picker-stitch .date-time-picker-month strong { font-size: 14px; }
 .date-time-picker-stitch .date-time-picker-day.is-selected, .date-time-picker-stitch .date-time-picker-footer .date-time-picker-confirm { color: #fff; background: var(--s-send, #3565d8); border-color: var(--s-send, #3565d8); }
-.date-time-picker-trigger { display: flex; width: 100%; height: 42px; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.date-time-picker-trigger { display: flex; width: 100%; height: 36px; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .date-time-picker-trigger > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .date-time-picker-trigger > svg { flex-shrink: 0; color: var(--muted); }
 .date-time-picker-trigger.is-empty { color: var(--muted); }
@@ -339,36 +336,36 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
 .date-time-picker-dialog[open] { display: flex; flex-direction: column; }
 .date-time-picker-dialog::backdrop { background: rgb(20 25 23 / .28); }
 .date-time-picker-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
-.date-time-picker-header h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.5; }
-.date-time-picker-header p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.date-time-picker-header h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 28px; }
+.date-time-picker-header p { margin: 3px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .date-time-picker-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px 12px; scrollbar-width: thin; }
 .date-time-picker-month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
-.date-time-picker-month strong { font-size: 13px; font-weight: 650; }
-.date-time-picker-icon { display: grid; flex-shrink: 0; width: 30px; height: 32px; place-items: center; padding: 0; border: 0; border-radius: 5px; color: var(--muted); background: transparent; cursor: pointer; }
+.date-time-picker-month strong { font-size: 14px; font-weight: 600; }
+.date-time-picker-icon { display: grid; flex-shrink: 0; width: 36px; height: 36px; place-items: center; padding: 0; border: 0; border-radius: 5px; color: var(--muted); background: transparent; cursor: pointer; }
 .date-time-picker-icon:hover:not(:disabled) { background: var(--surface-soft); color: var(--text); }
 .date-time-picker-calendar { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
-.date-time-picker-calendar th { height: 23px; padding: 0; color: var(--muted); font-size: 12px; font-weight: 500; text-align: center; }
-.date-time-picker-calendar td { height: 32px; padding: 0; text-align: center; }
-.date-time-picker-day { position: relative; display: block; width: 100%; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.date-time-picker-calendar th { height: 23px; padding: 0; color: var(--muted); font-size: 14px; font-weight: 500; text-align: center; }
+.date-time-picker-calendar td { height: 36px; padding: 0; text-align: center; }
+.date-time-picker-day { position: relative; display: block; width: 100%; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .date-time-picker-day.is-adjacent { color: var(--faint, var(--muted)); }
 .date-time-picker-day:hover:not(:disabled) { background: var(--surface-soft); border-color: var(--border); }
 .date-time-picker-day.is-today { border-color: var(--primary); }
 .date-time-picker-day.is-selected, .date-time-picker-day.is-selected:hover { color: var(--surface); border-color: var(--primary); background: var(--primary); font-weight: 700; }
 .date-time-picker-shortcuts { display: flex; gap: 6px; margin: 9px 0 12px; }
-.date-time-picker-shortcuts button { display: inline-flex; min-height: 32px; align-items: center; justify-content: center; gap: 4px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.date-time-picker-shortcuts button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 4px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
 .date-time-picker-shortcuts button:hover { border-color: var(--primary); color: var(--primary); }
 .date-time-picker-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 11px; border-top: 1px solid var(--border); }
-.date-time-picker-time > span { display: flex; align-items: center; gap: 5px; font-size: 12px; }
-.date-time-picker-time small { color: var(--muted); font-size: 12px; }
+.date-time-picker-time > span { display: flex; align-items: center; gap: 5px; font-size: 14px; }
+.date-time-picker-time small { color: var(--muted); font-size: 14px; }
 .date-time-picker-time-inputs { display: flex; align-items: center; gap: 6px; }
 .date-time-picker-time-inputs label > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.date-time-picker-time-inputs input { width: 40px; height: 34px; min-width: 0; padding: 3px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; }
+.date-time-picker-time-inputs input { width: 44px; height: 36px; min-width: 0; padding: 3px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; text-align: center; }
 .date-time-picker-time-inputs b { color: var(--muted); font-weight: 500; }
-.date-time-picker-selection { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.date-time-picker-error { margin: 8px 0 0; color: var(--danger); font-size: 12px; line-height: 1.6; }
+.date-time-picker-selection { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.date-time-picker-error { margin: 8px 0 0; color: var(--danger); font-size: 14px; line-height: 1.6; }
 .date-time-picker-footer { display: flex; flex-shrink: 0; align-items: center; gap: 7px; padding: 11px 14px; border-top: 1px solid var(--border); background: var(--surface); }
-.date-time-picker-footer button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 5px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
-.date-time-picker-footer .date-time-picker-clear { margin-right: auto; padding-left: 0; padding-right: 0; border-color: transparent; background: transparent; color: var(--muted); font-size: 12px; }
+.date-time-picker-footer button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 5px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.date-time-picker-footer .date-time-picker-clear { margin-right: auto; padding-left: 0; padding-right: 0; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; }
 .date-time-picker-footer .date-time-picker-confirm { border-color: var(--primary); background: var(--primary); color: var(--surface); }
 .date-time-picker-footer .date-time-picker-confirm:hover { border-color: var(--primary-hover); background: var(--primary-hover); }
 .date-time-picker-dialog button:disabled, .date-time-picker-dialog input:disabled { opacity: .45; cursor: not-allowed; }

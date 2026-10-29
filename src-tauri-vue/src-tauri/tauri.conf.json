@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "蛋黄桌宠",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "identifier": "com.danhuang.desktoppet",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -85,6 +85,7 @@
       },
       {
         "label": "reminder",
+        "decorations": false,
         "title": "桌宠提醒",
         "url": "index.html?window=reminder",
         "width": 560,

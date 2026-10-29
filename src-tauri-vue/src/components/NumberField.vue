@@ -13,7 +13,7 @@ function input(event: Event) {
 }
 </script>
 <template>
-  <div class="number-field">
+  <div class="number-field stitch-ui">
     <button type="button" :disabled="disabled || modelValue <= min" :aria-label="`减少${label}`" @click="set(modelValue - step)"><Minus :size="14" /></button>
     <input type="number" :value="modelValue" :min="min" :max="max" :step="step" :disabled="disabled" :aria-label="label" @input="input" @blur="emit('blur')" @keydown.enter.prevent />
     <button type="button" :disabled="disabled || modelValue >= max" :aria-label="`增加${label}`" @click="set(modelValue + step)"><Plus :size="14" /></button>
