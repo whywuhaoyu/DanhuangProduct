@@ -1,0 +1,98 @@
+/* 蛋黄桌宠统一设计令牌 (--dn-*) 与全局 Teleport 弹窗变量层 */
+:root {
+  --dn-page: var(--v4-page, #f5f7fa);
+  --dn-surface: var(--v4-surface, #edf1f5);
+  --dn-control: var(--v4-control, #ffffff);
+  --dn-text: var(--v4-text, #25313d);
+  --dn-muted: var(--v4-muted, #5f6d7b);
+  --dn-line: var(--v4-line, #d8e0e7);
+  --dn-hover: var(--v4-hover, #e8eef3);
+  --dn-primary: var(--v4-primary, #536b78);
+  --dn-on-primary: var(--v4-on-primary, #ffffff);
+  --dn-danger: #c84630;
+  --dn-danger-bg: #fdf1ee;
+  --dn-danger-line: #f5cdc5;
+  --dn-warning: #b45309;
+  --dn-warning-bg: #fef7e6;
+  --dn-success: #15803d;
+  --dn-success-bg: #ecf9f0;
+  --dn-radius-sm: 6px;
+  --dn-radius-md: var(--v4-control-radius, 10px);
+  --dn-radius-lg: var(--v4-section-radius, 18px);
+  --dn-font: var(--v4-font, Montserrat, "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
+}
+
+:root[data-theme="night"] {
+  --dn-danger: #ff6b72;
+  --dn-danger-bg: #351c20;
+  --dn-danger-line: #5b2b33;
+  --dn-warning: #fbbf24;
+  --dn-warning-bg: #332713;
+  --dn-success: #4ade80;
+  --dn-success-bg: #153121;
+}
+
+/* 保证内置 Teleport to="body" 的弹窗始终享有完整 v4 主题变量与正确全屏层级 */
+body > .modal-backdrop.stitch-ui {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  height: 100%;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 34%);
+  font-family: var(--dn-font);
+  color: var(--dn-text);
+  --s-text: var(--dn-text);
+  --s-muted: var(--dn-muted);
+  --s-line: var(--dn-line);
+  --s-hairline: var(--dn-line);
+  --s-accent: var(--dn-primary);
+  --s-accent-hover: var(--dn-primary);
+  --s-send: var(--dn-primary);
+  --s-send-text: var(--dn-on-primary);
+  --s-composer: var(--dn-control);
+  --s-surface: var(--dn-page);
+  --s-hover: var(--dn-hover);
+  --s-danger: var(--dn-danger);
+  --on-primary: var(--dn-on-primary);
+  --primary-soft: var(--dn-surface);
+}
+
+body > .modal-backdrop.stitch-ui > .modal-dialog {
+  border-radius: var(--dn-radius-lg);
+  background: var(--dn-page);
+  color: var(--dn-text);
+  border: 1px solid var(--dn-line);
+}
+
+body > .modal-backdrop.stitch-ui > .confirm-dialog {
+  border-radius: var(--dn-radius-lg);
+  max-width: 448px;
+  max-height: calc(100vh - 40px);
+  background: var(--dn-page);
+  color: var(--dn-text);
+  border: 1px solid var(--dn-line);
+}
+
+body > .modal-backdrop.stitch-ui .button {
+  min-height: 38px;
+  border-radius: var(--dn-radius-md);
+  padding: 0 16px;
+  font-family: var(--dn-font);
+}
+
+body > .modal-backdrop.stitch-ui .button.primary {
+  color: var(--dn-on-primary);
+  background: var(--dn-primary);
+  border-color: var(--dn-primary);
+}
+
+body > .modal-backdrop.stitch-ui .button.danger {
+  color: #fff;
+  background: var(--dn-danger);
+  border-color: var(--dn-danger);
+}

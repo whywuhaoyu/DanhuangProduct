@@ -128,14 +128,14 @@ onBeforeUnmount(() => { disposed = true; acceptedShowRequest = ++showRequest; re
 
 <style scoped>
 .speech-window { padding: 6px; width: max-content; }
-.speech-window .pet-speech { position: relative; top: auto; left: auto; transform: none; max-width: 268px; max-height: 440px; margin: 0; padding: 12px 16px; border: 1px solid var(--bubble-outline); border-radius: 10px; color: var(--bubble-text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 14px; line-height: 22px; background: var(--bubble-fill); box-shadow: none; }
+.speech-window .pet-speech { position: relative; top: auto; left: auto; transform: none; max-width: 268px; max-height: 440px; margin: 0; padding: 12px 16px; border: 1px solid var(--bubble-outline); border-radius: 10px; color: var(--bubble-text); font-family: var(--dn-font, var(--v4-font, "Segoe UI", "Microsoft YaHei UI", sans-serif)); font-size: 14px; line-height: 22px; background: var(--bubble-fill); box-shadow: none; }
 .speech-window .pet-speech > .speech-copy { display: grid; max-height: 396px; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 .speech-copy > span { grid-area: 1 / 1; }
 .speech-measure { visibility: hidden; }
 .speech-window.bubble-rounded .pet-speech { border-radius: 24px; }
 .speech-window.bubble-cloud .pet-speech { border-radius: 28px 24px 30px 20px; border-width: 2px; }
-.speech-window.bubble-thought .pet-speech { border-radius: 50%; padding: 16px 20px; }
-.speech-window.bubble-thought .pet-speech > i { border-radius: 50%; width: 6px; height: 6px; bottom: -8px; transform: none; border: 1px solid var(--bubble-outline); }
+.speech-window.bubble-thought .pet-speech { border-radius: 26px; padding: 12px 18px; }
+.speech-window.bubble-thought .pet-speech > i { border-radius: 50%; width: 7px; height: 7px; bottom: -10px; transform: none; border: 1px solid var(--bubble-outline); background: var(--bubble-fill); box-shadow: 7px 6px 0 -1px var(--bubble-fill), 7px 6px 0 0 var(--bubble-outline); }
 .speech-window.bubble-note .pet-speech { border-radius: 2px 2px 16px 2px; box-shadow: 2px 2px 0 var(--bubble-outline); }
 .speech-window.bubble-caption .pet-speech { border-radius: 4px; border-width: 0 0 0 5px; }
 .speech-window.bubble-comic .pet-speech { border-width: 2px; border-radius: 14px 8px 14px 4px; font-weight: 600; }

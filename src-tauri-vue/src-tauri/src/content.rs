@@ -1881,41 +1881,20 @@ fn read_json_file(path: PathBuf) -> Result<Value, String> {
 }
 
 pub(crate) fn default_clean_settings() -> Value {
-    json!({
-        "version": 1,
-        "current_pet_id": "",
-        "scale": 0.46,
-        "opacity": 1.0,
-        "animation_speed": 0.5,
-        "always_on_top": true,
-        "keep_on_screen": true,
-        "lock_size_across_monitors": true,
-        "bubble_style": "thought",
-        "bubble_fill": "#fffaf0",
-        "bubble_outline": "#d59a4d",
-        "bubble_text": "#473629",
-        "bubble_duration": 5.0,
-        "talk_enabled": true,
-        "talk_interval": 180.0,
-        "talk_after_interaction_delay": 0.8,
-        "roam_enabled": true,
-        "roam_interval": 22.0,
-        "roam_speed": 2.4,
-        "roam_distance": 180.0,
-        "roam_allow_center": false,
-        "roam_current_monitor_only": false,
-        "multi_monitor_roam": true,
-        "primary_monitor_edge_only": true,
-        "secondary_monitor_full_roam": true,
-        "drag_sensitivity": 0.9,
-        "inertia": 0.72,
-        "idle_action_interval": 45.0,
-        "panel_theme": "clear",
-        "panel_advanced": false,
-        "quick_menu_actions": [],
-        "ai_enabled": true,
-        "ai_fallback_enabled": true
-    })
+    let mut value = serde_json::to_value(crate::runtime::default_settings_summary())
+        .unwrap_or_else(|_| json!({}));
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("version".into(), json!(1));
+        obj.insert("current_pet_id".into(), json!(""));
+        obj.remove("roam_units_notice");
+        obj.remove("position_x");
+        obj.remove("position_y");
+        obj.remove("settings_order");
+        obj.remove("default_image_dir");
+        obj.remove("default_upload_dir");
+        obj.remove("default_export_dir");
+    }
+    value
 }
 
 pub fn story_summary_from_value(store: &RuntimeStore, value: &Value) -> StorySummary {

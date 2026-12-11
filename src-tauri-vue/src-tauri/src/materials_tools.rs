@@ -577,7 +577,11 @@ pub(crate) fn prepare(
     let mut registry = tickets()
         .lock()
         .map_err(|_| "素材候选暂时不可用".to_string())?;
-    registry.retain(|_, ticket| ticket.expires > Instant::now());
+    let now = Instant::now();
+    registry.retain(|_, ticket| {
+        ticket.expires > now
+            || (ticket.root != root && ticket.expires + Duration::from_secs(30) > now)
+    });
     let used = registry
         .values()
         .chain(pending.iter())

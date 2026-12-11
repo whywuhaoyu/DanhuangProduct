@@ -56,14 +56,16 @@ onBeforeUnmount(() => previouslyFocused?.focus());
 </script>
 
 <template>
-  <div class="modal-backdrop stitch-ui" role="presentation" @click.self="close">
-    <section ref="dialog" class="modal-dialog" :class="{ wide }" tabindex="-1" role="dialog" aria-modal="true" :aria-labelledby="`${dialogId}-title`" :aria-describedby="description ? `${dialogId}-description` : undefined" @keydown="handleKeydown">
-      <header class="modal-dialog-header">
-        <div><h2 :id="`${dialogId}-title`"><slot name="title">{{ title }}</slot></h2><p v-if="description" :id="`${dialogId}-description`">{{ description }}</p></div>
-        <button ref="closeButton" class="icon-button subtle" type="button" title="关闭" :disabled="busy" @click="close"><X :size="17" /></button>
-      </header>
-      <div class="modal-dialog-body"><slot /></div>
-      <footer v-if="$slots.footer" class="modal-dialog-footer"><slot name="footer" /></footer>
-    </section>
-  </div>
+  <Teleport to="body">
+    <div class="modal-backdrop stitch-ui" v-bind="$attrs" role="presentation" @click.self="close">
+      <section ref="dialog" class="modal-dialog" :class="{ wide }" tabindex="-1" role="dialog" aria-modal="true" :aria-labelledby="`${dialogId}-title`" :aria-describedby="description ? `${dialogId}-description` : undefined" @keydown="handleKeydown">
+        <header class="modal-dialog-header">
+          <div><h2 :id="`${dialogId}-title`"><slot name="title">{{ title }}</slot></h2><p v-if="description" :id="`${dialogId}-description`">{{ description }}</p></div>
+          <button ref="closeButton" class="icon-button subtle" type="button" title="关闭" :disabled="busy" @click="close"><X :size="17" /></button>
+        </header>
+        <div class="modal-dialog-body"><slot /></div>
+        <footer v-if="$slots.footer" class="modal-dialog-footer"><slot name="footer" /></footer>
+      </section>
+    </div>
+  </Teleport>
 </template>

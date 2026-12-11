@@ -51,18 +51,20 @@ onBeforeUnmount(() => previouslyFocused?.focus());
 </script>
 
 <template>
-  <div class="modal-backdrop stitch-ui" role="presentation" @click.self="cancel">
-    <section ref="dialog" class="confirm-dialog" role="alertdialog" aria-modal="true" :aria-labelledby="`${dialogId}-title`" :aria-describedby="`${dialogId}-description`" @keydown="handleKeydown">
-      <header>
-        <span class="confirm-dialog-icon" :class="{ danger }"><AlertTriangle :size="20" /></span>
-        <div><h2 :id="`${dialogId}-title`">{{ title }}</h2><p :id="`${dialogId}-description`">{{ description }}</p></div>
-        <button class="icon-button subtle" type="button" title="取消" :disabled="busy" @click="cancel"><X :size="17" /></button>
-      </header>
-      <div v-if="$slots.default" class="confirm-dialog-body"><slot /></div>
-      <footer>
-        <button ref="cancelButton" class="button ghost" type="button" :disabled="busy" @click="cancel">取消</button>
-        <button class="button" :class="danger ? 'danger' : 'primary'" type="button" :disabled="busy" @click="$emit('confirm')">{{ busy ? "处理中..." : confirmLabel }}</button>
-      </footer>
-    </section>
-  </div>
+  <Teleport to="body">
+    <div class="modal-backdrop stitch-ui" v-bind="$attrs" role="presentation" @click.self="cancel">
+      <section ref="dialog" class="confirm-dialog" role="alertdialog" aria-modal="true" :aria-labelledby="`${dialogId}-title`" :aria-describedby="`${dialogId}-description`" @keydown="handleKeydown">
+        <header>
+          <span class="confirm-dialog-icon" :class="{ danger }"><AlertTriangle :size="20" /></span>
+          <div><h2 :id="`${dialogId}-title`">{{ title }}</h2><p :id="`${dialogId}-description`">{{ description }}</p></div>
+          <button class="icon-button subtle" type="button" title="取消" :disabled="busy" @click="cancel"><X :size="17" /></button>
+        </header>
+        <div v-if="$slots.default" class="confirm-dialog-body"><slot /></div>
+        <footer>
+          <button ref="cancelButton" class="button ghost" type="button" :disabled="busy" @click="cancel">取消</button>
+          <button class="button" :class="danger ? 'danger' : 'primary'" type="button" :disabled="busy" @click="$emit('confirm')">{{ busy ? "处理中..." : confirmLabel }}</button>
+        </footer>
+      </section>
+    </div>
+  </Teleport>
 </template>

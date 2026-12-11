@@ -141,10 +141,16 @@ impl RuntimeStore {
             });
         }
         if root.exists() {
-            return Err("本机运行目录缺少必要文件，请检查原有数据后重试。".to_string());
+            let is_empty = fs::read_dir(&root)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(false);
+            if !is_empty {
+                return Err("本机运行目录缺少必要文件，请检查原有数据后重试。".to_string());
+            }
+        } else {
+            fs::create_dir_all(&app_data).map_err(|_| "无法准备本机应用数据目录".to_string())?;
+            fs::create_dir(&root).map_err(|_| "无法创建首次运行目录，请重新读取后重试".to_string())?;
         }
-        fs::create_dir_all(&app_data).map_err(|_| "无法准备本机应用数据目录".to_string())?;
-        fs::create_dir(&root).map_err(|_| "无法创建首次运行目录，请重新读取后重试".to_string())?;
         write_json_file(
             &root.join(SETTINGS_FILE),
             &crate::content::default_clean_settings(),
@@ -301,71 +307,72 @@ impl RuntimeStore {
 
     pub fn settings_summary(&self) -> Result<SettingsSummary, String> {
         let settings = self.settings_value()?;
+        let defaults = default_settings_summary();
         let roam = read_roam_units(&settings);
         Ok(SettingsSummary {
-            scale: number_value(&settings, "scale", 0.46).clamp(0.2, 1.5),
-            opacity: number_value(&settings, "opacity", 1.0).clamp(0.2, 1.0),
-            animation_speed: number_value(&settings, "animation_speed", 0.5).clamp(0.2, 3.0),
-            always_on_top: bool_value(&settings, "always_on_top", true),
-            keep_on_screen: bool_value(&settings, "keep_on_screen", true),
-            lock_size_across_monitors: bool_value(&settings, "lock_size_across_monitors", true),
-            bubble_style: string_value(&settings, "bubble_style", "thought"),
-            bubble_fill: color_value(&settings, "bubble_fill", "#fffaf0"),
-            bubble_outline: color_value(&settings, "bubble_outline", "#d59a4d"),
-            bubble_text: color_value(&settings, "bubble_text", "#473629"),
-            bubble_duration: number_value(&settings, "bubble_duration", 5.0).clamp(1.5, 20.0),
-            talk_enabled: bool_value(&settings, "talk_enabled", true),
-            talk_interval: number_value(&settings, "talk_interval", 180.0).clamp(15.0, 3600.0),
+            scale: number_value(&settings, "scale", defaults.scale).clamp(0.2, 1.5),
+            opacity: number_value(&settings, "opacity", defaults.opacity).clamp(0.2, 1.0),
+            animation_speed: number_value(&settings, "animation_speed", defaults.animation_speed).clamp(0.2, 3.0),
+            always_on_top: bool_value(&settings, "always_on_top", defaults.always_on_top),
+            keep_on_screen: bool_value(&settings, "keep_on_screen", defaults.keep_on_screen),
+            lock_size_across_monitors: bool_value(&settings, "lock_size_across_monitors", defaults.lock_size_across_monitors),
+            bubble_style: string_value(&settings, "bubble_style", &defaults.bubble_style),
+            bubble_fill: color_value(&settings, "bubble_fill", &defaults.bubble_fill),
+            bubble_outline: color_value(&settings, "bubble_outline", &defaults.bubble_outline),
+            bubble_text: color_value(&settings, "bubble_text", &defaults.bubble_text),
+            bubble_duration: number_value(&settings, "bubble_duration", defaults.bubble_duration).clamp(1.5, 20.0),
+            talk_enabled: bool_value(&settings, "talk_enabled", defaults.talk_enabled),
+            talk_interval: number_value(&settings, "talk_interval", defaults.talk_interval).clamp(15.0, 3600.0),
             talk_after_interaction_delay: number_value(
                 &settings,
                 "talk_after_interaction_delay",
-                0.8,
+                defaults.talk_after_interaction_delay,
             )
             .clamp(0.0, 120.0),
-            roam_enabled: bool_value(&settings, "roam_enabled", true),
-            roam_interval: number_value(&settings, "roam_interval", 22.0).clamp(3.0, 600.0),
+            roam_enabled: bool_value(&settings, "roam_enabled", defaults.roam_enabled),
+            roam_interval: number_value(&settings, "roam_interval", defaults.roam_interval).clamp(3.0, 600.0),
             roam_speed: roam.speed,
             roam_distance: roam.distance,
             roam_units_version: if roam.unit == "unknown" { 0 } else { 2 },
             roam_distance_unit: roam.unit.into(),
             roam_units_notice: roam.notice.into(),
-            roam_allow_center: bool_value(&settings, "roam_allow_center", false),
-            roam_current_monitor_only: bool_value(&settings, "roam_current_monitor_only", false),
-            multi_monitor_roam: bool_value(&settings, "multi_monitor_roam", true),
-            primary_monitor_edge_only: bool_value(&settings, "primary_monitor_edge_only", true),
-            secondary_monitor_full_roam: bool_value(&settings, "secondary_monitor_full_roam", true),
-            drag_sensitivity: number_value(&settings, "drag_sensitivity", 0.9).clamp(0.2, 2.0),
-            inertia: number_value(&settings, "inertia", 0.72).clamp(0.0, 1.0),
-            idle_action_interval: number_value(&settings, "idle_action_interval", 45.0)
+            roam_allow_center: bool_value(&settings, "roam_allow_center", defaults.roam_allow_center),
+            roam_current_monitor_only: bool_value(&settings, "roam_current_monitor_only", defaults.roam_current_monitor_only),
+            multi_monitor_roam: bool_value(&settings, "multi_monitor_roam", defaults.multi_monitor_roam),
+            primary_monitor_edge_only: bool_value(&settings, "primary_monitor_edge_only", defaults.primary_monitor_edge_only),
+            secondary_monitor_full_roam: bool_value(&settings, "secondary_monitor_full_roam", defaults.secondary_monitor_full_roam),
+            drag_sensitivity: number_value(&settings, "drag_sensitivity", defaults.drag_sensitivity).clamp(0.2, 2.0),
+            inertia: number_value(&settings, "inertia", defaults.inertia).clamp(0.0, 1.0),
+            idle_action_interval: number_value(&settings, "idle_action_interval", defaults.idle_action_interval)
                 .clamp(3.0, 1200.0),
-            panel_theme: string_value(&settings, "panel_theme", "clear"),
-            panel_navigation: match string_value(&settings, "panel_navigation", "top").as_str() {
+            panel_theme: string_value(&settings, "panel_theme", &defaults.panel_theme),
+            panel_navigation: match string_value(&settings, "panel_navigation", &defaults.panel_navigation).as_str() {
                 "left" => "left".to_string(),
                 "bottom" => "bottom".to_string(),
                 _ => "top".to_string(),
             },
-            panel_minimal: bool_value(&settings, "panel_minimal", false),
-            panel_font: match string_value(&settings, "panel_font", "default").as_str() {
+            panel_minimal: bool_value(&settings, "panel_minimal", defaults.panel_minimal),
+            panel_font: match string_value(&settings, "panel_font", &defaults.panel_font).as_str() {
                 "system" => "system", "serif" => "serif", _ => "default",
             }.to_string(),
-            panel_font_scale: number_value(&settings, "panel_font_scale", 1.0).clamp(0.8, 1.4),
-            panel_corner: number_value(&settings, "panel_corner", -1.0).clamp(-1.0, 32.0),
-            panel_border: match string_value(&settings, "panel_border", "soft").as_str() {
+            panel_font_scale: number_value(&settings, "panel_font_scale", defaults.panel_font_scale).clamp(0.8, 1.4),
+            panel_corner: number_value(&settings, "panel_corner", defaults.panel_corner).clamp(-1.0, 32.0),
+            panel_border: match string_value(&settings, "panel_border", &defaults.panel_border).as_str() {
                 "clear" => "clear", "none" => "none", _ => "soft",
             }.to_string(),
-            panel_background: string_value(&settings, "panel_background", ""),
-            panel_background_opacity: number_value(&settings, "panel_background_opacity", 0.24).clamp(0.0, 1.0),
+            panel_background: string_value(&settings, "panel_background", &defaults.panel_background),
+            panel_background_opacity: number_value(&settings, "panel_background_opacity", defaults.panel_background_opacity).clamp(0.0, 1.0),
             settings_order: settings.get("settings_order").and_then(|value| serde_json::from_value(value.clone()).ok()).filter(valid_settings_order).unwrap_or_default(),
-            panel_advanced: bool_value(&settings, "panel_advanced", false),
-            panel_pinned: bool_value(&settings, "panel_pinned", false),
-            default_image_dir: string_value(&settings, "default_image_dir", ""),
-            default_upload_dir: string_value(&settings, "default_upload_dir", ""),
-            default_export_dir: string_value(&settings, "default_export_dir", ""),
+            panel_advanced: bool_value(&settings, "panel_advanced", defaults.panel_advanced),
+            panel_pinned: bool_value(&settings, "panel_pinned", defaults.panel_pinned),
+            default_image_dir: string_value(&settings, "default_image_dir", &defaults.default_image_dir),
+            default_upload_dir: string_value(&settings, "default_upload_dir", &defaults.default_upload_dir),
+            default_export_dir: string_value(&settings, "default_export_dir", &defaults.default_export_dir),
             quick_menu_actions: string_array(&settings, "quick_menu_actions"),
             position_x: integer_value(&settings, "position_x"),
             position_y: integer_value(&settings, "position_y"),
-            ai_enabled: bool_value(&settings, "ai_enabled", true),
-            ai_fallback_enabled: bool_value(&settings, "ai_fallback_enabled", true),
+            ai_enabled: bool_value(&settings, "ai_enabled", defaults.ai_enabled),
+            ai_fallback_enabled: bool_value(&settings, "ai_fallback_enabled", defaults.ai_fallback_enabled),
         })
     }
 
@@ -1534,6 +1541,60 @@ fn valid_roam_units(speed: f64, distance: f64, unit: &str) -> bool {
             "px" => (30.0..=1200.0).contains(&distance),
             _ => false,
         }
+}
+
+pub fn default_settings_summary() -> SettingsSummary {
+    SettingsSummary {
+        scale: 0.5,
+        opacity: 1.0,
+        animation_speed: 0.7,
+        always_on_top: true,
+        keep_on_screen: true,
+        lock_size_across_monitors: true,
+        bubble_style: "thought".to_string(),
+        bubble_fill: "#fffaf0".to_string(),
+        bubble_outline: "#d59a4d".to_string(),
+        bubble_text: "#473629".to_string(),
+        bubble_duration: 5.0,
+        talk_enabled: true,
+        talk_interval: 120.0,
+        talk_after_interaction_delay: 18.0,
+        roam_enabled: true,
+        roam_interval: 28.0,
+        roam_speed: 115.0,
+        roam_distance: 0.55,
+        roam_units_version: 2,
+        roam_distance_unit: "screen_fraction".to_string(),
+        roam_units_notice: String::new(),
+        roam_allow_center: false,
+        roam_current_monitor_only: false,
+        multi_monitor_roam: true,
+        primary_monitor_edge_only: true,
+        secondary_monitor_full_roam: true,
+        drag_sensitivity: 0.85,
+        inertia: 0.65,
+        idle_action_interval: 35.0,
+        panel_theme: "clear".to_string(),
+        panel_navigation: "top".to_string(),
+        panel_minimal: false,
+        panel_font: "default".to_string(),
+        panel_font_scale: 1.0,
+        panel_corner: -1.0,
+        panel_border: "soft".to_string(),
+        panel_background: String::new(),
+        panel_background_opacity: 0.24,
+        settings_order: crate::models::SettingsOrder::default(),
+        panel_advanced: false,
+        panel_pinned: false,
+        default_image_dir: String::new(),
+        default_upload_dir: String::new(),
+        default_export_dir: String::new(),
+        quick_menu_actions: Vec::new(),
+        position_x: None,
+        position_y: None,
+        ai_enabled: true,
+        ai_fallback_enabled: true,
+    }
 }
 
 // 只解释旧配置，不在读取时回写；保存巡游设置时才写入明确的 v2 单位。

@@ -1,6 +1,6 @@
 use crate::models::{PetWindowRegion, SettingsSummary, WindowState};
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position};
 
 pub fn show_window(app: &AppHandle, label: &str, focus: bool) -> Result<(), String> {
@@ -278,6 +278,23 @@ pub fn show_butterfly(app: &AppHandle, direction: &str) -> Result<(), String> {
     .map_err(|_| "无法启动追蝴蝶动作".to_string())
 }
 
+#[cfg(windows)]
+fn physical_cursor_pos() -> Option<(i32, i32)> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut pt = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut pt) } != 0 {
+        Some((pt.x, pt.y))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn physical_cursor_pos() -> Option<(i32, i32)> {
+    None
+}
+
 pub fn show_quick_menu(app: &AppHandle, screen_x: i32, screen_y: i32) -> Result<(), String> {
     let menu = app
         .get_webview_window("quick-menu")
@@ -288,23 +305,30 @@ pub fn show_quick_menu(app: &AppHandle, screen_x: i32, screen_y: i32) -> Result<
     menu.set_shadow(false).map_err(|err| err.to_string())?;
     let menu_size = menu.outer_size().map_err(|err| err.to_string())?;
     let monitors = pet.available_monitors().map_err(|err| err.to_string())?;
+    // Windows 下使用 Win32 GetCursorPos 获取真实物理指针坐标，彻底根治 125%/150% DPI 缩放错位。
+    let (anchor_x, anchor_y) = physical_cursor_pos().unwrap_or((screen_x, screen_y));
     let target_monitor = monitors.iter().find(|monitor| {
         let position = monitor.position();
         let size = monitor.size();
-        screen_x >= position.x
-            && screen_x < position.x + size.width as i32
-            && screen_y >= position.y
-            && screen_y < position.y + size.height as i32
-    });
+        anchor_x >= position.x
+            && anchor_x < position.x + size.width as i32
+            && anchor_y >= position.y
+            && anchor_y < position.y + size.height as i32
+    }).or_else(|| monitors.first());
 
-    let (mut x, mut y) = (screen_x + 10, screen_y + 10);
+    let (mut x, mut y) = (anchor_x + 10, anchor_y + 10);
     if let Some(monitor) = target_monitor {
-        let position = monitor.position();
-        let size = monitor.size();
-        let max_x = position.x + size.width as i32 - menu_size.width as i32 - 8;
-        let max_y = position.y + size.height as i32 - menu_size.height as i32 - 8;
-        x = x.clamp(position.x + 8, max_x.max(position.x + 8));
-        y = y.clamp(position.y + 8, max_y.max(position.y + 8));
+        let area = monitor.work_area();
+        let max_x = area.position.x + area.size.width as i32 - menu_size.width as i32 - 8;
+        let max_y = area.position.y + area.size.height as i32 - menu_size.height as i32 - 8;
+        if x > max_x {
+            x = anchor_x - menu_size.width as i32 - 10;
+        }
+        if y > max_y {
+            y = anchor_y - menu_size.height as i32 - 10;
+        }
+        x = x.clamp(area.position.x + 8, max_x.max(area.position.x + 8));
+        y = y.clamp(area.position.y + 8, max_y.max(area.position.y + 8));
     }
 
     menu.set_position(Position::Physical(PhysicalPosition::new(x, y)))
@@ -352,20 +376,26 @@ pub fn update_pet_titles(app: &AppHandle, pet_name: &str) {
 
 pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let show_panel = MenuItem::with_id(app, "show-panel", "打开控制面板", true, None::<&str>)?;
-    let show_chat_item = MenuItem::with_id(app, "show-chat", "和桌宠说说话", true, None::<&str>)?;
-    let show_pet = MenuItem::with_id(app, "show-pet", "显示桌宠", true, None::<&str>)?;
-    let hide_pet = MenuItem::with_id(app, "hide-pet", "隐藏桌宠", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出蛋黄桌宠", true, None::<&str>)?;
-    let menu = Menu::with_items(
-        app,
-        &[&show_panel, &show_chat_item, &show_pet, &hide_pet, &quit],
-    )?;
+    let show_chat_item = MenuItem::with_id(app, "show-chat", "和伙伴说说话", true, None::<&str>)?;
+    let toggle_pet = MenuItem::with_id(app, "toggle-pet", "显示 / 隐藏桌宠", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "安全退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_panel, &show_chat_item, &toggle_pet, &quit])?;
     let icon = app.default_window_icon().cloned();
 
     let mut builder = TrayIconBuilder::new()
-        .tooltip("蛋黄桌宠")
+        .tooltip("桌面陪伴伙伴")
         .menu(&menu)
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let _ = show_window(tray.app_handle(), "main", true);
+            }
+        })
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show-panel" => {
                 let _ = show_window(app, "main", true);
@@ -373,11 +403,16 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             "show-chat" => {
                 let _ = show_chat(app);
             }
-            "show-pet" => {
-                let _ = show_window(app, "pet", false);
-            }
-            "hide-pet" => {
-                let _ = hide_window(app, "pet");
+            "toggle-pet" => {
+                let visible = app
+                    .get_webview_window("pet")
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(false);
+                if visible {
+                    let _ = hide_window(app, "pet");
+                } else {
+                    let _ = show_window(app, "pet", false);
+                }
             }
             "quit" => crate::lifecycle::quit_from_tray(app),
             _ => {}

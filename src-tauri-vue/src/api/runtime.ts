@@ -109,10 +109,10 @@ const companion: CompanionSummary = {
   manual_actions: 25,
 };
 
-const settings: SettingsSummary = {
-  scale: 0.72,
+const defaultPreviewSettings: SettingsSummary = {
+  scale: 0.5,
   opacity: 1,
-  animation_speed: 1,
+  animation_speed: 0.7,
   always_on_top: true,
   keep_on_screen: true,
   lock_size_across_monitors: true,
@@ -122,11 +122,10 @@ const settings: SettingsSummary = {
   bubble_text: "#473629",
   bubble_duration: 5,
   talk_enabled: true,
-  talk_interval: 180,
-  // 浏览器预览沿用桌宠默认的互动静默时长，避免预览与桌面端行为相反。
-  talk_after_interaction_delay: 20,
+  talk_interval: 120,
+  talk_after_interaction_delay: 18,
   roam_enabled: true,
-  roam_interval: 22,
+  roam_interval: 28,
   roam_speed: 115,
   roam_distance: 0.55,
   roam_units_version: 2,
@@ -137,9 +136,9 @@ const settings: SettingsSummary = {
   multi_monitor_roam: true,
   primary_monitor_edge_only: true,
   secondary_monitor_full_roam: true,
-  drag_sensitivity: 0.9,
-  inertia: 0.72,
-  idle_action_interval: 45,
+  drag_sensitivity: 0.85,
+  inertia: 0.65,
+  idle_action_interval: 35,
   panel_theme: "clear",
   panel_font: "default",
   panel_font_scale: 1,
@@ -155,11 +154,16 @@ const settings: SettingsSummary = {
   default_image_dir: "",
   default_upload_dir: "",
   default_export_dir: "",
-  quick_menu_actions: ["waving", "jumping", "sleeping", "rolling"],
+  quick_menu_actions: [],
   position_x: null,
   position_y: null,
   ai_enabled: true,
   ai_fallback_enabled: true,
+};
+
+const settings: SettingsSummary = {
+  ...defaultPreviewSettings,
+  quick_menu_actions: ["waving", "jumping", "sleeping", "rolling"],
 };
 
 let currentPetId = pets[0].id;
@@ -354,6 +358,9 @@ function nowText() {
 export const runtimeApi = {
   async getRuntimeSummary(): Promise<RuntimeSummary> {
     return isTauri() ? invoke("get_runtime_summary") : mockSummary();
+  },
+  async getDefaultSettings(): Promise<SettingsSummary> {
+    return isTauri() ? invoke("get_default_settings") : { ...defaultPreviewSettings, quick_menu_actions: [] };
   },
   async getPetManifest(petId?: string): Promise<PetManifest> {
     return isTauri() ? invoke("get_pet_manifest", { petId: petId || null }) : mockManifest(petId);

@@ -20,12 +20,63 @@ const props = withDefaults(
 type HitRegion = { x: number; y: number; width: number; height: number };
 const emit = defineEmits<{ finished: [actionId: string]; shape: [regions: HitRegion[]] }>();
 const decodedAssets = new Map<string, HTMLImageElement>();
+const shapeCache = new Map<string, HitRegion[]>();
+const HIT_BLOCK = 6;
 let shapeRevision = 0;
+
+function computeCoarseRegions(image: HTMLImageElement, frameIndex: number, row: number, cellW: number, cellH: number, scale: number): HitRegion[] {
+  const width = Math.max(1, Math.ceil(cellW * scale));
+  const height = Math.max(1, Math.ceil(cellH * scale));
+  const cols = Math.max(1, Math.ceil(width / HIT_BLOCK));
+  const rows = Math.max(1, Math.ceil(height / HIT_BLOCK));
+  const canvas = document.createElement("canvas");
+  canvas.width = cols;
+  canvas.height = rows;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return [{ x: 0, y: 0, width, height }];
+  context.imageSmoothingEnabled = false;
+  context.drawImage(image, frameIndex * cellW, row * cellH, cellW, cellH, 0, 0, cols, rows);
+  const pixels = context.getImageData(0, 0, cols, rows).data;
+  const regions: HitRegion[] = [];
+  let previous = new Map<string, HitRegion>();
+  for (let r = 0; r < rows; r++) {
+    const current = new Map<string, HitRegion>();
+    for (let c = 0; c < cols;) {
+      if (pixels[(r * cols + c) * 4 + 3] < 16) { c++; continue; }
+      const start = c++;
+      while (c < cols && pixels[(r * cols + c) * 4 + 3] >= 16) c++;
+      const rx = start * HIT_BLOCK;
+      const rw = Math.min(width - rx, (c - start) * HIT_BLOCK);
+      const ry = r * HIT_BLOCK;
+      const rh = Math.min(height - ry, HIT_BLOCK);
+      const key = `${rx}:${rw}`;
+      const old = previous.get(key);
+      if (old) {
+        old.height = Math.min(height - old.y, old.height + rh);
+        current.set(key, old);
+      } else {
+        const region = { x: rx, y: ry, width: rw, height: rh };
+        regions.push(region);
+        current.set(key, region);
+      }
+    }
+    previous = current;
+  }
+  return regions.length ? regions : [{ x: 0, y: 0, width, height }];
+}
 
 async function updateShape() {
   if (!props.alphaHitTest || !assetUrl.value) return;
   const revision = ++shapeRevision;
   const url = assetUrl.value;
+  const row = action.value.row ?? 0;
+  const qScale = Math.round(props.scale * 50) / 50;
+  const cacheKey = `${url}|${action.value.id}|${row}|${frame.value}|${qScale}`;
+  const cached = shapeCache.get(cacheKey);
+  if (cached) {
+    emit("shape", cached);
+    return;
+  }
   let image = decodedAssets.get(url);
   try {
     if (!image) {
@@ -35,37 +86,27 @@ async function updateShape() {
       decodedAssets.set(url, image);
     }
     if (revision !== shapeRevision) return;
-    const width = Math.max(1, Math.ceil(props.manifest.cell_width * props.scale));
-    const height = Math.max(1, Math.ceil(props.manifest.cell_height * props.scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width; canvas.height = height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-    context.drawImage(image, frame.value * props.manifest.cell_width, (action.value.row ?? 0) * props.manifest.cell_height, props.manifest.cell_width, props.manifest.cell_height, 0, 0, width, height);
-    const pixels = context.getImageData(0, 0, width, height).data;
-    const regions: HitRegion[] = [];
-    let previous = new Map<string, HitRegion>();
-    for (let y = 0; y < height; y++) {
-      const current = new Map<string, HitRegion>();
-      for (let x = 0; x < width;) {
-        if (pixels[(y * width + x) * 4 + 3] < 24) { x++; continue; }
-        const start = x++;
-        while (x < width && pixels[(y * width + x) * 4 + 3] >= 24) x++;
-        const key = `${start}:${x - start}`;
-        const old = previous.get(key);
-        const region = old ?? { x: start, y, width: x - start, height: 0 };
-        region.height++;
-        if (!old) regions.push(region);
-        current.set(key, region);
-      }
-      previous = current;
-    }
-    // Blank or corrupt frames keep a reachable recovery area instead of disappearing.
-    emit("shape", regions.length ? regions : [{ x: 0, y: 0, width, height }]);
+    const regions = computeCoarseRegions(
+      image,
+      frame.value,
+      row,
+      props.manifest.cell_width,
+      props.manifest.cell_height,
+      props.scale,
+    );
+    if (shapeCache.size > 400) shapeCache.clear();
+    shapeCache.set(cacheKey, regions);
+    emit("shape", regions);
   } catch {
-    emit("shape", [{ x: 0, y: 0, width: Math.ceil(props.manifest.cell_width * props.scale), height: Math.ceil(props.manifest.cell_height * props.scale) }]);
+    emit("shape", [{
+      x: 0,
+      y: 0,
+      width: Math.ceil(props.manifest.cell_width * props.scale),
+      height: Math.ceil(props.manifest.cell_height * props.scale),
+    }]);
   }
 }
+
 const assetCache = new Map<string, string>();
 const assetUrl = ref("");
 const frame = ref(0);
@@ -76,12 +117,10 @@ let loadToken = 0;
 let assetManifest: PetManifest | null = null;
 
 const action = computed<ActionSpec>(() => {
-  const requested = props.manifest.actions.find(
-    (item) => item.id === props.actionId && item.playable,
-  );
+  const requested = props.manifest.actions.find(item => item.id === props.actionId && item.playable);
   return (
     requested ??
-    props.manifest.actions.find((item) => item.id === "idle" && item.playable) ??
+    props.manifest.actions.find(item => item.id === "idle" && item.playable) ??
     props.manifest.actions[0]
   );
 });
@@ -120,9 +159,13 @@ function scheduleFrame() {
   frameTimer = window.setTimeout(() => {
     const next = frame.value + 1;
     if (next >= Math.max(1, current.frame_count)) {
+      if (!props.loop && !isContinuousAction(current.id)) {
+        // 非循环动作停在末帧先通知宿主切换，彻底消除末帧闪回第 0 帧
+        emit("finished", current.id);
+        return;
+      }
       frame.value = 0;
       emit("finished", current.id);
-      if (!props.loop && !isContinuousAction(current.id)) return;
     } else {
       frame.value = next;
     }
@@ -140,6 +183,7 @@ async function loadActionAsset() {
   if (assetManifest !== props.manifest) {
     assetCache.clear();
     decodedAssets.clear();
+    shapeCache.clear();
     assetManifest = props.manifest;
   }
   frame.value = 0;
@@ -175,12 +219,10 @@ async function loadActionAsset() {
   }
 }
 
-watch(
-  () => [props.actionId, props.manifest, props.speed],
-  loadActionAsset,
-  { immediate: true },
-);
-
+watch(() => [props.actionId, props.manifest], loadActionAsset, { immediate: true });
+watch(() => props.speed, () => {
+  if (!loading.value) scheduleFrame();
+});
 watch(() => [assetUrl.value, frame.value, props.scale, action.value], updateShape, { flush: "post" });
 onBeforeUnmount(() => { shapeRevision++; loadToken++; stopTimer(); });
 </script>
@@ -189,20 +231,19 @@ onBeforeUnmount(() => { shapeRevision++; loadToken++; stopTimer(); });
   <div
     class="sprite-stage"
     :style="stageStyle"
-    :title="loadError ? '素材未加载，可点击重试' : action.label"
+    :aria-label="`${manifest.pet.display_name} - ${action.label}`"
   >
-    <div v-if="assetUrl" class="sprite-frame" :style="spriteStyle" />
+    <div v-if="assetUrl" class="sprite-canvas" :style="spriteStyle" />
     <button
       v-else
-      class="sprite-recovery"
+      class="sprite-fallback"
       type="button"
-      :disabled="loading || !action.asset_path"
-      :aria-label="recoveryLabel"
+      :title="loadError || recoveryLabel"
       @click="loadActionAsset"
     >
-      <ImageOff :size="22" aria-hidden="true" />
+      <ImageOff v-if="loadError" :size="18" />
+      <RefreshCw v-else :size="18" :class="{ spinning: loading }" />
       <span>{{ recoveryLabel }}</span>
-      <RefreshCw v-if="loadError" :size="14" aria-hidden="true" />
     </button>
   </div>
 </template>

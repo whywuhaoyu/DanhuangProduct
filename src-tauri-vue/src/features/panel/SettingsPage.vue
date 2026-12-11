@@ -150,28 +150,40 @@ function cancelPreviewOnLeave() {
   void stopPreview().catch(() => { console.warn("气泡预览未能主动取消，将按显示时长结束。"); });
 }
 watch(() => props.active, active => { if (active === false && props.mode === "appearance") cancelPreviewOnLeave(); });
+const canonicalDefaults = ref<SettingsSummary | null>(null);
 const defaultsOptions = {
-  theme: { label: "界面配色", description: "将界面配色恢复为清透工作台。", values: { panel_theme: "clear" } },
-  navigation: { label: "导航位置", description: "将导航恢复到窗口顶部，保留设置目录的排列顺序。", values: { panel_navigation: "top" } },
-  typography: { label: "字体与字号", description: "将普通窗口和弹窗的界面字体、字号恢复为默认字体和 100%。", values: { panel_font: "default", panel_font_scale: 1 } },
-  corners: { label: "界面圆角", description: "将普通窗口、弹窗和控件圆角恢复为各自的默认外观。", values: { panel_corner: -1 } },
-  borders: { label: "界面边框", description: "将普通窗口、弹窗和选项容器的边框恢复为柔和样式。", values: { panel_border: "soft" } },
-  background: { label: "背景清晰度", description: "将背景清晰度恢复为 24%，保留已经选择的背景图片。", values: { panel_background_opacity: 0.24 } },
-  "pet-size": { label: "桌宠尺寸与透明度", description: "将桌宠大小恢复为 50%，不透明度恢复为 100%。", values: { scale: 0.5, opacity: 1 } },
-  bubble: { label: "气泡外观", description: "将气泡造型、填充色、边线色、文字色和停留时长恢复为默认值。", values: { bubble_style: "soft", bubble_fill: "#fffaf0", bubble_outline: "#d8a760", bubble_text: "#3b3024", bubble_duration: 5 } },
-  behavior: { label: "陪伴行为", description: "恢复主动说话、说话间隔、互动后静默、待机动作间隔、动作速度、拖动反馈与惯性。", values: { talk_enabled: true, talk_interval: 45, talk_after_interaction_delay: 18, idle_action_interval: 9, animation_speed: 0.7, drag_sensitivity: 0.7, inertia: 0.55 } },
-  patrol: { label: "桌面巡游", description: "恢复自动巡游、巡游间隔、速度、距离和各显示器的活动范围规则。", values: { roam_enabled: true, roam_interval: 28, roam_speed: 115, roam_distance: 0.55, roam_units_version: 2, roam_distance_unit: "screen_fraction", roam_units_notice: "已填入默认巡游设置，将自动保存。", roam_allow_center: true, roam_current_monitor_only: false, multi_monitor_roam: true, primary_monitor_edge_only: true, secondary_monitor_full_roam: true } },
-  settings: { label: "通用设置", description: "恢复主面板置顶、桌宠置顶、屏幕范围、跨屏大小和高级设置显示偏好，保留文件目录。", values: { always_on_top: true, keep_on_screen: true, lock_size_across_monitors: true, panel_advanced: false, panel_pinned: false } },
-} satisfies Record<string, { label: string; description: string; values: Partial<SettingsSummary> }>;
+  theme: { label: "界面配色", description: "将界面配色恢复为清透工作台。", keys: ["panel_theme"] as const, values: { panel_theme: "clear" } },
+  navigation: { label: "导航位置", description: "将导航恢复到窗口顶部，保留设置目录的排列顺序。", keys: ["panel_navigation"] as const, values: { panel_navigation: "top" } },
+  typography: { label: "字体与字号", description: "将普通窗口和弹窗的界面字体、字号恢复为默认字体和 100%。", keys: ["panel_font", "panel_font_scale"] as const, values: { panel_font: "default", panel_font_scale: 1 } },
+  corners: { label: "界面圆角", description: "将普通窗口、弹窗和控件圆角恢复为各自的默认外观。", keys: ["panel_corner"] as const, values: { panel_corner: -1 } },
+  borders: { label: "界面边框", description: "将普通窗口、弹窗和选项容器的边框恢复为柔和样式。", keys: ["panel_border"] as const, values: { panel_border: "soft" } },
+  background: { label: "背景清晰度", description: "将背景清晰度恢复为 24%，保留已经选择的背景图片。", keys: ["panel_background_opacity"] as const, values: { panel_background_opacity: 0.24 } },
+  "pet-size": { label: "桌宠尺寸与透明度", description: "将桌宠大小恢复为 50%，不透明度恢复为 100%。", keys: ["scale", "opacity"] as const, values: { scale: 0.5, opacity: 1 } },
+  bubble: { label: "气泡外观", description: "将气泡造型、填充色、边线色、文字色和停留时长恢复为默认值。", keys: ["bubble_style", "bubble_fill", "bubble_outline", "bubble_text", "bubble_duration"] as const, values: { bubble_style: "thought", bubble_fill: "#fffaf0", bubble_outline: "#d59a4d", bubble_text: "#473629", bubble_duration: 5 } },
+  behavior: { label: "陪伴行为", description: "恢复主动说话、说话间隔、互动后静默、待机动作间隔、动作速度、拖动反馈与惯性。", keys: ["talk_enabled", "talk_interval", "talk_after_interaction_delay", "idle_action_interval", "animation_speed", "drag_sensitivity", "inertia"] as const, values: { talk_enabled: true, talk_interval: 120, talk_after_interaction_delay: 18, idle_action_interval: 35, animation_speed: 0.7, drag_sensitivity: 0.85, inertia: 0.65 } },
+  patrol: { label: "桌面巡游", description: "恢复自动巡游、巡游间隔、速度、距离和各显示器的活动范围规则。", keys: ["roam_enabled", "roam_interval", "roam_speed", "roam_distance", "roam_units_version", "roam_distance_unit", "roam_allow_center", "roam_current_monitor_only", "multi_monitor_roam", "primary_monitor_edge_only", "secondary_monitor_full_roam"] as const, values: { roam_enabled: true, roam_interval: 28, roam_speed: 115, roam_distance: 0.55, roam_units_version: 2, roam_distance_unit: "screen_fraction", roam_units_notice: "已填入默认巡游设置，将自动保存。", roam_allow_center: false, roam_current_monitor_only: false, multi_monitor_roam: true, primary_monitor_edge_only: true, secondary_monitor_full_roam: true } },
+  settings: { label: "通用设置", description: "恢复主面板置顶、桌宠置顶、屏幕范围、跨屏大小和高级设置显示偏好，保留文件目录。", keys: ["always_on_top", "keep_on_screen", "lock_size_across_monitors", "panel_advanced", "panel_pinned"] as const, values: { always_on_top: true, keep_on_screen: true, lock_size_across_monitors: true, panel_advanced: false, panel_pinned: false } },
+} satisfies Record<string, { label: string; description: string; keys: readonly (keyof SettingsSummary)[]; values: Partial<SettingsSummary> }>;
 type DefaultsScope = keyof typeof defaultsOptions;
 const defaultsOption = computed(() => defaultsScope.value ? defaultsOptions[defaultsScope.value] : null);
 
-function restoreDefaults() {
+async function restoreDefaults() {
   const option = defaultsOption.value;
-  if (busy.value || !option) return;
-  const changed = Object.entries(option.values).some(([key, value]) => draft[key as keyof SettingsSummary] !== value);
-  if (defaultsScope.value === "bubble") cancelPreviewOnLeave();
-  Object.assign(draft, option.values);
+  const scope = defaultsScope.value;
+  if (busy.value || !option || !scope) return;
+  let source = canonicalDefaults.value;
+  if (!source) {
+    try { source = await runtimeApi.getDefaultSettings(); canonicalDefaults.value = source; }
+    catch { source = null; }
+  }
+  const nextValues: Partial<SettingsSummary> = { ...option.values };
+  if (source) {
+    for (const key of option.keys) (nextValues as Record<string, unknown>)[key] = source[key];
+    if (scope === "patrol") nextValues.roam_units_notice = "已填入默认巡游设置，将自动保存。";
+  }
+  const changed = Object.entries(nextValues).some(([key, value]) => draft[key as keyof SettingsSummary] !== value);
+  if (scope === "bubble") cancelPreviewOnLeave();
+  Object.assign(draft, nextValues);
   defaultsScope.value = null;
   message.value = saveFailed.value ? `${option.label}默认值已填入，仍有未保存或冲突的修改，请检查后重试保存。` : changed ? `正在恢复${option.label}默认设置` : `${option.label}已是默认设置`;
   messageIsError.value = saveFailed.value;

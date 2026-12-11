@@ -100,7 +100,8 @@ let companionWorkInFlight = 0;
 let butterflyTransition: Promise<void> = Promise.resolve();
 
 useSafeExit(async () => {
-  if (loading.value || dragging.value || motionMode.value !== "idle" || scaleWriteInFlight || positionSaveInFlight || companionWorkInFlight) return false;
+  if (!dragging.value && motionMode.value !== "idle") stopMovement("idle");
+  if (loading.value || dragging.value || scaleWriteInFlight || positionSaveInFlight || companionWorkInFlight) return false;
   // 无宠物或素材读取失败但加载已结束时，没有位置/缩放草稿要写入。
   if (!ready.value) return pendingScale === null && !pendingPosition && !positionWriteInFlight;
   window.clearTimeout(wheelTimer);
@@ -113,8 +114,11 @@ useSafeExit(async () => {
   }
   try { await sizing; await saveCurrentPosition(true); return true; }
   catch { return false; }
-}, () => { showSpeech("请先松开桌宠并完成当前动作，再退出。"); }, {
-  freeze: () => { [talkTimer, roamTimer, idleTimer, clickTimer, positionSaveTimer].forEach(window.clearTimeout); },
+}, () => { showSpeech("请先松开桌宠，再退出程序。"); }, {
+  freeze: () => {
+    [talkTimer, roamTimer, idleTimer, clickTimer, positionSaveTimer].forEach(window.clearTimeout);
+    if (!dragging.value && motionMode.value !== "idle") stopMovement("idle");
+  },
   thaw: () => { if (!disposed) { scheduleTalk(); scheduleIdleAction(); scheduleRoam(); if (lastKnownPosition && motionMode.value === "idle") handleMoved(lastKnownPosition); } },
 });
 
@@ -488,7 +492,10 @@ function resizeWithWheel(event: WheelEvent) {
     pendingScale = null;
     if (scale === null) return;
     scaleWriteInFlight = true;
-    try { await runtimeApi.updateSettings({ scale }); }
+    try {
+      await runtimeApi.updateSettings({ scale });
+      showSpeech(`桌宠大小已调至 ${Math.round(scale * 100)}%`, manifest.value?.pet.id);
+    }
     catch { if (pendingScale === null) pendingScale = scale; showSpeech("大小没有保存，请在外观设置中重试。"); }
     finally { scaleWriteInFlight = false; }
   }, 220);
@@ -714,7 +721,17 @@ function petSingleClick() {
     if (motionMode.value !== "idle") return;
     lastInteractionAt = performance.now();
     scheduleTalk();
-    showSpeech("主人，我在这里。");
+    const petId = manifest.value?.pet.id ?? "";
+    const recent = recentPhrases.get(petId) ?? [];
+    const phrase = chooseCompanionPhrase(
+      new Date().getHours(),
+      (performance.now() - companionSessionStarted) / 60000,
+      (performance.now() - lastInteractionAt) / 60000,
+      runtime.value?.companion.level ?? 1,
+      recent,
+    );
+    if (petId) recentPhrases.set(petId, [...recent, phrase].slice(-8));
+    showSpeech(phrase, petId || undefined);
     motionMode.value = "action";
     if (!playAction("waving") && !playAction("waiting")) stopMovement();
     companionWorkInFlight++;

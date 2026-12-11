@@ -24,6 +24,11 @@ use tauri::{Manager, AppHandle, Emitter, State};
 type CommandResult<T> = Result<T, CommandError>;
 
 #[tauri::command]
+pub fn get_default_settings() -> SettingsSummary {
+    crate::runtime::default_settings_summary()
+}
+
+#[tauri::command]
 pub fn preview_reminder(text: String) -> CommandResult<TodoInput> {
     Ok(features::preview_reminder(&text)?)
 }

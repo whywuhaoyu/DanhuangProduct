@@ -35,6 +35,8 @@
 .v4-brand-divider { flex: none; width: 1px; height: 14px; background: var(--v4-line); margin: 0 2px; }
 .v4-titlebar .stitch-identity { height: 38px; padding: 0 6px; gap: 4px; border-radius: 10px; font-size: 14px; font-weight: 400; line-height: 22px; max-width: 172px; }
 .v4-titlebar .stitch-identity span { max-width: 140px; }
+.v4-secondary-crumb { font-size: 12px; color: var(--v4-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 112px; user-select: none; }
+.stitch-more-anchor { position: relative; display: inline-flex; align-items: center; }
 .v4-titlebar .stitch-title-tools { gap: 4px; height: 36px; }
 .v4-titlebar .stitch-recover span { display: none; }
 .v4-titlebar .stitch-recover svg { flex: none; width: 16px; height: 16px; }
@@ -43,8 +45,8 @@
 .v4-titlebar .stitch-system-buttons { position: relative; height: 36px; display: flex; gap: 4px; margin-left: 4px; padding-left: 9px; }
 .v4-titlebar .stitch-system-buttons::before { content: ""; position: absolute; left: 0; top: 10px; width: 1px; height: 16px; background: var(--v4-line); }
 .v4-titlebar .stitch-close:hover:not(:disabled) { color: #fff; background: #e81123; }
-.stitch-titlebar:not(.v4-titlebar) .stitch-window-menu { right: 160px; }
-.v4-titlebar .stitch-window-menu { top: 50px; right: 188px; width: 192px; z-index: 110; border-radius: 10px; background: var(--v4-control); padding: 6px; }
+.stitch-titlebar:not(.v4-titlebar) .stitch-window-menu { top: calc(100% + 6px); right: 0; }
+.v4-titlebar .stitch-window-menu { top: calc(100% + 6px); right: 0; width: 192px; z-index: 110; border-radius: 10px; background: var(--v4-control); padding: 6px; box-shadow: var(--dn-shadow-md, 0 12px 28px rgb(24 31 39 / 12%)); border: 1px solid var(--v4-line); }
 .v4-titlebar .stitch-window-menu button { min-height: 38px; padding: 8px 12px; font-size: 14px; border-radius: 6px; }
 .v4-titlebar .stitch-window-error { top: 56px; z-index: 120; background: var(--v4-control); }
 .desktop-v4 .v4-nav { background: var(--v4-page); margin: 0; padding: 0; box-shadow: none; flex: none; border: 0; }
@@ -115,12 +117,12 @@
 .settings-order-error { color: #b43d36; }
 /* 设置中心：一条顶部操作栏、独立目录和同一条连续正文滚动流。 */
 .desktop-v4 .v4-settings.is-continuous { padding: 0; background: var(--v4-surface); }
-.v4-settings.is-continuous .v4-settings-heading { flex: 0 0 60px; min-height: 60px; padding: 0 24px; gap: 14px; background: var(--v4-control); }
+.v4-settings.is-continuous .v4-settings-heading { flex: 0 0 56px; min-height: 56px; padding: 0 16px; gap: 14px; background: var(--v4-control); }
 .v4-settings.is-continuous .v4-settings-heading > strong { font-size: 16px; line-height: 24px; }
 .settings-save-state { display: inline-flex; align-items: center; gap: 6px; color: var(--v4-muted); font-size: 12px; line-height: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-save-state.is-error { color: var(--s-danger); }
 .settings-window-controls { margin-left: auto; display: flex; flex: none; align-items: center; gap: 4px; }
-.desktop-v4 .settings-window-controls button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 8px; color: var(--v4-text); background: transparent; }
+.desktop-v4 .settings-window-controls button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 10px; color: var(--v4-text); background: transparent; }
 .settings-window-controls button:hover:not(:disabled) { background: var(--v4-hover); }
 .settings-window-controls .settings-window-close:hover:not(:disabled) { background: #e81123; color: white; }
 .v4-settings.is-continuous .v4-settings-body { box-sizing: border-box; width: 100%; max-width: 1560px; margin: 0 auto; padding: 20px 24px; gap: 16px; }

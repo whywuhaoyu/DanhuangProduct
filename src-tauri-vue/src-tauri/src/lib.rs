@@ -219,6 +219,7 @@ pub fn run() {
             macos_build::cancel_macos_build,
             macos_build::export_macos_build,
             commands::get_runtime_summary,
+            commands::get_default_settings,
             commands::get_pet_manifest,
             commands::get_runtime_asset,
             commands::update_runtime_settings,

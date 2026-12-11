@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, ArrowLeft, Check, Copy, Footprints, GripVertical, Image, MessageCircle, MessageSquare, Palette, PanelTop, PawPrint, RotateCcw, Scaling, Settings, ShieldCheck, Square, Star, Type, X } from "@lucide/vue";
+import { AppWindow, ArrowLeft, Check, Copy, Footprints, GripVertical, Image, MessageCircle, MessageSquare, Palette, PanelTop, PawPrint, RotateCcw, Scaling, Settings, ShieldCheck, Square, Star, Type } from "@lucide/vue";
 import HomePage from "../features/panel/HomePage.vue";
 import IdentityPage from "../features/panel/IdentityPage.vue";
 import ArchivesPage from "../features/panel/ArchivesPage.vue";
@@ -65,6 +65,15 @@ async function syncMinimalWindow(minimal: boolean, explicitFull = false) {
 }
 const panelNavigation = computed(() => runtime.value?.settings.panel_navigation ?? "top");
 const corePage = computed(() => activePage.value === "pet" && ["archives", "stories"].includes(petSection.value) ? "archives" : activePage.value);
+const secondaryPageLabel = computed(() => {
+  if (activePage.value === "operations") return "桌面互动";
+  if (activePage.value === "pet") {
+    if (petSection.value === "identity") return "宠物档案";
+    if (petSection.value === "actions") return "动作与素材";
+    if (petSection.value === "stories") return "宠物故事";
+  }
+  return "";
+});
 const chatVisited = ref(false);
 watch(activePage, page => { if (page === "chat") chatVisited.value = true; }, { immediate: true });
 
@@ -812,7 +821,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="stitch-panel-frame stitch-ui desktop-v4" :class="{ 'is-minimal': minimalMode }" :data-navigation="panelNavigation" :data-active-page="activePage" :inert="exitPreparing || undefined">
-    <StitchWindowBar v-if="activePage !== 'settings'" :pet-name="titlebarPet?.display_name" :pet="titlebarPet" :manifest="manifest?.pet.id === titlebarPet?.id ? manifest : null" :chat="activePage === 'chat'" :minimal="minimalMode" :minimal-preferred="runtime?.settings.panel_minimal" :mode-busy="minimalModeBusy" desktop-v4 :navigation="panelNavigation" :active="corePage" @navigate="navigate" @chat-settings="openChatSettings" />
+    <StitchWindowBar v-if="activePage !== 'settings'" :pet-name="titlebarPet?.display_name" :pet="titlebarPet" :manifest="manifest?.pet.id === titlebarPet?.id ? manifest : null" :chat="activePage === 'chat'" :minimal="minimalMode" :minimal-preferred="runtime?.settings.panel_minimal" :mode-busy="minimalModeBusy" desktop-v4 :navigation="panelNavigation" :active="corePage" :secondary-label="secondaryPageLabel" @navigate="navigate" @chat-settings="openChatSettings" />
     <div v-if="minimalModeMessage" class="minimal-mode-feedback" role="status"><button v-if="minimalModeSizeWarning && !minimalMode" type="button" @click="navigate('minimal')">返回极简模式</button><span>{{ minimalModeMessage }}</span><button type="button" @click="minimalModeMessage = ''">关闭</button></div>
     <div v-if="exitFeedback" class="minimal-mode-feedback" role="alert"><span>{{ exitFeedback }}</span><button v-if="chatView?.hasExitWork && activePage !== 'chat'" type="button" @click="openChatExitReview">查看聊天草稿</button><button v-if="reminderView?.hasCreateDraft" type="button" :disabled="exitPreparing" @click="openReminderExitReview">查看提醒草稿</button><button type="button" @click="exitFeedback = ''; openChatExitReviewPending = false">关闭</button></div>
     <div class="v4-body">
@@ -863,9 +872,9 @@ onBeforeUnmount(() => {
           <span class="settings-save-state" :class="{ 'is-error': settingsStatusIsError }" :role="settingsStatusIsError ? 'alert' : 'status'" :title="settingsStatus"><Check v-if="!settingsStatusIsError" :size="14" />{{ settingsStatus }}</span>
           <button v-if="failedSettings" class="settings-status-action" type="button" :disabled="formBusy || orderDialogOpen || aiChildModalOpen || exitPreparing || settingsFlushInFlight || aiNavigationPending" :aria-label="`查看并处理${settingsModeLabels[failedSettings.mode]}的问题`" @click="showFailedSettings">查看处理</button>
           <div class="settings-window-controls">
-            <button type="button" title="最小化" aria-label="最小化" :disabled="!isTauri()" @click="settingsWindowAction('minimize')">─</button>
-            <button type="button" :title="settingsWindowMaximized ? '还原' : '最大化'" :aria-label="settingsWindowMaximized ? '还原' : '最大化'" :disabled="!isTauri()" @click="settingsWindowAction('maximize')"><Copy :size="13" /></button>
-            <button class="settings-window-close" type="button" title="关闭并隐藏" aria-label="关闭并隐藏" :disabled="!isTauri()" @click="settingsWindowAction('close')"><X :size="15" /></button>
+            <button type="button" title="最小化" aria-label="最小化" :disabled="!isTauri()" @click="settingsWindowAction('minimize')"><svg width="11" height="1" viewBox="0 0 11 1" fill="currentColor" aria-hidden="true"><rect width="11" height="1" /></svg></button>
+            <button type="button" :title="settingsWindowMaximized ? '还原' : '最大化'" :aria-label="settingsWindowMaximized ? '还原' : '最大化'" :disabled="!isTauri()" @click="settingsWindowAction('maximize')"><Copy v-if="settingsWindowMaximized" :size="11" :stroke-width="1" /><svg v-else width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" /></svg></button>
+            <button class="settings-window-close" type="button" title="关闭并隐藏" aria-label="关闭并隐藏" :disabled="!isTauri()" @click="settingsWindowAction('close')"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="m1 1 8 8M9 1 1 9" /></svg></button>
           </div>
         </header>
         <div class="v4-settings-body" :class="{ 'is-ordering': orderDialogOpen }">
