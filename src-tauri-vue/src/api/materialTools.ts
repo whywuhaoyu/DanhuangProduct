@@ -2,6 +2,22 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./runtime";
 import type { AssetImportRequest, ImportedAsset, PetSetupStatus } from "../types/runtime";
 
+export interface ChromaKeyOptions {
+  enabled: boolean;
+  tolerance: number;
+  despill: boolean;
+  feather: boolean;
+  clear_enclosed_holes: boolean;
+  target_rgb?: [number, number, number] | null;
+}
+
+export interface ActionNormalizeOptions {
+  chroma?: ChromaKeyOptions;
+  upscale_small?: boolean;
+  frame_count?: number;
+  frame_offsets?: [number, number][];
+}
+
 export interface MaterialCandidate {
   ticket_id: string;
   file_name: string;
@@ -26,8 +42,15 @@ function desktop() {
 export const materialToolsApi = {
   select(request: AssetImportRequest): Promise<MaterialCandidate[]> { desktop(); return invoke("select_material_candidates", { request }); },
   prepare(request: AssetImportRequest, paths: string[]): Promise<MaterialCandidate[]> { desktop(); return invoke("prepare_material_candidates", { request, paths }); },
-  normalize(ticketId: string, rows: number, columns: number, removeCyan: boolean): Promise<MaterialNormalization> {
-    desktop(); return invoke("preview_action_normalization", { ticketId, rows, columns, removeCyan });
+  normalize(
+    ticketId: string,
+    rows: number,
+    columns: number,
+    removeCyan: boolean,
+    options?: ActionNormalizeOptions,
+  ): Promise<MaterialNormalization> {
+    desktop();
+    return invoke("preview_action_normalization", { ticketId, rows, columns, removeCyan, options });
   },
   commit(ticketIds: string[], reviewed: boolean): Promise<MaterialCommit> { desktop(); return invoke("commit_material_candidates", { ticketIds, reviewed }); },
   discard(ticketIds: string[]): Promise<void> { desktop(); return invoke("discard_material_candidates", { ticketIds }); },

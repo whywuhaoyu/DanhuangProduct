@@ -132,12 +132,13 @@ const usesDefaultOllama = computed(() => {
 });
 const filteredResources = computed(() => resources.value.filter(resource => resourceFilter.value === "all" || (resourceFilter.value === "local" ? resource.category === "本机算力" : resource.scope === resourceFilter.value)));
 const currentText = computed(() => providers.value.find(provider => provider.active));
-const textProbeConfigured = computed(() => currentText.value?.id === "qwen" && currentText.value.enabled
-  && Boolean(currentText.value.model && currentText.value.base_url && currentText.value.key_configured));
+const textProbeConfigured = computed(() => Boolean(currentText.value?.enabled && currentText.value.model && currentText.value.base_url && (currentText.value.key_configured || currentText.value.id === "ollama")));
+const isCloudImageProvider = computed(() => image.value.provider !== "local");
 const canStartByokMaker = computed(() => !busy.value && !autoSaving.value && !autoPending.value && !autoError.value
   && !credentialConflict.value && !serviceDirty.value && !imageDirty.value && textProbeConfigured.value
-  && image.value.provider === "modelscope" && imageHasKey.value
-  && Boolean(image.value.cloud_model.trim() && image.value.cloud_reference_model.trim()));
+  && (image.value.provider === "local"
+    ? Boolean(image.value.local_model.trim() || image.value.custom_workflow_json?.trim())
+    : imageHasKey.value && Boolean(image.value.cloud_model.trim() || image.value.cloud_reference_model.trim())));
 function probeFingerprint(kind: CloudCapability) {
   if (kind === "text_plan") {
     const service = currentText.value;
@@ -148,14 +149,14 @@ function probeFingerprint(kind: CloudCapability) {
 function probeAvailable(kind: CloudCapability) {
   if (!isTauri() || busy.value || autoSaving.value || autoPending.value || Boolean(autoError.value) || Boolean(credentialConflict.value)) return false;
   if (kind === "text_plan") return textProbeConfigured.value && !serviceDirty.value;
-  return image.value.provider === "modelscope" && imageHasKey.value && !imageDirty.value
-    && Boolean((kind === "text_to_image" ? image.value.cloud_model : image.value.cloud_reference_model).trim());
+  return isCloudImageProvider.value && imageHasKey.value && !imageDirty.value
+    && Boolean((kind === "text_to_image" ? image.value.cloud_model : image.value.cloud_reference_model || image.value.cloud_model).trim());
 }
 function requestCloudProbe(kind: CloudCapability) {
   if (probeAvailable(kind)) pendingCloudProbe.value = {
     kind,
     fingerprint: probeFingerprint(kind),
-    reviewed: kind !== "reference_edit",
+    reviewed: true,
     retryUnconfirmed: cloudProbeResults[kind]?.unconfirmed === true,
   };
 }
@@ -164,9 +165,9 @@ function cloudProbeText(kind: CloudCapability) {
   const result = cloudProbeResults[kind];
   if (result) return `${result.success ? "已通过" : "未通过"} · ${result.message}`;
   if (kind === "text_plan") return textProbeConfigured.value
-    ? "尚未验证" : "请先保存通义千问的密钥和模型，并设为当前。";
-  if (!imageHasKey.value) return "请先保存魔搭访问令牌。";
-  const model = kind === "text_to_image" ? image.value.cloud_model : image.value.cloud_reference_model;
+    ? "尚未验证" : "请先配置并启用任意文字 AI 服务。";
+  if (!imageHasKey.value) return "请先保存云端图像服务访问令牌。";
+  const model = kind === "text_to_image" ? image.value.cloud_model : image.value.cloud_reference_model || image.value.cloud_model;
   if (!model.trim()) return `请先填写${cloudCapabilityLabels[kind]}模型。`;
   return "尚未验证";
 }
@@ -232,7 +233,7 @@ const credentialNotice = computed(() => props.continuous
   : tab.value === "text" ? textCredentialNotice.value : tab.value === "image" ? imageCredentialNotice.value : "");
 const feedbackIsError = computed(() => Boolean(autoError.value || (!activity.value && messageKind.value === "error" && message.value)));
 const visibleFeedback = computed(() => autoError.value || activity.value || (messageKind.value === "error" ? message.value : "") || credentialNotice.value || message.value);
-const footerText = computed(() => autoError.value || activity.value || (messageKind.value === "error" ? message.value : "") || credentialNotice.value || (autoSaving.value || autoPending.value ? "正在自动保存…" : "") || message.value || (tab.value === "free" ? "官方信息核对日期：2026-10-31；实际额度以账户为准" : tab.value === "image" && !imageBaseline.value ? (imageLoading.value ? "正在读取图像配置" : "图像配置尚未读取") : tab.value === "text" && !baseline.value ? (loading.value ? "正在读取文本服务配置" : "文本服务配置尚未读取") : (tab.value === "image" ? imageDirty.value : textDirty.value) ? "有未保存修改" : "当前配置已保存在本机"));
+const footerText = computed(() => autoError.value || activity.value || (messageKind.value === "error" ? message.value : "") || credentialNotice.value || (autoSaving.value || autoPending.value ? "正在自动保存…" : "") || message.value || (tab.value === "free" ? "免费额度与模型权限以各平台最新官方说明为准" : tab.value === "image" && !imageBaseline.value ? (imageLoading.value ? "正在读取图像配置" : "图像配置尚未读取") : tab.value === "text" && !baseline.value ? (loading.value ? "正在读取文本服务配置" : "文本服务配置尚未读取") : (tab.value === "image" ? imageDirty.value : textDirty.value) ? "有未保存修改" : "当前配置已保存在本机"));
 function feedbackText(reason: unknown, fallbackText: string) {
   const raw = toUserFacingError(reason, fallbackText);
   if ((apiKey.value.trim() && raw.includes(apiKey.value.trim())) || (imageKey.value.trim() && raw.includes(imageKey.value.trim())) || /https?:\/\//i.test(raw)) return fallbackText;

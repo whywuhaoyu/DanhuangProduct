@@ -18,21 +18,66 @@ const IMPORT_PATH_MARKER: &str = "@maker-import-path";
 #[cfg(test)]
 thread_local! { static FAIL_NEXT_SAVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
+fn default_true() -> bool { true }
+
 #[derive(Clone, Deserialize)]
-pub struct PetMakerInput { pub pet_id:String, pub goal:String, pub description:String, pub target:Option<GenerationTarget> }
+pub struct PetMakerInput {
+    pub pet_id: String,
+    pub goal: String,
+    pub description: String,
+    pub target: Option<GenerationTarget>,
+    #[serde(default)]
+    pub selected_actions: Option<Vec<String>>,
+}
+#[derive(Clone, Deserialize)]
+pub struct PetMakerStepPatch {
+    pub step_id: String,
+    pub prompt: Option<String>,
+    pub negative_prompt: Option<String>,
+    pub enabled: Option<bool>,
+}
+#[derive(Clone, Serialize)]
+pub struct PetMakerStepProgress {
+    pub step_id: String,
+    pub label: String,
+    pub status: String,
+    pub enabled: bool,
+    pub error: String,
+}
+#[derive(Clone, Serialize)]
+pub struct PetMakerProgressEvent {
+    pub job_id: String,
+    pub status: String,
+    pub current_step: String,
+    pub progress_percent: u8,
+    pub message: String,
+    pub error: String,
+    pub error_code: String,
+    pub planned: bool,
+    pub steps: Vec<PetMakerStepProgress>,
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PetMakerStep {
     pub step_id:String, pub label:String, pub status:String, pub target:GenerationTarget,
-    pub prompt:String, pub preview_url:String, pub width:u32, pub height:u32, pub warnings:Vec<String>, pub error:String,
+    pub prompt:String,
+    #[serde(default)] pub negative_prompt:String,
+    #[serde(default = "default_true")] pub enabled:bool,
+    pub preview_url:String, pub width:u32, pub height:u32, pub warnings:Vec<String>, pub error:String,
+    #[serde(default)] pub quality_badges:Vec<String>,
     #[serde(default)] pub original_preview_url:String,
     #[serde(default)] pub durations:Vec<u64>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PetMakerJob {
     pub id:String, pub pet_id:String, pub goal:String, pub description:String, pub status:String,
-    pub steps:Vec<PetMakerStep>, pub current_step:String, pub error:String, pub message:String,
+    pub steps:Vec<PetMakerStep>, pub current_step:String, pub error:String,
+    #[serde(default)] pub error_code:String,
+    pub message:String,
     pub provider_id:String, pub model:String, pub image_provider:String, pub image_model:String,
     pub external:bool, pub reference_included:bool, pub required_confirmations:u32, pub completed_confirmations:u32,
+    #[serde(default)] pub session_scope_authorized:bool,
+    #[serde(default)] pub planned:bool,
+    #[serde(default)] pub progress_percent:u8,
     pub expires_in_seconds:u64, pub created_at:String, pub updated_at:String,
     #[serde(default)] pub reference_preview_url:String,
     pub image_request_count:u32, pub text_destination:Option<String>, pub image_destination:Option<String>,
@@ -63,7 +108,77 @@ struct StoredJob {
     #[serde(default)] retry_step_id:Option<String>,
     #[serde(default)] text_destination:Option<String>,
     #[serde(default)] reference_snapshot_hash:Option<String>,
+    #[serde(default)] error_code:String,
+    #[serde(default)] session_scope_authorized:bool,
     planned:bool, created_at:String, updated_at:String,
+}
+
+fn progress_percent_for(job: &StoredJob) -> u8 {
+    let active_steps: Vec<&StoredStep> = job.steps.iter().filter(|s| s.view.enabled).collect();
+    if active_steps.is_empty() {
+        return 100;
+    }
+    let total_units = active_steps.len() * 2 + 1;
+    let mut done_units: usize = if job.planned { 1 } else { 0 };
+    for step in &active_steps {
+        match step.view.status.as_str() {
+            "completed" | "committed" => done_units += 2,
+            "generated" => done_units += 1,
+            _ => {}
+        }
+    }
+    ((done_units * 100) / total_units).min(100) as u8
+}
+
+fn emit_progress(app: &AppHandle, job: &StoredJob) {
+    let event = PetMakerProgressEvent {
+        job_id: job.id.clone(),
+        status: job.status.clone(),
+        current_step: job.current_step.clone(),
+        progress_percent: progress_percent_for(job),
+        message: job.message.clone(),
+        error: job.error.clone(),
+        error_code: job.error_code.clone(),
+        planned: job.planned,
+        steps: job
+            .steps
+            .iter()
+            .map(|s| PetMakerStepProgress {
+                step_id: s.view.step_id.clone(),
+                label: s.view.label.clone(),
+                status: s.view.status.clone(),
+                enabled: s.view.enabled,
+                error: s.view.error.clone(),
+            })
+            .collect(),
+    };
+    let _ = app.emit("pet-maker-progress", &event);
+    let _ = app.emit("pet-maker-changed", &job.id);
+}
+
+fn compute_quality_badges(step: &PetMakerStep, has_transparency: bool) -> Vec<String> {
+    let mut badges = Vec::new();
+    if has_transparency {
+        badges.push("透明底通过".into());
+    } else {
+        badges.push("待核透明底".into());
+    }
+    if step.target.kind == "action" {
+        let expected_w = crate::runtime::CELL_WIDTH as u32 * step.target.frame_count;
+        let expected_h = crate::runtime::CELL_HEIGHT as u32;
+        if step.width == expected_w && step.height == expected_h {
+            badges.push(format!("{}帧 {}×{} 合规", step.target.frame_count, step.width, step.height));
+        } else {
+            badges.push(format!("尺寸 {}×{}", step.width, step.height));
+        }
+        let identical = step.warnings.iter().any(|w| w.contains("所有帧完全相同"));
+        badges.push(if identical { "帧变化偏弱" } else { "帧序列有变化" }.into());
+        let volume_warn = step.warnings.iter().any(|w| w.contains("体积差异") || w.contains("基线"));
+        badges.push(if volume_warn { "体量/基线需复核" } else { "体量基线稳定" }.into());
+    } else if step.width > 0 && step.height > 0 {
+        badges.push(format!("主形象 {}×{}", step.width, step.height));
+    }
+    badges
 }
 
 fn stamp()->String { Utc::now().to_rfc3339() }
@@ -149,7 +264,7 @@ fn can_send_actions(job:&StoredJob)->bool {
         || (job.accepted_identity_hash.is_some() && !requires_identity_review(job))
 }
 fn image_request_count(job:&StoredJob)->u32 {
-    job.steps.iter().filter(|step|in_run_scope(job,step) && step.candidate_id.is_none()
+    job.steps.iter().filter(|step|step.view.enabled && in_run_scope(job,step) && step.candidate_id.is_none()
         && !matches!(step.view.status.as_str(),"completed"|"committed")
         && (step.view.target.kind=="identity" || can_send_actions(job))).count() as u32
 }
@@ -163,14 +278,15 @@ fn remote_text_destination(base_url:&str)->Option<String> {
     if local {None} else {Some(url.origin().ascii_serialization())}
 }
 fn required(job:&StoredJob)->u32 {
-    if (!job.planned && job.text_destination.is_some()) || (job.preferences.provider=="modelscope" && image_request_count(job)>0) {2} else {0}
+    if (!job.planned && job.text_destination.is_some()) || (generation::is_external_provider(&job.preferences.provider) && image_request_count(job)>0) {2} else {0}
 }
 fn reset_confirmation(job:&mut StoredJob) {
     job.confirmation_count=0;
+    job.session_scope_authorized=false;
     job.expires=epoch()+CONFIRM_SECONDS;
 }
 fn confirmation_expired(job:&StoredJob)->bool {
-    required(job)>0 && matches!(job.status.as_str(),"prepared"|"failed"|"stopped"|"interrupted") && job.expires<=epoch()
+    required(job)>0 && matches!(job.status.as_str(),"prepared"|"planned"|"failed"|"stopped"|"interrupted") && job.expires<=epoch()
 }
 fn view(store:&RuntimeStore,job:&StoredJob,with_previews:bool)->Result<PetMakerJob,String> {
     let mut steps=Vec::new();
@@ -193,19 +309,28 @@ fn view(store:&RuntimeStore,job:&StoredJob,with_previews:bool)->Result<PetMakerJ
         } steps.push(step);
     }
     let reference_preview_url=if with_previews {job.reference_id.as_deref().map(|id|generation::maker_reference_preview(store,&job.pet_id,id)).transpose()?.unwrap_or_default()} else {String::new()};
-    Ok(PetMakerJob {id:job.id.clone(),pet_id:job.pet_id.clone(),goal:job.goal.clone(),description:job.description.clone(),status:job.status.clone(),steps,
-        current_step:job.current_step.clone(),error:job.error.clone(),message:job.message.clone(),provider_id:job.provider_id.clone(),model:job.model.clone(),
-        image_provider:job.preferences.provider.clone(),image_model:if job.preferences.provider=="local"{job.preferences.local_model.clone()}else{format!("{} / {}",job.preferences.cloud_model,job.preferences.cloud_reference_model)},
-        external:required(job)>0,reference_included:job.reference_id.is_some(),
-        required_confirmations:required(job),completed_confirmations:if confirmation_expired(job){0}else{job.confirmation_count},expires_in_seconds:job.expires.saturating_sub(epoch()),created_at:job.created_at.clone(),updated_at:job.updated_at.clone(),reference_preview_url,
-        image_request_count:image_request_count(job),text_destination:if job.planned{None}else{job.text_destination.clone()},
-        image_destination:(job.preferences.provider=="modelscope" && image_request_count(job)>0).then(||"魔搭在线图像服务".to_string()),
+    Ok(PetMakerJob {
+        id:job.id.clone(), pet_id:job.pet_id.clone(), goal:job.goal.clone(), description:job.description.clone(), status:job.status.clone(), steps,
+        current_step:job.current_step.clone(), error:job.error.clone(), error_code:job.error_code.clone(), message:job.message.clone(),
+        provider_id:job.provider_id.clone(), model:job.model.clone(),
+        image_provider:job.preferences.provider.clone(),
+        image_model:if job.preferences.provider=="local"{job.preferences.local_model.clone()}else if job.preferences.cloud_reference_model.is_empty(){job.preferences.cloud_model.clone()}else{format!("{} / {}",job.preferences.cloud_model,job.preferences.cloud_reference_model)},
+        external:required(job)>0, reference_included:job.reference_id.is_some(),
+        required_confirmations:required(job),
+        completed_confirmations:if confirmation_expired(job){0}else{job.confirmation_count},
+        session_scope_authorized:job.session_scope_authorized && !confirmation_expired(job),
+        planned:job.planned,
+        progress_percent:progress_percent_for(job),
+        expires_in_seconds:job.expires.saturating_sub(epoch()), created_at:job.created_at.clone(), updated_at:job.updated_at.clone(), reference_preview_url,
+        image_request_count:image_request_count(job), text_destination:if job.planned{None}else{job.text_destination.clone()},
+        image_destination:(generation::is_external_provider(&job.preferences.provider) && image_request_count(job)>0).then(||generation::provider_destination_label(&job.preferences.provider, &job.preferences.cloud_base_url)),
         retry_step_id:job.retry_step_id.clone(),
         reference_kind:job.reference_id.as_ref().map(|_| {
             if job.accepted_identity_hash.is_some() {"identity"}
             else if job.steps.iter().any(|step|step.view.step_id=="identity") {"photo"}
             else {"existing"}
-        }.to_string())})
+        }.to_string()),
+    })
 }
 fn recover_interrupted(store:&RuntimeStore,job:&mut StoredJob)->Result<(),String> {
     let orphan=matches!(job.status.as_str(),"running"|"stopping") && !active().lock().map_err(|_|"制作任务暂时不可用".to_string())?.contains_key(&active_key(store,&job.id));
@@ -233,7 +358,15 @@ fn acquire(store:&RuntimeStore,id:&str)->Result<(RunGuard,Arc<AtomicBool>),Strin
     Ok((RunGuard{key},flag))
 }
 fn step(id:&str,label:String,target:GenerationTarget)->StoredStep {
-    StoredStep {view:PetMakerStep{step_id:id.into(),label,status:"pending".into(),target,prompt:String::new(),preview_url:String::new(),width:0,height:0,warnings:vec![],error:String::new(),original_preview_url:String::new(),durations:vec![]},candidate_id:None,processed_id:None,candidate_hash:None,processed_hash:None,retry_seed:None}
+    StoredStep {
+        view:PetMakerStep{
+            step_id:id.into(), label, status:"pending".into(), target,
+            prompt:String::new(), negative_prompt:ai_tools::DEFAULT_NEGATIVE_PROMPT.into(), enabled:true,
+            preview_url:String::new(), width:0, height:0, warnings:vec![], error:String::new(),
+            quality_badges:vec![], original_preview_url:String::new(), durations:vec![]
+        },
+        candidate_id:None, processed_id:None, candidate_hash:None, processed_hash:None, retry_seed:None
+    }
 }
 fn identity_target()->GenerationTarget {GenerationTarget{kind:"identity".into(),action_id:None,action_label:None,frame_count:1}}
 fn validate_description(input:&PetMakerInput)->Result<(),String> {
@@ -375,8 +508,8 @@ pub fn prepare_pet_maker(app:AppHandle,state:State<'_,AppState>,input:PetMakerIn
     let provider=features::provider_value(&provider_values,&ai.active_provider_id).ok_or_else(||"请先配置用于提示词规划的文本服务".to_string())?;
     let configured=features::freeze_provider(&ai.active_provider_id,provider)?;
     let prefs=generation::read_generation_preferences(&store)?;
-    if prefs.provider=="modelscope"&&!image_key_configured {return Err("请先在AI配置中保存图像服务访问令牌".into());}
-    if prefs.provider=="local"&&prefs.local_model.is_empty(){return Err("请先选择并保存本机生图模型".into());}
+    if generation::is_external_provider(&prefs.provider) && !image_key_configured {return Err("请先在AI配置中保存云端图像服务访问令牌".into());}
+    if prefs.provider=="local"&&prefs.local_model.is_empty()&&prefs.custom_workflow_json.trim().is_empty(){return Err("请先选择并保存本机生图模型或导入自定义 ComfyUI 工作流".into());}
     let identity=if !pet.identity_image.is_empty() {store.existing_asset_relative(&pet.identity_image)}else{None};
     let mut steps=Vec::new();let mut reference_asset=String::new();let mut reference_id=None;
     if input.goal=="identity" || (input.goal=="basic_pack"&&identity.is_none()) {steps.push(step("identity","主形象".into(),identity_target()));}
@@ -390,18 +523,28 @@ pub fn prepare_pet_maker(app:AppHandle,state:State<'_,AppState>,input:PetMakerIn
     }
     if input.goal=="basic_pack" {
         let complete=content::pet_setup_status(&store,&input.pet_id)?.completed_basic_actions;
-        for (id,frames) in BASIC {if !complete.iter().any(|done|done.as_str()==*id){let label=action_label_for_pet(&pet,id);steps.push(step(id,label.clone(),GenerationTarget{kind:"action".into(),action_id:Some((*id).into()),action_label:Some(label),frame_count:*frames}));}}
+        let selected_filter = input.selected_actions.as_ref();
+        for (id,frames) in BASIC {
+            if !complete.iter().any(|done|done.as_str()==*id) {
+                let label=action_label_for_pet(&pet,id);
+                let mut item = step(id,label.clone(),GenerationTarget{kind:"action".into(),action_id:Some((*id).into()),action_label:Some(label),frame_count:*frames});
+                if let Some(chosen) = selected_filter {
+                    item.view.enabled = chosen.iter().any(|c| c == id);
+                }
+                steps.push(item);
+            }
+        }
     } else if input.goal=="single_action" {let target=input.target.clone().expect("目标已校验");let id=target.action_id.clone().expect("动作标识已校验");steps.push(step(&id,target.action_label.clone().unwrap_or_default(),target));}
     if steps.is_empty(){return Err("该宠物的基础动作已齐全，无需重复生成；可选择制作单个新动作".into());}
-    if prefs.provider=="modelscope" {
+    if generation::is_external_provider(&prefs.provider) {
         let needs_text=steps.iter().any(|s|s.view.target.kind=="identity")&&reference_id.is_none();
         let needs_reference=reference_id.is_some()||steps.iter().any(|s|s.view.target.kind=="action");
-        if needs_text&&prefs.cloud_model.is_empty(){return Err("请在AI配置中选择不需要参考图的文生图模型".into());}
-        if needs_reference&&prefs.cloud_reference_model.is_empty(){return Err("动作制作必须使用支持参考图的图像编辑模型，请先配置参考图模型".into());}
+        if needs_text&&prefs.cloud_model.is_empty(){return Err("请在AI配置中填写文生图模型名称".into());}
+        if needs_reference&&prefs.cloud_reference_model.is_empty()&&prefs.cloud_model.is_empty(){return Err("动作制作请先配置参考图编辑模型".into());}
     }
     let reference_asset_hash=if reference_asset.is_empty(){String::new()}else{digest(fs::read(store.root().join(&reference_asset)).map_err(|_|"参考图不可用".to_string())?)};
     let reference_snapshot_hash=reference_id.as_deref().map(|id|generation::maker_reference_hash(&store,&input.pet_id,id)).transpose()?;
-    let now=stamp();let mut job=StoredJob{id:Uuid::new_v4().simple().to_string(),pet_id:input.pet_id.clone(),goal:input.goal,description:input.description.trim().into(),status:"prepared".into(),steps,current_step:String::new(),error:String::new(),message:"先核对服务和参考图，再开始制作；候选不会自动覆盖现有素材。".into(),provider_id:ai.active_provider_id,model:ai.model,preferences:prefs,reference_id,reference_asset,reference_asset_hash,pet_hash:pet_hash(&store,&input.pet_id)?,configuration_hash:configuration_hash(&store)?,ai_revision:state.material_configuration_revision(),session_id:session_id().into(),import_intent:None,accepted_identity_hash:None,retry_step_id:None,text_destination:remote_text_destination(&configured.base_url),reference_snapshot_hash,confirmation_count:0,expires:epoch()+CONFIRM_SECONDS,planned:false,created_at:now.clone(),updated_at:now};
+    let now=stamp();let mut job=StoredJob{id:Uuid::new_v4().simple().to_string(),pet_id:input.pet_id.clone(),goal:input.goal,description:input.description.trim().into(),status:"prepared".into(),steps,current_step:String::new(),error:String::new(),error_code:String::new(),message:"可先一键规划提示词并自由编辑，满意后再开始生成。".into(),provider_id:ai.active_provider_id,model:ai.model,preferences:prefs,reference_id,reference_asset,reference_asset_hash,pet_hash:pet_hash(&store,&input.pet_id)?,configuration_hash:configuration_hash(&store)?,ai_revision:state.material_configuration_revision(),session_id:session_id().into(),import_intent:None,accepted_identity_hash:None,retry_step_id:None,text_destination:remote_text_destination(&configured.base_url),reference_snapshot_hash,confirmation_count:0,session_scope_authorized:false,expires:epoch()+CONFIRM_SECONDS,planned:false,created_at:now.clone(),updated_at:now};
     save(&store,&mut job)?;Ok(view(&store,&job,true)?)
 }
 
@@ -438,9 +581,25 @@ pub fn accept_pet_maker_identity(app:AppHandle,state:State<'_,AppState>,job_id:S
     job.reference_id=Some(reference.id);
     job.accepted_identity_hash=Some(hash);
     if job.retry_step_id.as_deref()==Some("identity") {job.retry_step_id=None;}
-    job.status="prepared".into();job.current_step.clear();job.error.clear();
-    job.message="后续动作共用这张已确认的主形象。请核对本轮请求后继续。".into();
-    reset_confirmation(&mut job);save(&store,&mut job)?;Ok(view(&store,&job,true)?)
+    let keep_scope = job.session_scope_authorized && job.session_id == session_id() && job.ai_revision == state.material_configuration_revision() && job.expires > epoch();
+    job.status = if job.planned { "planned".into() } else { "prepared".into() };
+    job.current_step.clear();
+    job.error.clear();
+    job.error_code.clear();
+    job.message = if keep_scope {
+        "主形象已确认，已沿用本会话范围授权，可直接继续生成勾选的动作。".into()
+    } else {
+        "后续动作共用这张已确认的主形象。请核对本轮请求后继续。".into()
+    };
+    if !keep_scope {
+        reset_confirmation(&mut job);
+    } else {
+        job.confirmation_count = required(&job);
+        job.expires = epoch() + CONFIRM_SECONDS;
+    }
+    save(&store,&mut job)?;
+    emit_progress(&app, &job);
+    Ok(view(&store,&job,true)?)
 }
 
 fn reopen_step(job:&mut StoredJob,step_id:&str)->Result<(),String> {
@@ -474,8 +633,144 @@ pub fn retry_pet_maker_step(app:AppHandle,state:State<'_,AppState>,job_id:String
     let _guard=state.lock_io("素材重做暂时不可用")?;
     let mut job=load(&store,&job_id)?;recover_interrupted(&store,&mut job)?;
     check_context(&store,&state,&job,job.session_id==session_id())?;
+    let keep_scope = job.session_scope_authorized && job.session_id == session_id() && job.ai_revision == state.material_configuration_revision() && job.expires > epoch();
     reopen_step(&mut job,&step_id)?;
-    save(&store,&mut job)?;Ok(view(&store,&job,true)?)
+    if keep_scope {
+        job.session_scope_authorized = true;
+        job.confirmation_count = required(&job);
+        job.expires = epoch() + CONFIRM_SECONDS;
+    }
+    save(&store,&mut job)?;
+    emit_progress(&app, &job);
+    Ok(view(&store,&job,true)?)
+}
+
+/// 独立规划步骤：2~3 秒内调用任意已配置文本模型生成可编辑提示词与负向词，不发起任何生图请求。
+#[tauri::command]
+pub async fn plan_pet_maker_job(app:AppHandle,state:State<'_,AppState>,job_id:String)->ResultCommand<PetMakerJob> {
+    let store = RuntimeStore::locate(&app)?;
+    let (_run, _flag) = acquire(&store, &job_id)?;
+    let mut job = {
+        let _guard = state.lock_io("规划准备暂时不可用")?;
+        let mut job = load(&store, &job_id)?;
+        recover_interrupted(&store, &mut job)?;
+        if !matches!(job.status.as_str(), "prepared" | "planned" | "failed" | "stopped" | "interrupted") {
+            return Err("当前任务状态不能重新规划提示词".into());
+        }
+        check_context(&store, &state, &job, job.session_id == session_id())?;
+        if job.session_id != session_id() {
+            job.session_id = session_id().into();
+            job.ai_revision = state.material_configuration_revision();
+        }
+        job.current_step = "planning".into();
+        job.status = "running".into();
+        job.error.clear();
+        job.error_code.clear();
+        job.message = "正在整理每步可编辑提示词与负向词…".into();
+        save(&store, &mut job)?;
+        emit_progress(&app, &job);
+        job
+    };
+    let target = if job.goal == "single_action" { job.steps.first().map(|s| s.view.target.clone()) } else { None };
+    let plan = match ai_tools::plan_pet_materials(
+        app.clone(),
+        state.clone(),
+        ai_tools::PetPromptPlanInput {
+            pet_id: job.pet_id.clone(),
+            goal: job.goal.clone(),
+            description: job.description.clone(),
+            target,
+        },
+    ).await {
+        Ok(plan) => plan,
+        Err(error) => {
+            let _guard = state.lock_io("规划失败记录暂时不可用")?;
+            failed(&store, &mut job, &error)?;
+            emit_progress(&app, &job);
+            return Err(error);
+        }
+    };
+    let _guard = state.lock_io("规划结果保存暂时不可用")?;
+    check_context(&store, &state, &job, true)?;
+    for step in &mut job.steps {
+        if let Some(planned) = plan.steps.iter().find(|p| p.step_id == step.view.step_id && p.target == step.view.target) {
+            step.view.prompt = planned.prompt.clone();
+            if !planned.negative_prompt.trim().is_empty() {
+                step.view.negative_prompt = planned.negative_prompt.clone();
+            }
+        }
+    }
+    job.planned = true;
+    job.status = "planned".into();
+    job.current_step.clear();
+    job.message = "提示词已规划完成。你可以自由编辑每步提示词、负向词与勾选动作后再生成。".into();
+    save(&store, &mut job)?;
+    emit_progress(&app, &job);
+    Ok(view(&store, &job, true)?)
+}
+
+/// 在生成前（或单步重做前）直接编辑每步提示词、负向词或勾选启用哪些动作。
+#[tauri::command]
+pub fn update_pet_maker_steps(app:AppHandle,state:State<'_,AppState>,job_id:String,patches:Vec<PetMakerStepPatch>)->ResultCommand<PetMakerJob> {
+    let _guard = state.lock_io("更新制作步骤暂时不可用")?;
+    let store = RuntimeStore::locate(&app)?;
+    let mut job = load(&store, &job_id)?;
+    recover_interrupted(&store, &mut job)?;
+    if matches!(job.status.as_str(), "running" | "stopping" | "committed") {
+        return Err("当前任务正在运行或已保存，不能修改提示词".into());
+    }
+    for patch in patches {
+        if let Some(step) = job.steps.iter_mut().find(|s| s.view.step_id == patch.step_id) {
+            if let Some(prompt) = patch.prompt {
+                let trimmed = prompt.trim();
+                if trimmed.chars().count() > 6000 || trimmed.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+                    return Err("提示词过长或包含非法控制字符".into());
+                }
+                step.view.prompt = trimmed.to_string();
+            }
+            if let Some(neg) = patch.negative_prompt {
+                let trimmed = neg.trim();
+                if trimmed.chars().count() > 3000 || trimmed.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+                    return Err("负向提示词过长或包含非法控制字符".into());
+                }
+                step.view.negative_prompt = trimmed.to_string();
+            }
+            if let Some(enabled) = patch.enabled {
+                // 主形象若缺失且作为动作前置依赖，保持可切换但至少须有一项启用
+                step.view.enabled = enabled;
+            }
+        }
+    }
+    if !job.steps.iter().any(|s| s.view.enabled) {
+        return Err("请至少保留一个要制作的步骤".into());
+    }
+    if job.steps.iter().filter(|s| s.view.enabled).all(|s| !s.view.prompt.trim().is_empty()) {
+        job.planned = true;
+    }
+    save(&store, &mut job)?;
+    emit_progress(&app, &job);
+    Ok(view(&store, &job, true)?)
+}
+
+/// 单次范围授权：一次明确确认覆盖本制作会话的当前模型与勾选范围，免除多次重复弹窗。
+#[tauri::command]
+pub fn confirm_pet_maker_scope(app:AppHandle,state:State<'_,AppState>,job_id:String)->ResultCommand<PetMakerJob> {
+    let _guard = state.lock_io("制作范围确认暂时不可用")?;
+    let store = RuntimeStore::locate(&app)?;
+    let mut job = load(&store, &job_id)?;
+    recover_interrupted(&store, &mut job)?;
+    if !matches!(job.status.as_str(), "prepared" | "planned" | "failed" | "stopped" | "interrupted") {
+        return Err("当前任务状态无需范围确认".into());
+    }
+    check_context(&store, &state, &job, job.session_id == session_id())?;
+    job.session_id = session_id().into();
+    job.ai_revision = state.material_configuration_revision();
+    job.session_scope_authorized = true;
+    job.confirmation_count = required(&job);
+    job.expires = epoch() + CONFIRM_SECONDS;
+    save(&store, &mut job)?;
+    emit_progress(&app, &job);
+    Ok(view(&store, &job, true)?)
 }
 
 #[tauri::command]
@@ -484,12 +779,14 @@ pub fn confirm_pet_maker(app:AppHandle,state:State<'_,AppState>,job_id:String)->
     confirm_external(&store,&state,&mut job)?;Ok(view(&store,&job,true)?)
 }
 fn confirm_external(store:&RuntimeStore,state:&AppState,job:&mut StoredJob)->Result<(),String>{
-    if !matches!(job.status.as_str(),"prepared"|"failed"|"stopped"|"interrupted")||required(job)==0 {return Err("此任务不需要外发确认或已完成确认".into());}
+    if !matches!(job.status.as_str(),"prepared"|"planned"|"failed"|"stopped"|"interrupted")||required(job)==0 {return Err("此任务不需要外发确认或已完成确认".into());}
     check_context(store,state,job,job.session_id==session_id())?;
     if job.session_id!=session_id(){job.session_id=session_id().into();job.ai_revision=state.material_configuration_revision();job.confirmation_count=0;job.expires=epoch()+CONFIRM_SECONDS;}
     if confirmation_expired(job){job.confirmation_count=0;job.expires=epoch()+CONFIRM_SECONDS;}
     if job.confirmation_count>=2{return Err("此任务不需要外发确认或已完成确认".into());}
-    job.confirmation_count+=1;save(store,job)
+    job.confirmation_count+=1;
+    if job.confirmation_count>=2 { job.session_scope_authorized = true; }
+    save(store,job)
 }
 #[tauri::command]
 pub fn stop_pet_maker(app:AppHandle,state:State<'_,AppState>,job_id:String)->ResultCommand<PetMakerJob> {
@@ -503,7 +800,7 @@ fn stopped(store:&RuntimeStore,job:&mut StoredJob,flag:&AtomicBool)->Result<bool
     if !flag.load(Ordering::SeqCst){return Ok(false);}job.status="stopped".into();job.confirmation_count=0;job.message="制作已停止；成功候选保留，继续只处理尚未完成的步骤。".into();save(store,job)?;Ok(true)
 }
 fn failed(store:&RuntimeStore,job:&mut StoredJob,error:&CommandError)->Result<(),String>{
-    job.status="failed".into();job.error=error.message.clone();job.message="已保留完成步骤。检查服务后可手工继续；未返回的远端请求可能仍在运行，再次提交可能使用另一份额度。".into();job.confirmation_count=0;
+    job.status="failed".into();job.error=error.message.clone();job.error_code=error.code.clone();job.message="已保留完成步骤。检查服务后可手工继续；未返回的远端请求可能仍在运行，再次提交可能使用另一份额度。".into();job.confirmation_count=0;
     if let Some(step)=job.steps.iter_mut().find(|s|s.view.step_id==job.current_step){if !matches!(step.view.status.as_str(),"completed"|"committed"){step.view.status="failed".into();step.view.error=error.message.clone();}}save(store,job)
 }
 
@@ -511,27 +808,27 @@ fn failed(store:&RuntimeStore,job:&mut StoredJob,error:&CommandError)->Result<()
 pub async fn run_pet_maker(app:AppHandle,state:State<'_,AppState>,job_id:String,retry_unconfirmed:Option<bool>)->ResultCommand<PetMakerJob> {
     let store=RuntimeStore::locate(&app)?;let (_run,flag)=acquire(&store,&job_id)?;
     let mut job={let _guard=state.lock_io("开始制作暂时不可用")?;let mut job=load(&store,&job_id)?;recover_interrupted(&store,&mut job)?;
-        if !matches!(job.status.as_str(),"prepared"|"failed"|"stopped"|"interrupted"){return Err("此制作任务不能重复开始".into());}
+        if !matches!(job.status.as_str(),"prepared"|"planned"|"failed"|"stopped"|"interrupted"){return Err("此制作任务不能重复开始".into());}
         check_context(&store,&state,&job,job.session_id==session_id())?;
-        if retry_unconfirmed==Some(true) && (required(&job)!=2 || !job.error.contains("上次魔搭提交结果不明确")) {
-            return Err("当前任务没有需要确认后重发的魔搭请求".into());
+        if retry_unconfirmed==Some(true) && (required(&job)!=2 || (job.error_code != "cloud_submit_unconfirmed" && !job.error.contains("上次魔搭提交结果不明确"))) {
+            return Err("当前任务没有需要确认后重发的云端请求".into());
         }
-        if required(&job)>0&&(job.confirmation_count!=2||confirmation_expired(&job)){
-            if confirmation_expired(&job){job.confirmation_count=0;job.expires=0;save(&store,&mut job)?;}
-            return Err("外发制作需要重新完成两次确认，尚未发送图片".into());
+        if required(&job)>0&&((job.confirmation_count!=2 && !job.session_scope_authorized)||confirmation_expired(&job)){
+            if confirmation_expired(&job){job.confirmation_count=0;job.session_scope_authorized=false;job.expires=0;save(&store,&mut job)?;}
+            return Err("外发制作需要先确认本次发送范围，尚未发送图片".into());
         }
         if job.session_id!=session_id(){job.session_id=session_id().into();job.ai_revision=state.material_configuration_revision();}
-        check_session(&state,&job)?;job.status="running".into();job.error.clear();job.message="正在准备制作步骤。".into();save(&store,&mut job)?;job};
+        check_session(&state,&job)?;job.status="running".into();job.error.clear();job.error_code.clear();job.message="正在准备制作步骤。".into();save(&store,&mut job)?;emit_progress(&app, &job);job};
     let result=execute(&app,state.clone(),&store,&mut job,&flag,retry_unconfirmed.filter(|allowed|*allowed)).await;
     match result {
-        Ok(())=>{let _guard=state.lock_io("制作结果暂时不可用")?;Ok(view(&store,&job,true)?)},
-        Err(error)=>{let _guard=state.lock_io("制作失败记录暂时不可用")?;failed(&store,&mut job,&error)?;let _=app.emit("pet-maker-changed",&job.id);Err(error)}
+        Ok(())=>{let _guard=state.lock_io("制作结果暂时不可用")?;emit_progress(&app, &job);Ok(view(&store,&job,true)?)},
+        Err(error)=>{let _guard=state.lock_io("制作失败记录暂时不可用")?;failed(&store,&mut job,&error)?;emit_progress(&app, &job);Err(error)}
     }
 }
 
 async fn execute(app:&AppHandle,state:State<'_,AppState>,store:&RuntimeStore,job:&mut StoredJob,flag:&AtomicBool,mut retry_unconfirmed:Option<bool>)->ResultCommand<()> {
     if !job.planned {
-        {let _guard=state.lock_io("规划准备暂时不可用")?;check_context(store,&state,job,true)?;if stopped(store,job,flag)?{return Ok(());}job.current_step="planning".into();job.message="正在让文本AI整理完整制作提示词。".into();save(store,job)?;}
+        {let _guard=state.lock_io("规划准备暂时不可用")?;check_context(store,&state,job,true)?;if stopped(store,job,flag)?{return Ok(());}job.current_step="planning".into();job.message="正在让文本AI整理完整制作提示词。".into();save(store,job)?;emit_progress(app, job);}
         let target=if job.goal=="single_action"{job.steps.first().map(|s|s.view.target.clone())}else{None};
         let plan=ai_tools::plan_pet_materials(app.clone(),state.clone(),ai_tools::PetPromptPlanInput{pet_id:job.pet_id.clone(),goal:job.goal.clone(),description:job.description.clone(),target}).await?;
         let _guard=state.lock_io("规划结果暂时不可用")?;check_context(store,&state,job,true)?;
@@ -539,35 +836,75 @@ async fn execute(app:&AppHandle,state:State<'_,AppState>,store:&RuntimeStore,job
         for step in &mut job.steps {
             let planned=plan.steps.iter().find(|p|p.step_id==step.view.step_id&&p.target==step.view.target).ok_or_else(||"AI规划缺少所需动作，未开始生图".to_string())?;
             if planned.prompt.trim().is_empty()||planned.prompt.chars().count()>8000{return Err("AI提示词为空或过长，未开始生图".into());}
-            step.view.prompt=planned.prompt.clone();
-        }job.planned=true;save(store,job)?;
+            if step.view.prompt.trim().is_empty() {
+                step.view.prompt=planned.prompt.clone();
+            }
+            if step.view.negative_prompt.trim().is_empty() && !planned.negative_prompt.trim().is_empty() {
+                step.view.negative_prompt=planned.negative_prompt.clone();
+            }
+        }job.planned=true;save(store,job)?;emit_progress(app, job);
     }
     for index in 0..job.steps.len() {
+        if !job.steps[index].view.enabled { continue; }
         if !in_run_scope(job,&job.steps[index]){continue;}
         if matches!(job.steps[index].view.status.as_str(),"completed"|"committed"){continue;}
         if job.steps[index].view.target.kind=="action" && pause_for_identity(app,&state,store,job,flag)?{return Ok(());}
-        {let _guard=state.lock_io("制作步骤暂时不可用")?;check_context(store,&state,job,true)?;if stopped(store,job,flag)?{return Ok(());}job.current_step=job.steps[index].view.step_id.clone();save(store,job)?;}
+        {let _guard=state.lock_io("制作步骤暂时不可用")?;check_context(store,&state,job,true)?;if stopped(store,job,flag)?{return Ok(());}job.current_step=job.steps[index].view.step_id.clone();save(store,job)?;emit_progress(app, job);}
         if job.steps[index].candidate_id.is_none() {
             let target=job.steps[index].view.target.clone();let reference=job.reference_id.clone();
             if target.kind=="action"&&reference.is_none(){return Err("动作缺少唯一主参考图，已停止，未改为无参考图生成".into());}
-            let model=if job.preferences.provider=="local"{job.preferences.local_model.clone()}else if reference.is_some(){job.preferences.cloud_reference_model.clone()}else{job.preferences.cloud_model.clone()};
-            let (width,height)=if target.kind=="action"&&job.preferences.provider=="local"{generation::local_action_size(target.frame_count)}else{(if target.kind=="identity"{512}else{1024},512)};
-            let input=GenerationInput{pet_id:job.pet_id.clone(),target:target.clone(),provider:job.preferences.provider.clone(),model,prompt:job.steps[index].view.prompt.clone(),negative_prompt:None,reference_id:reference,width,height,steps:Some(20),seed:job.steps[index].retry_seed,denoise:Some(if target.kind=="action"{0.35}else{0.65}),local_url:Some(job.preferences.local_url.clone())};
-            {let _guard=state.lock_io("制作进度暂时不可用")?;job.steps[index].view.status="running".into();job.message=format!("正在生成{}，当前请求可能使用所选服务额度。",job.steps[index].view.label);save(store,job)?;}
+            let model=if job.preferences.provider=="local"{
+                job.preferences.local_model.clone()
+            } else if reference.is_some() && !job.preferences.cloud_reference_model.is_empty() {
+                job.preferences.cloud_reference_model.clone()
+            } else {
+                job.preferences.cloud_model.clone()
+            };
+            let (cols, rows, width, height) = if target.kind == "action" {
+                generation::recommended_action_layout(target.frame_count)
+            } else {
+                (1, 1, 512, 512)
+            };
+            let neg = if job.steps[index].view.negative_prompt.trim().is_empty() {
+                ai_tools::DEFAULT_NEGATIVE_PROMPT.to_string()
+            } else {
+                job.steps[index].view.negative_prompt.clone()
+            };
+            let input=GenerationInput{
+                pet_id:job.pet_id.clone(),
+                target:target.clone(),
+                provider:job.preferences.provider.clone(),
+                model,
+                prompt:job.steps[index].view.prompt.clone(),
+                negative_prompt:Some(neg),
+                reference_id:reference,
+                width,
+                height,
+                steps:job.preferences.default_steps.or(Some(24)),
+                seed:job.steps[index].retry_seed,
+                denoise:job.preferences.default_denoise.or(Some(if target.kind=="action"{0.55}else{0.65})),
+                local_url:Some(job.preferences.local_url.clone()),
+                cfg:job.preferences.default_cfg.or(Some(7.0)),
+                cloud_base_url:(!job.preferences.cloud_base_url.trim().is_empty()).then_some(job.preferences.cloud_base_url.clone()),
+                custom_workflow_json:(!job.preferences.custom_workflow_json.trim().is_empty()).then_some(job.preferences.custom_workflow_json.clone()),
+                grid_cols:Some(cols),
+                grid_rows:Some(rows),
+            };
+            {let _guard=state.lock_io("制作进度暂时不可用")?;job.steps[index].view.status="running".into();job.message=format!("正在生成{}（{}×{}），请稍候…",job.steps[index].view.label, width, height);save(store,job)?;emit_progress(app, job);}
             let prepared=generation::prepare_material_generation(app.clone(),input).await?;
             {let _guard=state.lock_io("发送前检查暂时不可用")?;check_context(store,&state,job,true)?;if stopped(store,job,flag)?{return Ok(());}}
             let token=if prepared.external{Some(generation::confirm_material_generation(app.clone(),prepared.request_id.clone())?.confirmation_token)}else{None};
-            // 两次用户确认已绑定本任务完整计划；每条真实请求仅消费一次内部确认票据。
             let (candidate,fingerprint)=generation::generate_material_tracked(app.clone(),prepared.request_id,token,retry_unconfirmed.take()).await?;
             {
                 let _guard=state.lock_io("生成结果保存暂时不可用")?;
                 job.steps[index].candidate_hash=Some(generation::maker_candidate_hash(store,&job.pet_id,&candidate.id)?);
                 job.steps[index].candidate_id=Some(candidate.id);job.steps[index].view.status="generated".into();save(store,job)?;
+                emit_progress(app, job);
                 check_context(store,&state,job,true)?;
             }
             generation::complete_cloud_submission(store,&state,fingerprint.as_deref())?;
         }
-        {let _guard=state.lock_io("整理准备暂时不可用")?;check_context(store,&state,job,true)?;if stopped(store,job,flag)?{return Ok(());}job.message=format!("正在整理{}的边界和脚底位置。",job.steps[index].view.label);save(store,job)?;}
+        {let _guard=state.lock_io("整理准备暂时不可用")?;check_context(store,&state,job,true)?;if stopped(store,job,flag)?{return Ok(());}job.message=format!("正在智能抠图并对齐{}的体量与脚底基线…",job.steps[index].view.label);save(store,job)?;emit_progress(app, job);}
         let id=job.steps[index].candidate_id.clone().ok_or_else(||"生成候选丢失，已停止".to_string())?;
         if generation::maker_read_candidate(store,&job.pet_id,&id)?.target.as_ref()!=Some(&job.steps[index].view.target){return Err("候选用途在整理前发生变化，已停止".into());}
         if Some(generation::maker_candidate_hash(store,&job.pet_id,&id)?)!=job.steps[index].candidate_hash {return Err("生成候选在整理前发生变化，已停止".into());}
@@ -580,18 +917,20 @@ async fn execute(app:&AppHandle,state:State<'_,AppState>,store:&RuntimeStore,job
         {let _guard=state.lock_io("制作结果记录暂时不可用")?;check_context(store,&state,job,true)?;
             job.steps[index].processed_hash=Some(generation::maker_candidate_hash(store,&job.pet_id,&processed.id)?);job.steps[index].processed_id=Some(processed.id.clone());
             job.steps[index].view.warnings=preview.warnings;job.steps[index].view.width=processed.width;job.steps[index].view.height=processed.height;job.steps[index].view.status="completed".into();job.steps[index].view.error.clear();
+            job.steps[index].view.quality_badges=compute_quality_badges(&job.steps[index].view, processed.has_transparency);
             save(store,job)?;
-        }let _=app.emit("pet-maker-changed",&job.id);
+        }
+        emit_progress(app, job);
     }
     if pause_for_identity(app,&state,store,job,flag)? {return Ok(());}
     let _guard=state.lock_io("候选汇总暂时不可用")?;if stopped(store,job,flag)?{return Ok(());}
     job.retry_step_id=None;job.current_step.clear();
-    if job.steps.iter().all(|step|matches!(step.view.status.as_str(),"completed"|"committed")) {
-        job.status="review".into();job.message="候选已制作完成。请逐帧检查身份、透明背景和动作连贯，再确认保存。".into();
+    if job.steps.iter().filter(|s| s.view.enabled).all(|step|matches!(step.view.status.as_str(),"completed"|"committed")) {
+        job.status="review".into();job.message="候选已制作完成。请通过质检台核对透明底、洋葱皮和基线后一键保存陪伴。".into();
     } else {
         job.status="stopped".into();job.message="本条候选已重做。其他未完成步骤还没有发送，可检查后继续。".into();
     }
-    reset_confirmation(job);save(store,job)?;Ok(())
+    save(store,job)?;emit_progress(app, job);Ok(())
 }
 
 fn pause_for_identity(app:&AppHandle,state:&AppState,store:&RuntimeStore,job:&mut StoredJob,flag:&AtomicBool)->Result<bool,String> {
@@ -600,9 +939,9 @@ fn pause_for_identity(app:&AppHandle,state:&AppState,store:&RuntimeStore,job:&mu
     check_context(store,state,job,true)?;
     if stopped(store,job,flag)?{return Ok(true);}
     job.status="identity_review".into();job.current_step.clear();
-    job.message="请先确认主形象。未确认前不会发送任何动作生图请求。".into();
-    reset_confirmation(job);save(store,job)?;
-    let _=app.emit("pet-maker-changed",&job.id);
+    job.message="请先确认主形象，满意后再继续生成勾选的动作。".into();
+    save(store,job)?;
+    emit_progress(app, job);
     Ok(true)
 }
 
@@ -612,9 +951,9 @@ pub fn commit_pet_maker(app:AppHandle,state:State<'_,AppState>,job_id:String,rev
     let store=RuntimeStore::locate(&app)?;let (_run,flag)=acquire(&store,&job_id)?;
     let mut job={let _guard=state.lock_io("候选保存暂时不可用")?;let mut job=load(&store,&job_id)?;reconcile_import(&store,&mut job)?;
         if job.status=="committed"{return Ok(view(&store,&job,true)?);}
-        if !job.steps.iter().all(|s|matches!(s.view.status.as_str(),"completed"|"committed")){return Err("还有未完成的候选，尚未保存".into());}check_local_context(&store,&job)?;job};
+        if !job.steps.iter().filter(|s| s.view.enabled).all(|s|matches!(s.view.status.as_str(),"completed"|"committed")){return Err("还有未完成的候选，尚未保存".into());}check_local_context(&store,&job)?;job};
     for index in 0..job.steps.len(){
-        if job.steps[index].view.status=="committed"{continue;}
+        if !job.steps[index].view.enabled || job.steps[index].view.status=="committed"{continue;}
         {let _guard=state.lock_io("候选检查暂时不可用")?;check_local_context(&store,&job)?;if stopped(&store,&mut job,&flag)?{return Ok(view(&store,&job,true)?);}}
         let id=job.steps[index].processed_id.clone().ok_or_else(||"整理后的候选不可用".to_string())?;
         if generation::maker_read_candidate(&store,&job.pet_id,&id)?.target.as_ref()!=Some(&job.steps[index].view.target){return Err("候选用途在验收后变化，未覆盖素材".into());}
@@ -639,14 +978,27 @@ pub fn commit_pet_maker(app:AppHandle,state:State<'_,AppState>,job_id:String,rev
 mod tests {
     use super::*;
     fn fixture_job()->(RuntimeStore,StoredJob){
-        let folder=std::env::temp_dir().join(format!("danhuang-maker-{}",Uuid::new_v4().simple()));fs::create_dir_all(&folder).unwrap();
-        let store=RuntimeStore::for_test(folder);let now=stamp();
-        let job=StoredJob{id:Uuid::new_v4().simple().to_string(),pet_id:"qa-maker".into(),goal:"basic_pack".into(),description:"虚构人物轻轻招手".into(),status:"running".into(),steps:vec![step("identity","主形象".into(),identity_target())],current_step:"identity".into(),error:String::new(),message:String::new(),provider_id:"qa".into(),model:"qa-model".into(),preferences:GenerationPreferences::default(),reference_id:None,reference_asset:String::new(),reference_asset_hash:String::new(),pet_hash:"qa-pet-hash".into(),configuration_hash:"qa-config-hash".into(),ai_revision:0,session_id:session_id().into(),import_intent:None,accepted_identity_hash:None,retry_step_id:None,text_destination:None,reference_snapshot_hash:None,confirmation_count:2,expires:epoch()+600,planned:true,created_at:now.clone(),updated_at:now};(store,job)
+        let store=RuntimeStore::temp_test("maker");let now=stamp();
+        let job=StoredJob{id:Uuid::new_v4().simple().to_string(),pet_id:"qa-maker".into(),goal:"basic_pack".into(),description:"虚构人物轻轻招手".into(),status:"running".into(),steps:vec![step("identity","主形象".into(),identity_target())],current_step:"identity".into(),error:String::new(),error_code:String::new(),message:String::new(),provider_id:"qa".into(),model:"qa-model".into(),preferences:GenerationPreferences::default(),reference_id:None,reference_asset:String::new(),reference_asset_hash:String::new(),pet_hash:"qa-pet-hash".into(),configuration_hash:"qa-config-hash".into(),ai_revision:0,session_id:session_id().into(),import_intent:None,accepted_identity_hash:None,retry_step_id:None,text_destination:None,reference_snapshot_hash:None,confirmation_count:2,session_scope_authorized:false,expires:epoch()+600,planned:true,created_at:now.clone(),updated_at:now};(store,job)
     }
     #[test]
     fn maker_input_rejects_missing_action_and_unbounded_instructions(){
-        let input=PetMakerInput{pet_id:"qa".into(),goal:"single_action".into(),description:"点头".into(),target:None};assert!(validate_description(&input).is_err());
+        let input=PetMakerInput{pet_id:"qa".into(),goal:"single_action".into(),description:"点头".into(),target:None,selected_actions:None};assert!(validate_description(&input).is_err());
         let input=PetMakerInput{goal:"basic_pack".into(),description:"a".repeat(1601),..input};assert!(validate_description(&input).is_err());
+    }
+    #[test]
+    fn maker_progress_and_quality_badges_reflect_enabled_steps_only() {
+        let (_, mut job) = fixture_job();
+        let mut s2 = step("waving", "招手".into(), action_target("waving", 4));
+        s2.view.enabled = false;
+        job.steps.push(s2);
+        job.steps[0].view.status = "completed".into();
+        job.steps[0].view.width = 512;
+        job.steps[0].view.height = 512;
+        assert_eq!(progress_percent_for(&job), 100);
+        let badges = compute_quality_badges(&job.steps[0].view, true);
+        assert!(badges.iter().any(|b| b.contains("透明底通过")));
+        assert!(badges.iter().any(|b| b.contains("512×512")));
     }
     #[test]
     fn maker_preserves_five_slot_protocol_and_reference_confirmation(){

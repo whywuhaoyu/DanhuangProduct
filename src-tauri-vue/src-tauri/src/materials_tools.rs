@@ -5,7 +5,7 @@ use crate::models::{AssetImportRequest, CommandError, ImportedAsset, PetEntryFil
 use crate::runtime::{atlas_action, RuntimeStore, CELL_HEIGHT, CELL_WIDTH};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use image::{imageops, DynamicImage, ImageFormat, ImageReader, RgbaImage};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
@@ -27,50 +27,261 @@ const IDENTICAL_FRAMES_WARNING: &str = "所有帧完全相同，当前只是静�
 static TICKETS: OnceLock<Mutex<HashMap<String, Ticket>>> = OnceLock::new();
 type CommandResult<T> = Result<T, CommandError>;
 
-// 只处理与边缘四连通的青色，避免抹掉主体内部独立的青色像素。
-// 横向扫描线限制待处理栈大小，原始图片和其它帧不会被改写。
-pub(crate) fn remove_connected_cyan_background(image: &mut RgbaImage) -> Result<(), String> {
-    const MAX_PENDING_RUNS: usize = 1_000_000;
-    fn cyan(image: &RgbaImage, x: u32, y: u32) -> bool {
-        let [red, green, blue, alpha] = image.get_pixel(x, y).0;
-        alpha > 0 && red < 90 && green > 180 && blue > 180
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ChromaKeyOptions {
+    pub enabled: bool,
+    pub tolerance: f32,
+    pub despill: bool,
+    pub feather: bool,
+    pub clear_enclosed_holes: bool,
+    pub target_rgb: Option<[u8; 3]>,
+}
+
+impl Default for ChromaKeyOptions {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            tolerance: 0.28,
+            despill: true,
+            feather: true,
+            clear_enclosed_holes: false,
+            target_rgb: None,
+        }
     }
-    fn clear_component(image: &mut RgbaImage, x: u32, y: u32) -> Result<(), String> {
-        if !cyan(image, x, y) { return Ok(()); }
-        let (width, height) = image.dimensions();
-        let mut pending = vec![(x, y)];
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ActionNormalizeOptions {
+    pub chroma: Option<ChromaKeyOptions>,
+    pub upscale_small: bool,
+    pub frame_count: Option<u32>,
+    pub frame_offsets: Vec<[i32; 2]>,
+}
+
+fn rgb_to_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+    let rf = r as f32 / 255.0;
+    let gf = g as f32 / 255.0;
+    let bf = b as f32 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let delta = max - min;
+    let h = if delta <= 1e-6 {
+        0.0
+    } else if (max - rf).abs() <= 1e-6 {
+        60.0 * (((gf - bf) / delta).rem_euclid(6.0))
+    } else if (max - gf).abs() <= 1e-6 {
+        60.0 * (((bf - rf) / delta) + 2.0)
+    } else {
+        60.0 * (((rf - gf) / delta) + 4.0)
+    };
+    let s = if max <= 1e-6 { 0.0 } else { delta / max };
+    (h, s, max)
+}
+
+fn chroma_distance(pixel: [u8; 4], target: [u8; 3]) -> f32 {
+    if pixel[3] == 0 {
+        return 1.0;
+    }
+    let (h1, s1, v1) = rgb_to_hsv(pixel[0], pixel[1], pixel[2]);
+    let (h2, s2, v2) = rgb_to_hsv(target[0], target[1], target[2]);
+    let dr = (pixel[0] as f32 - target[0] as f32) / 255.0;
+    let dg = (pixel[1] as f32 - target[1] as f32) / 255.0;
+    let db = (pixel[2] as f32 - target[2] as f32) / 255.0;
+    let rgb_dist = (dr * dr * 0.30 + dg * dg * 0.45 + db * db * 0.25).sqrt();
+    if s2 < 0.12 {
+        return rgb_dist;
+    }
+    let mut dh = (h1 - h2).abs();
+    if dh > 180.0 {
+        dh = 360.0 - dh;
+    }
+    let hue_norm = dh / 60.0;
+    let sat_penalty = (s2 - s1).max(0.0) * 1.4;
+    let val_penalty = (v2 - v1).abs() * 0.35;
+    (hue_norm * 0.45 + sat_penalty * 0.45 + val_penalty * 0.10).max(rgb_dist * 0.65)
+}
+
+fn is_chroma_match(pixel: [u8; 4], target: [u8; 3], tolerance: f32, default_cyan: bool) -> bool {
+    if pixel[3] == 0 {
+        return false;
+    }
+    if default_cyan && pixel[0] < 90 && pixel[1] > 180 && pixel[2] > 180 {
+        return true;
+    }
+    chroma_distance(pixel, target) <= tolerance
+}
+
+fn despill_edge_pixel(pixel: &mut [u8; 4], target: [u8; 3], default_cyan: bool) {
+    if pixel[3] == 0 {
+        return;
+    }
+    let [r, g, b, _] = *pixel;
+    if default_cyan || (target[1] > 180 && target[2] > 180 && target[0] < 100) {
+        // 去除青色溢色：当绿/蓝显著高于红且位于边缘时，压缩多余青色分量并保持自然明度
+        let limit = r.saturating_add(48);
+        if g > limit && b > limit {
+            let excess = g.min(b).saturating_sub(limit);
+            pixel[1] = g.saturating_sub(excess * 3 / 4);
+            pixel[2] = b.saturating_sub(excess * 3 / 4);
+        }
+    } else if target[1] > 170 && target[0] < 110 && target[2] < 110 {
+        // 绿幕去溢色
+        let rb_max = r.max(b).saturating_add(24);
+        if g > rb_max {
+            pixel[1] = g.saturating_sub((g - rb_max) * 3 / 4);
+        }
+    }
+}
+
+/// 现代 HSV/色距背景抠图 + Chroma Despill 去溢色 + 柔边羽化 + 可选封闭孔洞清除。
+pub(crate) fn remove_chroma_key_background(
+    image: &mut RgbaImage,
+    options: &ChromaKeyOptions,
+) -> Result<(), String> {
+    if !options.enabled {
+        return Ok(());
+    }
+    const MAX_PENDING_RUNS: usize = 1_000_000;
+    let tolerance = options.tolerance.clamp(0.05, 0.65);
+    let default_cyan = options.target_rgb.is_none();
+    let target = options.target_rgb.unwrap_or([0, 255, 255]);
+    let (width, height) = image.dimensions();
+    if width == 0 || height == 0 {
+        return Ok(());
+    }
+    let mut cleared = vec![false; (width as usize).saturating_mul(height as usize)];
+
+    let clear_component = |img: &mut RgbaImage,
+                           cleared_mask: &mut [bool],
+                           start_x: u32,
+                           start_y: u32,
+                           tol: f32|
+     -> Result<(), String> {
+        let matched = |im: &RgbaImage, x: u32, y: u32| -> bool {
+            is_chroma_match(im.get_pixel(x, y).0, target, tol, default_cyan)
+        };
+        if !matched(img, start_x, start_y) {
+            return Ok(());
+        }
+        let mut pending = vec![(start_x, start_y)];
         while let Some((x, y)) = pending.pop() {
-            if !cyan(image, x, y) { continue; }
+            if !matched(img, x, y) {
+                continue;
+            }
             let mut left = x;
-            while left > 0 && cyan(image, left - 1, y) { left -= 1; }
+            while left > 0 && matched(img, left - 1, y) {
+                left -= 1;
+            }
             let mut right = x;
-            while right + 1 < width && cyan(image, right + 1, y) { right += 1; }
-            for column in left..=right { image.get_pixel_mut(column, y).0[3] = 0; }
-            for neighbor in [y.checked_sub(1), (y + 1 < height).then_some(y + 1)].into_iter().flatten() {
+            while right + 1 < width && matched(img, right + 1, y) {
+                right += 1;
+            }
+            for col in left..=right {
+                img.get_pixel_mut(col, y).0[3] = 0;
+                cleared_mask[(y * width + col) as usize] = true;
+            }
+            for neighbor in [y.checked_sub(1), (y + 1 < height).then_some(y + 1)]
+                .into_iter()
+                .flatten()
+            {
                 let mut in_run = false;
-                for column in left..=right {
-                    let hit = cyan(image, column, neighbor);
+                for col in left..=right {
+                    let hit = matched(img, col, neighbor);
                     if hit && !in_run {
-                        if pending.len() >= MAX_PENDING_RUNS { return Err("青色背景过于复杂，请关闭去青色或先手动处理图片".to_string()); }
-                        pending.push((column, neighbor));
+                        if pending.len() >= MAX_PENDING_RUNS {
+                            return Err("背景区域过于复杂，请调低容差或先手动处理图片".to_string());
+                        }
+                        pending.push((col, neighbor));
                     }
                     in_run = hit;
                 }
             }
         }
         Ok(())
-    }
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 { return Ok(()); }
+    };
+
     for x in 0..width {
-        clear_component(image, x, 0)?;
-        if height > 1 { clear_component(image, x, height - 1)?; }
+        clear_component(image, &mut cleared, x, 0, tolerance)?;
+        if height > 1 {
+            clear_component(image, &mut cleared, x, height - 1, tolerance)?;
+        }
     }
     for y in 1..height.saturating_sub(1) {
-        clear_component(image, 0, y)?;
-        if width > 1 { clear_component(image, width - 1, y)?; }
+        clear_component(image, &mut cleared, 0, y, tolerance)?;
+        if width > 1 {
+            clear_component(image, &mut cleared, width - 1, y, tolerance)?;
+        }
     }
+
+    if options.clear_enclosed_holes {
+        // 对被角色手臂/腿围住的强底色封闭空洞执行安全清除（使用更严格阈值防误伤主体内色块）
+        let hole_tol = (tolerance * 0.72).max(0.08);
+        for y in 1..height.saturating_sub(1) {
+            for x in 1..width.saturating_sub(1) {
+                if is_chroma_match(image.get_pixel(x, y).0, target, hole_tol, default_cyan) {
+                    clear_component(image, &mut cleared, x, y, hole_tol)?;
+                }
+            }
+        }
+    }
+
+    if options.despill || options.feather {
+        let feather_hi = (tolerance * 1.45).min(0.85);
+        for y in 0..height {
+            for x in 0..width {
+                let px = image.get_pixel(x, y).0;
+                if px[3] == 0 {
+                    continue;
+                }
+                let touches_cleared = [
+                    (x.checked_sub(1), Some(y)),
+                    ((x + 1 < width).then_some(x + 1), Some(y)),
+                    (Some(x), y.checked_sub(1)),
+                    (Some(x), (y + 1 < height).then_some(y + 1)),
+                ]
+                .into_iter()
+                .any(|(nx, ny)| match (nx, ny) {
+                    (Some(cx), Some(cy)) => cleared[(cy * width + cx) as usize],
+                    _ => false,
+                });
+                if !touches_cleared {
+                    continue;
+                }
+                let mut updated = px;
+                if options.feather {
+                    let dist = chroma_distance(updated, target);
+                    if dist < feather_hi {
+                        let ratio = ((dist - tolerance) / (feather_hi - tolerance).max(0.01))
+                            .clamp(0.0, 1.0);
+                        updated[3] = ((updated[3] as f32) * ratio).round() as u8;
+                    }
+                }
+                if options.despill && updated[3] > 0 {
+                    despill_edge_pixel(&mut updated, target, default_cyan);
+                }
+                image.get_pixel_mut(x, y).0 = updated;
+            }
+        }
+    }
+
     Ok(())
+}
+
+// 兼容既有接口：与画面边缘四连通的青色背景移除 + 边缘温和去溢色，不误删主体内部独立像素。
+pub(crate) fn remove_connected_cyan_background(image: &mut RgbaImage) -> Result<(), String> {
+    remove_chroma_key_background(
+        image,
+        &ChromaKeyOptions {
+            enabled: true,
+            tolerance: 0.22,
+            despill: true,
+            feather: false,
+            clear_enclosed_holes: false,
+            target_rgb: None,
+        },
+    )
 }
 
 #[derive(Clone, Serialize)]
@@ -636,6 +847,7 @@ fn frame_preview(image: &RgbaImage, index: usize) -> Result<FramePreview, String
     })
 }
 
+#[cfg(test)]
 fn normalize(
     store: &RuntimeStore,
     ticket: &mut Ticket,
@@ -643,13 +855,38 @@ fn normalize(
     columns: u32,
     remove_cyan: bool,
 ) -> Result<NormalizationPreview, String> {
+    normalize_with_options(
+        store,
+        ticket,
+        rows,
+        columns,
+        remove_cyan,
+        &ActionNormalizeOptions::default(),
+    )
+}
+
+fn normalize_with_options(
+    store: &RuntimeStore,
+    ticket: &mut Ticket,
+    rows: u32,
+    columns: u32,
+    remove_cyan: bool,
+    options: &ActionNormalizeOptions,
+) -> Result<NormalizationPreview, String> {
     if ticket.request.kind != "action" {
         return Err("只有动作候选支持按格规范化".to_string());
     }
-    let count = rows
+    if !(1..=16).contains(&columns) || !(1..=16).contains(&rows) {
+        return Err("行数与列数必须在 1 到 16 之间".to_string());
+    }
+    let grid_cells = rows
         .checked_mul(columns)
-        .filter(|count| (1..=8).contains(count))
-        .ok_or_else(|| "行数乘列数必须在 1 到 8 之间".to_string())?;
+        .filter(|total| (1..=16).contains(total))
+        .ok_or_else(|| "行数乘列数必须在 1 到 16 之间".to_string())?;
+    let count = options.frame_count.unwrap_or(grid_cells);
+    if count == 0 || count > grid_cells || count > 16 {
+        return Err("有效帧数不能超过网格总格数，且必须在 1 到 16 之间".to_string());
+    }
     if atlas_action(ticket.request.action_id.as_deref().unwrap_or_default()).is_some()
         && count as usize != ticket.public.frames
     {
@@ -668,6 +905,15 @@ fn normalize(
     let (mut common_left, mut common_top, mut common_right, mut common_bottom) = (u32::MAX, u32::MAX, 0, 0);
     let standard_cells = ticket.image.width() == columns * CELL_WIDTH as u32
         && ticket.image.height() == rows * CELL_HEIGHT as u32;
+    let chroma_opt = options.chroma.clone().unwrap_or_else(|| ChromaKeyOptions {
+        enabled: remove_cyan,
+        tolerance: 0.22,
+        despill: true,
+        feather: false,
+        clear_enclosed_holes: false,
+        target_rgb: None,
+    });
+    let apply_chroma = options.chroma.as_ref().map(|c| c.enabled).unwrap_or(remove_cyan);
     for index in 0..count {
         let (column, row) = (index % columns, index / columns);
         let (left, right) = (
@@ -680,8 +926,8 @@ fn normalize(
         );
         let mut frame =
             imageops::crop_imm(&ticket.image, left, top, right - left, bottom - top).to_image();
-        if remove_cyan {
-            remove_connected_cyan_background(&mut frame)?;
+        if apply_chroma {
+            remove_chroma_key_background(&mut frame, &chroma_opt)?;
         }
         for pixel in frame.pixels_mut() {
             if pixel.0[3] < 8 { pixel.0[3] = 0; }
@@ -694,10 +940,15 @@ fn normalize(
         source_frames.push(frame);
     }
     // 同一动作共用一次缩放和平移，保留头部、手脚和跳跃的帧间位移。
-    // 非整除的原画布仍按比例格界切分，较窄格以透明像素补足共同坐标范围。
+    // 开启 upscale_small 时允许将小格网格图等比放大对齐标准角色体量，避免相对主形象严重缩水。
     let common_width = common_right - common_left;
     let common_height = common_bottom - common_top;
-    let scale = (180.0 / common_width as f64).min(200.0 / common_height as f64).min(1.0);
+    let max_scale = if options.upscale_small { 2.4 } else { 1.0 };
+    let target_w = if options.upscale_small { 172.0 } else { 180.0 };
+    let target_h = if options.upscale_small { 192.0 } else { 200.0 };
+    let scale = (target_w / common_width as f64)
+        .min(target_h / common_height as f64)
+        .min(max_scale);
     let scaled_width = ((common_width as f64 * scale).round() as u32).max(1);
     let scaled_height = ((common_height as f64 * scale).round() as u32).max(1);
     let mut first_frame: Option<RgbaImage> = None;
@@ -705,22 +956,29 @@ fn normalize(
     for (index, frame) in source_frames.iter().enumerate() {
         let mut content = RgbaImage::new(common_width, common_height);
         imageops::overlay(&mut content, frame, -i64::from(common_left), -i64::from(common_top));
-        let mut content = if scale < 1.0 {
-            imageops::resize(&content, scaled_width, scaled_height, imageops::FilterType::Lanczos3)
-        } else { content };
+        let mut content = if (scale - 1.0).abs() > 1e-3 {
+            let filter = if scale > 1.0 {
+                imageops::FilterType::Nearest
+            } else {
+                imageops::FilterType::Lanczos3
+            };
+            imageops::resize(&content, scaled_width, scaled_height, filter)
+        } else {
+            content
+        };
         for pixel in content.pixels_mut() {
             if pixel.0[3] < 8 { pixel.0[3] = 0; }
         }
         if alpha_bbox(&content).is_none() {
-            return Err(format!("第 {} 帧缩小后没有可见内容，请调整原图", index + 1));
+            return Err(format!("第 {} 帧缩放后没有可见内容，请调整原图", index + 1));
         }
+        let [dx, dy] = options.frame_offsets.get(index).copied().unwrap_or([0, 0]);
+        let dx = i64::from(dx.clamp(-96, 96));
+        let dy = i64::from(dy.clamp(-96, 96));
         let mut canvas = RgbaImage::new(CELL_WIDTH as u32, CELL_HEIGHT as u32);
-        imageops::overlay(
-            &mut canvas,
-            &content,
-            ((CELL_WIDTH as u32 - content.width()) / 2) as i64,
-            (206 - content.height()) as i64,
-        );
+        let base_x = ((CELL_WIDTH as i64 - i64::from(content.width())) / 2) + dx;
+        let base_y = (206_i64 - i64::from(content.height())) + dy;
+        imageops::overlay(&mut canvas, &content, base_x, base_y);
         if let Some(first) = first_frame.as_ref() { all_identical &= first == &canvas; }
         else { first_frame = Some(canvas.clone()); }
         imageops::replace(
@@ -731,11 +989,16 @@ fn normalize(
         );
         frames.push(frame_preview(&canvas, index)?);
     }
-    let mut warnings=vec!["整组帧使用同一缩放和坐标平移，以最低点对齐 206 像素基线，保留帧间体量、位移和跳跃高度；不放大小图，仍需逐帧验收。".to_string()];
+    let scale_note = if options.upscale_small && scale > 1.01 {
+        "整组帧已按统一比例等比对齐标准体量与 206 像素脚底基线，保留帧间位移与跳跃高度；仍需逐帧检查边缘细节。"
+    } else {
+        "整组帧使用同一缩放和坐标平移，以最低点对齐 206 像素基线，保留帧间体量、位移和跳跃高度；不放大小图，仍需逐帧验收。"
+    };
+    let mut warnings = vec![scale_note.to_string()];
     if all_identical {
         warnings.push(IDENTICAL_FRAMES_WARNING.to_string());
     }
-    if remove_cyan {
+    if apply_chroma {
         warnings.push(CYAN_REVIEW_WARNING.to_string());
     }
     let original_warnings = if standard_cells {
@@ -1022,6 +1285,7 @@ pub fn preview_action_normalization(
     rows: u32,
     columns: u32,
     remove_cyan: bool,
+    options: Option<ActionNormalizeOptions>,
 ) -> CommandResult<NormalizationPreview> {
     let store = RuntimeStore::locate(&app)?;
     let _guard = state.lock_io("素材预览暂时不可用")?;
@@ -1043,13 +1307,12 @@ pub fn preview_action_normalization(
         .get_mut(&ticket_id)
         .ok_or_else(|| "候选已失效，请重新选择图片".to_string())?;
     validate_ticket(&store, ticket)?;
-    let prepared_bytes = rows
-        .checked_mul(columns)
-        .filter(|count| (1..=8).contains(count))
-        .unwrap_or(0) as usize
-        * CELL_WIDTH
-        * CELL_HEIGHT
-        * 4;
+    let opts = options.unwrap_or_default();
+    let cell_count = opts
+        .frame_count
+        .unwrap_or_else(|| rows.saturating_mul(columns))
+        .min(16) as usize;
+    let prepared_bytes = cell_count * CELL_WIDTH * CELL_HEIGHT * 4;
     if used
         - ticket
             .prepared
@@ -1061,7 +1324,14 @@ pub fn preview_action_normalization(
     {
         return Err("待处理素材过多，请先确认或关闭其它候选".to_string().into());
     }
-    Ok(normalize(&store, ticket, rows, columns, remove_cyan)?)
+    Ok(normalize_with_options(
+        &store,
+        ticket,
+        rows,
+        columns,
+        remove_cyan,
+        &opts,
+    )?)
 }
 
 #[tauri::command]
@@ -1806,5 +2076,77 @@ mod tests {
         assert_eq!(image.get_pixel(10, 20).0, [100, 0, 0, 255]);
         assert_eq!(image.get_pixel(30, 208 + 40).0, [0, 100, 0, 255]);
         assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn chroma_key_despills_cyan_halo_clears_enclosed_holes_and_upscales_grid_frames() {
+        let mut img = RgbaImage::from_pixel(32, 32, image::Rgba([0, 245, 250, 255]));
+        // 实心环状主体（中间留青色封闭孔洞，外沿带青色溢色）
+        for y in 6..26 {
+            for x in 6..26 {
+                img.put_pixel(x, y, image::Rgba([190, 140, 80, 255]));
+            }
+        }
+        // 封闭青色孔洞
+        for y in 13..19 {
+            for x in 13..19 {
+                img.put_pixel(x, y, image::Rgba([0, 250, 255, 255]));
+            }
+        }
+        // 外沿带明显青色溢色的边缘像素
+        img.put_pixel(6, 10, image::Rgba([100, 220, 225, 255]));
+
+        let opts = ChromaKeyOptions {
+            enabled: true,
+            tolerance: 0.28,
+            despill: true,
+            feather: false,
+            clear_enclosed_holes: true,
+            target_rgb: None,
+        };
+        remove_chroma_key_background(&mut img, &opts).unwrap();
+        assert_eq!(img.get_pixel(0, 0).0[3], 0);
+        assert_eq!(img.get_pixel(15, 15).0[3], 0, "开启封闭孔洞清除时内部青色空洞应被移除");
+        let edge = img.get_pixel(6, 10).0;
+        assert!(edge[3] > 0 && edge[1] < 200 && edge[2] < 200, "边缘溢色应被 Chroma Despill 压低");
+
+        // 2x2 网格小角色图开启 upscale_small 对齐标准体量
+        let store = fixture();
+        let grid_path = store.root().join("grid-2x2.png");
+        let mut grid = RgbaImage::from_pixel(200, 200, image::Rgba([0, 255, 255, 255]));
+        for cell in 0..3 {
+            let cx = (cell % 2) * 100;
+            let cy = (cell / 2) * 100;
+            for y in (cy + 30)..(cy + 70) {
+                for x in (cx + 35)..(cx + 65) {
+                    grid.put_pixel(x, y, image::Rgba([220, 170, 90, 255]));
+                }
+            }
+        }
+        grid.save(&grid_path).unwrap();
+        let candidates = prepare(&store, request("action", Some("custom:grid")), vec![grid_path]).unwrap();
+        let tid = candidates[0].ticket_id.clone();
+        let mut reg = tickets().lock().unwrap();
+        let ticket = reg.get_mut(&tid).unwrap();
+        let preview = normalize_with_options(
+            &store,
+            ticket,
+            2,
+            2,
+            true,
+            &ActionNormalizeOptions {
+                chroma: None,
+                upscale_small: true,
+                frame_count: Some(3),
+                frame_offsets: vec![[4, -2]],
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.candidate.frames, 3);
+        assert_eq!(preview.candidate.width, CELL_WIDTH as u32 * 3);
+        assert_eq!(preview.candidate.height, CELL_HEIGHT as u32);
+        let prepared = ticket.prepared.as_ref().unwrap();
+        let (_, _, bw, bh) = alpha_bbox(&imageops::crop_imm(prepared, 0, 0, 192, 208).to_image()).unwrap();
+        assert!(bw > 40 && bh > 50, "小角色图应被等比放大对齐体量而非缩成 30x40");
     }
 }

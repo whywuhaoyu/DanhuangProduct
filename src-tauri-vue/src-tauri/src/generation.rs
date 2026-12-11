@@ -22,6 +22,39 @@ use url::Url;
 use uuid::Uuid;
 
 const CLOUD_BASE: &str = "https://api-inference.modelscope.cn/";
+const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/";
+const DEFAULT_OPENAI_IMAGE_BASE: &str = "https://api.openai.com/v1";
+
+pub(crate) fn is_external_provider(provider: &str) -> bool {
+    matches!(provider, "modelscope" | "openai_compatible" | "gemini")
+}
+
+pub(crate) fn provider_destination_label(provider: &str, cloud_base_url: &str) -> String {
+    match provider {
+        "modelscope" => "魔搭在线图像服务".to_string(),
+        "openai_compatible" => {
+            let trimmed = cloud_base_url.trim();
+            if trimmed.is_empty() {
+                "OpenAI 兼容图像服务".to_string()
+            } else {
+                format!("OpenAI 兼容图像服务（{trimmed}）")
+            }
+        }
+        "gemini" => "Gemini 图像生成服务".to_string(),
+        _ => "本机 ComfyUI".to_string(),
+    }
+}
+
+/// 合理网格画幅 `(cols, rows, width, height)`：告别 6:1 极端宽条与 1:4 极端瘦格。
+pub(crate) fn recommended_action_layout(frames: u32) -> (u32, u32, u32, u32) {
+    match frames {
+        0 | 1 => (1, 1, 512, 512),
+        2 => (2, 1, 1024, 512),
+        3 | 4 => (2, 2, 1024, 1024),
+        5 | 6 => (3, 2, 1152, 768),
+        _ => (4, 2, 1024, 512),
+    }
+}
 const IMAGE_LIMIT: usize = 15 * 1024 * 1024;
 const JSON_LIMIT: usize = 2 * 1024 * 1024;
 const MAX_PIXELS: u64 = 20_000_000;
@@ -47,6 +80,16 @@ pub struct GenerationInput {
     pub seed: Option<u32>,
     pub denoise: Option<f64>,
     pub local_url: Option<String>,
+    #[serde(default)]
+    pub cfg: Option<f64>,
+    #[serde(default)]
+    pub cloud_base_url: Option<String>,
+    #[serde(default)]
+    pub custom_workflow_json: Option<String>,
+    #[serde(default)]
+    pub grid_cols: Option<u32>,
+    #[serde(default)]
+    pub grid_rows: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -68,7 +111,7 @@ pub struct GenerationStatus {
 }
 
 // 仅保存服务选择与模型名称；访问令牌继续留在系统凭据库。
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct GenerationPreferences {
     pub provider: String,
@@ -76,12 +119,27 @@ pub struct GenerationPreferences {
     pub local_model: String,
     pub cloud_model: String,
     pub cloud_reference_model: String,
+    pub cloud_base_url: String,
+    pub custom_workflow_json: String,
+    pub default_steps: Option<u32>,
+    pub default_cfg: Option<f64>,
+    pub default_denoise: Option<f64>,
 }
 
 impl Default for GenerationPreferences {
     fn default() -> Self {
-        Self { provider: "local".into(), local_url: "http://127.0.0.1:8188".into(),
-            local_model: String::new(), cloud_model: String::new(), cloud_reference_model: String::new() }
+        Self {
+            provider: "local".into(),
+            local_url: "http://127.0.0.1:8188".into(),
+            local_model: String::new(),
+            cloud_model: String::new(),
+            cloud_reference_model: String::new(),
+            cloud_base_url: String::new(),
+            custom_workflow_json: String::new(),
+            default_steps: Some(24),
+            default_cfg: Some(7.0),
+            default_denoise: Some(0.55),
+        }
     }
 }
 
@@ -153,6 +211,10 @@ struct CandidateRecord {
     kind: String,
     #[serde(default)]
     target: Option<GenerationTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grid_cols: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grid_rows: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -283,11 +345,66 @@ async fn checkpoint_names(http: &Client, base: &Url) -> Result<Vec<String>, Stri
         .take(200).map(str::to_string).collect())
 }
 
+fn validate_cloud_base_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let url = Url::parse(trimmed).map_err(|_| "云端图像服务地址格式不正确".to_string())?;
+    let loopback = match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        None => false,
+    };
+    if (url.scheme() != "https" && !(url.scheme() == "http" && loopback))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("云端图像服务地址须使用 HTTPS（或本机回环地址），且不能包含查询参数或凭据".into());
+    }
+    Ok(trimmed.to_string())
+}
+
 fn validate_preferences(mut input: GenerationPreferences) -> Result<GenerationPreferences, String> {
-    if !matches!(input.provider.as_str(), "local" | "modelscope") { return Err("请选择本机或魔搭图像服务".into()); }
+    if !matches!(
+        input.provider.as_str(),
+        "local" | "modelscope" | "openai_compatible" | "gemini"
+    ) {
+        return Err("请选择受支持的图像服务（本机 ComfyUI / 魔搭 / OpenAI 兼容 / Gemini）".into());
+    }
     input.local_url = local_base(Some(input.local_url.trim()))
         .map_err(|_| "本机 ComfyUI 地址无效，请切换到本机方式检查地址后再保存".to_string())?
         .to_string().trim_end_matches('/').to_string();
+    input.cloud_base_url = validate_cloud_base_url(&input.cloud_base_url)?;
+    input.custom_workflow_json = input.custom_workflow_json.trim().to_string();
+    if !input.custom_workflow_json.is_empty() {
+        if input.custom_workflow_json.len() > 256 * 1024 {
+            return Err("自定义 ComfyUI Workflow JSON 过大（上限 256 KB）".into());
+        }
+        let parsed: Value = serde_json::from_str(&input.custom_workflow_json)
+            .map_err(|_| "自定义 ComfyUI Workflow 不是合法的 JSON 格式".to_string())?;
+        if !parsed.is_object() {
+            return Err("自定义 ComfyUI Workflow 顶层必须是对象（API 格式导出 JSON）".into());
+        }
+    }
+    if let Some(steps) = input.default_steps {
+        if !(1..=80).contains(&steps) {
+            return Err("默认采样步数需在 1 到 80 之间".into());
+        }
+    }
+    if let Some(cfg) = input.default_cfg {
+        if !cfg.is_finite() || !(1.0..=20.0).contains(&cfg) {
+            return Err("默认 CFG 引导系数需在 1.0 到 20.0 之间".into());
+        }
+    }
+    if let Some(denoise) = input.default_denoise {
+        if !denoise.is_finite() || !(0.1..=1.0).contains(&denoise) {
+            return Err("默认重绘幅度 denoise 需在 0.1 到 1.0 之间".into());
+        }
+    }
     for model in [&mut input.local_model, &mut input.cloud_model, &mut input.cloud_reference_model] {
         *model = model.trim().to_string();
         if model.len() > 256 || model.chars().any(char::is_control) { return Err("模型名称过长或含有不可用字符".into()); }
@@ -329,8 +446,16 @@ pub fn save_generation_preferences(app: AppHandle, state: State<'_, AppState>, i
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct GenerationFields {
-    pub provider: Option<String>, pub local_url: Option<String>, pub local_model: Option<String>,
-    pub cloud_model: Option<String>, pub cloud_reference_model: Option<String>,
+    pub provider: Option<String>,
+    pub local_url: Option<String>,
+    pub local_model: Option<String>,
+    pub cloud_model: Option<String>,
+    pub cloud_reference_model: Option<String>,
+    pub cloud_base_url: Option<String>,
+    pub custom_workflow_json: Option<String>,
+    pub default_steps: Option<u32>,
+    pub default_cfg: Option<f64>,
+    pub default_denoise: Option<f64>,
 }
 
 fn patch_preferences(current: GenerationPreferences, patch: GenerationFields, expected: GenerationFields) -> Result<GenerationPreferences, String> {
@@ -338,12 +463,23 @@ fn patch_preferences(current: GenerationPreferences, patch: GenerationFields, ex
         || patch.local_url.as_ref().is_some_and(|_| expected.local_url.as_ref() != Some(&current.local_url))
         || patch.local_model.as_ref().is_some_and(|_| expected.local_model.as_ref() != Some(&current.local_model))
         || patch.cloud_model.as_ref().is_some_and(|_| expected.cloud_model.as_ref() != Some(&current.cloud_model))
-        || patch.cloud_reference_model.as_ref().is_some_and(|_| expected.cloud_reference_model.as_ref() != Some(&current.cloud_reference_model)) {
+        || patch.cloud_reference_model.as_ref().is_some_and(|_| expected.cloud_reference_model.as_ref() != Some(&current.cloud_reference_model))
+        || patch.cloud_base_url.as_ref().is_some_and(|_| expected.cloud_base_url.as_ref() != Some(&current.cloud_base_url))
+        || patch.custom_workflow_json.as_ref().is_some_and(|_| expected.custom_workflow_json.as_ref() != Some(&current.custom_workflow_json)) {
         return Err("图像配置已在其他窗口更改，当前修改仍保留，请确认后重试".into());
     }
-    validate_preferences(GenerationPreferences { provider: patch.provider.unwrap_or(current.provider),
-        local_url: patch.local_url.unwrap_or(current.local_url), local_model: patch.local_model.unwrap_or(current.local_model),
-        cloud_model: patch.cloud_model.unwrap_or(current.cloud_model), cloud_reference_model: patch.cloud_reference_model.unwrap_or(current.cloud_reference_model) })
+    validate_preferences(GenerationPreferences {
+        provider: patch.provider.unwrap_or(current.provider),
+        local_url: patch.local_url.unwrap_or(current.local_url),
+        local_model: patch.local_model.unwrap_or(current.local_model),
+        cloud_model: patch.cloud_model.unwrap_or(current.cloud_model),
+        cloud_reference_model: patch.cloud_reference_model.unwrap_or(current.cloud_reference_model),
+        cloud_base_url: patch.cloud_base_url.unwrap_or(current.cloud_base_url),
+        custom_workflow_json: patch.custom_workflow_json.unwrap_or(current.custom_workflow_json),
+        default_steps: patch.default_steps.or(current.default_steps),
+        default_cfg: patch.default_cfg.or(current.default_cfg),
+        default_denoise: patch.default_denoise.or(current.default_denoise),
+    })
 }
 
 #[tauri::command]
@@ -454,14 +590,31 @@ pub(crate) fn local_action_size(frames: u32) -> (u32, u32) {
 
 // 动作参考用青底逐格引导；这只是模型输入，真正候选仍由模型生成。
 // 主形象仍沿用原来的整张白底参考，不把白毛或浅色配饰当背景删除。
+#[cfg(test)]
 fn local_reference_png(bytes: &[u8], width: u32, height: u32, action_frames: Option<u32>) -> Result<Vec<u8>, String> {
+    let count = action_frames.unwrap_or(1);
+    local_reference_png_grid(bytes, width, height, action_frames, count, 1)
+}
+
+fn local_reference_png_grid(
+    bytes: &[u8],
+    width: u32,
+    height: u32,
+    action_frames: Option<u32>,
+    cols: u32,
+    rows: u32,
+) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 1_572_864 {
         return Err("本机参考图的目标尺寸不正确".into());
     }
     let mut source = decode(bytes)?;
     if source.width() == 0 || source.height() == 0 { return Err("参考图没有可用尺寸".into()); }
     let count = action_frames.unwrap_or(1);
-    if !(1..=8).contains(&count) || width < count { return Err("动作参考帧数或画布不正确".into()); }
+    let cols = cols.max(1);
+    let rows = rows.max(1);
+    if !(1..=8).contains(&count) || count > cols.saturating_mul(rows) || width < cols || height < rows {
+        return Err("动作参考帧数或画布不正确".into());
+    }
     if action_frames.is_some() {
         let (mut left, mut top, mut right, mut bottom) = (source.width(), source.height(), 0, 0);
         for (x, y, pixel) in source.enumerate_pixels_mut() {
@@ -472,9 +625,10 @@ fn local_reference_png(bytes: &[u8], width: u32, height: u32, action_frames: Opt
         source = image::imageops::crop_imm(&source, left, top, right - left, bottom - top).to_image();
     }
     // 四周预留约 5%，图片保持原始宽高比，窄边至少保留一个像素。
-    let cell_width = width / count;
+    let cell_width = width / cols;
+    let cell_height = height / rows;
     let max_width = (cell_width * 9 / 10).max(1);
-    let max_height = (height * 9 / 10).max(1);
+    let max_height = (cell_height * 9 / 10).max(1);
     let (scaled_width, scaled_height) = if u64::from(source.width()) * u64::from(max_height)
         >= u64::from(source.height()) * u64::from(max_width) {
         (max_width, (u64::from(source.height()) * u64::from(max_width) / u64::from(source.width())).max(1) as u32)
@@ -486,9 +640,18 @@ fn local_reference_png(bytes: &[u8], width: u32, height: u32, action_frames: Opt
     let background = if action_frames.is_some() { [0, 255, 255, 255] } else { [255, 255, 255, 255] };
     let mut canvas = RgbaImage::from_pixel(width, height, image::Rgba(background));
     for index in 0..count {
-        let left = width * index / count;
-        let right = width * (index + 1) / count;
-        image::imageops::overlay(&mut canvas, &scaled, i64::from(left + (right - left - scaled_width) / 2), i64::from((height - scaled_height) / 2));
+        let col = index % cols;
+        let row = index / cols;
+        let left = width * col / cols;
+        let right = width * (col + 1) / cols;
+        let top = height * row / rows;
+        let bottom = height * (row + 1) / rows;
+        image::imageops::overlay(
+            &mut canvas,
+            &scaled,
+            i64::from(left + (right - left - scaled_width) / 2),
+            i64::from(top + (bottom - top - scaled_height) / 2),
+        );
     }
     png_bytes(&canvas)
 }
@@ -544,11 +707,31 @@ fn create_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn save_candidate(store: &RuntimeStore, pet_id: &str, provider: &str, kind: &str, image: &RgbaImage, target: Option<GenerationTarget>) -> Result<MaterialCandidate, String> {
+    save_candidate_with_grid(store, pet_id, provider, kind, image, target, None, None)
+}
+
+fn save_candidate_with_grid(
+    store: &RuntimeStore,
+    pet_id: &str,
+    provider: &str,
+    kind: &str,
+    image: &RgbaImage,
+    target: Option<GenerationTarget>,
+    grid_cols: Option<u32>,
+    grid_rows: Option<u32>,
+) -> Result<MaterialCandidate, String> {
     let id = Uuid::new_v4().simple().to_string();
     let bytes = png_bytes(image)?;
     let folder = material_dir(store)?;
     create_file(&folder.join(format!("{id}.png")), &bytes)?;
-    let record = CandidateRecord { pet_id: pet_id.to_string(), provider: provider.to_string(), kind: kind.to_string(), target: target.clone() };
+    let record = CandidateRecord {
+        pet_id: pet_id.to_string(),
+        provider: provider.to_string(),
+        kind: kind.to_string(),
+        target: target.clone(),
+        grid_cols,
+        grid_rows,
+    };
     create_file(&folder.join(format!("{id}.json")), &serde_json::to_vec(&record).map_err(|_| "无法记录候选素材".to_string())?)?;
     Ok(MaterialCandidate { id, pet_id: pet_id.to_string(), preview_url: format!("data:image/png;base64,{}", BASE64.encode(bytes)),
         width: image.width(), height: image.height(), has_transparency: image.pixels().any(|pixel| pixel.0[3] < 255), provider: provider.to_string(), target })
@@ -694,7 +877,12 @@ pub(crate) fn validate_target(target: &GenerationTarget) -> Result<(), String> {
 fn validate_input(store: &RuntimeStore, input: &GenerationInput) -> Result<(), String> {
     store.pet_entry(&input.pet_id)?;
     validate_target(&input.target)?;
-    if !matches!(input.provider.as_str(), "local" | "modelscope") { return Err("请选择本地或魔搭生图".to_string()); }
+    if !matches!(
+        input.provider.as_str(),
+        "local" | "modelscope" | "openai_compatible" | "gemini"
+    ) {
+        return Err("请选择受支持的生图服务".to_string());
+    }
     if input.prompt.trim().is_empty() || input.prompt.chars().count() > 8000
         || input.negative_prompt.as_deref().unwrap_or_default().chars().count() >= 4000 {
         return Err("请填写不超过 8000 字的提示词，负向提示词应少于 4000 字".to_string());
@@ -708,17 +896,22 @@ fn validate_input(store: &RuntimeStore, input: &GenerationInput) -> Result<(), S
         return Err("生成尺寸需为 256 到 1536 的 64 倍数，总像素不超过 1572864".to_string());
     }
     if input.provider == "local" && input.target.kind == "action" {
-        let expected = local_action_size(input.target.frame_count);
-        if (input.width, input.height) != expected {
-            return Err(format!("本机 {} 帧动作需使用 {}×{} 的等格参考画布，请重新准备生成", input.target.frame_count, expected.0, expected.1));
+        let legacy = local_action_size(input.target.frame_count);
+        let (_, _, rec_w, rec_h) = recommended_action_layout(input.target.frame_count);
+        if (input.width, input.height) != legacy && (input.width, input.height) != (rec_w, rec_h) {
+            return Err(format!(
+                "本机 {} 帧动作请使用推荐网格画布 {}×{}（或标准 {}×{}）",
+                input.target.frame_count, rec_w, rec_h, legacy.0, legacy.1
+            ));
         }
         if input.target.frame_count > 1 && input.reference_id.is_none() {
             return Err("本机多帧动作需要唯一角色参考图，请先选择参考图或生成主形象".into());
         }
     }
-    let default_denoise = if input.target.kind == "action" { 0.35 } else { 0.65 };
-    if !(1..=50).contains(&input.steps.unwrap_or(20)) || input.seed.unwrap_or(0) > i32::MAX as u32
-        || !input.denoise.unwrap_or(default_denoise).is_finite() || !(0.1..=1.0).contains(&input.denoise.unwrap_or(default_denoise)) {
+    let default_denoise = if input.target.kind == "action" { 0.55 } else { 0.65 };
+    if !(1..=80).contains(&input.steps.unwrap_or(24)) || input.seed.unwrap_or(0) > i32::MAX as u32
+        || !input.denoise.unwrap_or(default_denoise).is_finite() || !(0.1..=1.0).contains(&input.denoise.unwrap_or(default_denoise))
+        || !input.cfg.unwrap_or(7.0).is_finite() || !(1.0..=20.0).contains(&input.cfg.unwrap_or(7.0)) {
         return Err("生成参数超出允许范围".to_string());
     }
     if input.provider == "local" { local_base(input.local_url.as_deref())?; }
@@ -726,6 +919,11 @@ fn validate_input(store: &RuntimeStore, input: &GenerationInput) -> Result<(), S
         validate_cloud_model_id(&input.model)?;
         if input.model == "Tongyi-MAI/Z-Image-Turbo" && (input.width < 512 || input.height < 512) {
             return Err("此模型的生成宽高不能小于 512".to_string());
+        }
+    }
+    if input.provider == "openai_compatible" {
+        if let Some(base) = input.cloud_base_url.as_deref() {
+            validate_cloud_base_url(base)?;
         }
     }
     if let Some(id) = input.reference_id.as_deref() {
@@ -747,22 +945,42 @@ fn validate_cloud_model_id(model: &str) -> Result<(), String> {
 pub async fn prepare_material_generation(app: AppHandle, input: GenerationInput) -> CommandResult<GenerationPreparation> {
     let state = app.state::<AppState>();
     let store = RuntimeStore::locate(&app)?;
-    let external = input.provider == "modelscope";
-    let (revision, credential_hash) = {
+    let external = is_external_provider(&input.provider);
+    let (revision, credential_hash, destination) = {
         let _guard = state.lock_io("生图请求准备暂时不可用")?;
         validate_input(&store, &input)?;
         let hash = if external {
-            let key = read_key(&store)?.ok_or_else(|| "请先保存魔搭访问令牌".to_string())?;
+            let key = read_key(&store)?.ok_or_else(|| "请先保存云端图像服务访问令牌".to_string())?;
             Some(Sha256::digest(key.as_bytes()).into())
         } else { None };
-        (state.material_configuration_revision(), hash)
+        let destination = match input.provider.as_str() {
+            "modelscope" => CLOUD_BASE.to_string(),
+            "gemini" => GEMINI_BASE.to_string(),
+            "openai_compatible" => input
+                .cloud_base_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(DEFAULT_OPENAI_IMAGE_BASE)
+                .to_string(),
+            _ => local_base(input.local_url.as_deref())?.to_string(),
+        };
+        (state.material_configuration_revision(), hash, destination)
     };
-    if !external && !checkpoint_names(&client(true)?, &local_base(input.local_url.as_deref())?).await?.contains(&input.model) {
+    let has_custom_workflow = input
+        .custom_workflow_json
+        .as_deref()
+        .is_some_and(|raw| !raw.trim().is_empty());
+    if !external && !has_custom_workflow && !checkpoint_names(&client(true)?, &local_base(input.local_url.as_deref())?).await?.contains(&input.model) {
         return Err("所选 checkpoint 已不可用，请刷新本地模型列表".to_string().into());
     }
-    let result = GenerationPreparation { request_id: Uuid::new_v4().simple().to_string(), external,
-        reference_included: input.reference_id.is_some(), destination: if external { CLOUD_BASE.to_string() } else { local_base(input.local_url.as_deref())?.to_string() },
-        expires_in_seconds: REQUEST_LIFETIME.as_secs() };
+    let result = GenerationPreparation {
+        request_id: Uuid::new_v4().simple().to_string(),
+        external,
+        reference_included: input.reference_id.is_some(),
+        destination,
+        expires_in_seconds: REQUEST_LIFETIME.as_secs(),
+    };
     let _guard = state.lock_io("生图请求准备暂时不可用")?;
     if state.material_configuration_revision() != revision {
         return Err("模型配置或访问令牌已更改，请重新准备生成请求".into());
@@ -787,7 +1005,7 @@ pub fn confirm_material_generation(app: AppHandle, request_id: String) -> Comman
     let mut pending = requests().lock().map_err(|_| "生图请求暂时不可用".to_string())?;
     let request = pending.get_mut(&request_id).filter(|request| request.expires > Instant::now() && request.root == root)
         .ok_or_else(|| "生成请求已过期，请重新准备".to_string())?;
-    if request.input.provider != "modelscope" || request.confirmation_token.is_some() {
+    if !is_external_provider(&request.input.provider) || request.confirmation_token.is_some() {
         return Err("此请求不需要确认或已经完成第一步确认".to_string().into());
     }
     let token = Uuid::new_v4().simple().to_string();
@@ -818,13 +1036,13 @@ pub(crate) async fn generate_material_tracked(app: AppHandle, request_id: String
         let mut pending = requests().lock().map_err(|_| "生图请求暂时不可用".to_string())?;
         let request = pending.get(&request_id).filter(|request| request.expires > Instant::now() && request.root == root)
             .ok_or_else(|| "生成请求已过期，请重新准备".to_string())?;
-        if request.input.provider == "modelscope" && (request.confirmation_token.is_none() || request.confirmation_token != confirmation_token) {
-            return Err("外发生成尚未完成两步确认，未发送任何图片或提示词".to_string().into());
+        if is_external_provider(&request.input.provider) && (request.confirmation_token.is_none() || request.confirmation_token != confirmation_token) {
+            return Err("外发生成尚未完成确认，未发送任何图片或提示词".to_string().into());
         }
         if request.configuration_revision != state.material_configuration_revision() {
             return Err("模型配置或访问令牌已更改，请重新准备并确认生成请求".into());
         }
-        let key = if request.input.provider == "modelscope" {
+        let key = if is_external_provider(&request.input.provider) {
             let key = read_key(&store)?.ok_or_else(|| "访问令牌已清除，请重新准备生成请求".to_string())?;
             let actual: [u8; 32] = Sha256::digest(key.as_bytes()).into();
             if request.credential_hash != Some(actual) { return Err("访问令牌已更改，请重新准备并确认生成请求".into()); }
@@ -834,42 +1052,150 @@ pub(crate) async fn generate_material_tracked(app: AppHandle, request_id: String
         validate_input(&store, &request.input)?;
         (request.input, key, request.configuration_revision)
     };
-    let (bytes, cloud_fingerprint) = if input.provider == "local" {
-        (generate_local(&store, &input).await?, None)
-    } else {
-        let key = key.as_deref().ok_or("访问令牌不可用")?;
-        let body = cloud_body(&store, &input)?;
-        let scope = format!("material:{}:{}:{}", input.pet_id, input.target.kind, input.target.action_id.as_deref().unwrap_or_default());
-        let fingerprint = cloud_fingerprint(key, &scope, &body)?;
-        let bytes = run_cloud_image(&store, &fingerprint, &body, key, &state, revision, retry_unconfirmed.unwrap_or(false)).await.map_err(cloud_command_error)?;
-        (bytes, Some(fingerprint))
+    let (bytes, cloud_fingerprint) = match input.provider.as_str() {
+        "local" => (generate_local(&store, &input).await?, None),
+        "openai_compatible" => {
+            let key = key.as_deref().ok_or("访问令牌不可用")?;
+            (run_openai_compatible_image(&store, &input, key).await?, None)
+        }
+        "gemini" => {
+            let key = key.as_deref().ok_or("访问令牌不可用")?;
+            (run_gemini_image(&store, &input, key).await?, None)
+        }
+        _ => {
+            let key = key.as_deref().ok_or("访问令牌不可用")?;
+            let body = cloud_body(&store, &input)?;
+            let scope = format!("material:{}:{}:{}", input.pet_id, input.target.kind, input.target.action_id.as_deref().unwrap_or_default());
+            let fingerprint = cloud_fingerprint(key, &scope, &body)?;
+            let bytes = run_cloud_image(&store, &fingerprint, &body, key, &state, revision, retry_unconfirmed.unwrap_or(false)).await.map_err(cloud_command_error)?;
+            (bytes, Some(fingerprint))
+        }
     };
     let image = decode(&bytes)?;
     store.pet_entry(&input.pet_id)?;
-    let candidate = save_candidate(&store, &input.pet_id, &input.provider, "generated", &image, Some(input.target))?;
+    let (grid_cols, grid_rows) = if input.target.kind == "action" {
+        (input.grid_cols, input.grid_rows)
+    } else {
+        (None, None)
+    };
+    let candidate = save_candidate_with_grid(
+        &store,
+        &input.pet_id,
+        &input.provider,
+        "generated",
+        &image,
+        Some(input.target),
+        grid_cols,
+        grid_rows,
+    )?;
     Ok((candidate, cloud_fingerprint))
+}
+
+fn inject_custom_workflow_placeholders(
+    value: &mut Value,
+    prompt: &str,
+    negative: &str,
+    seed: u32,
+    steps: u32,
+    cfg: f64,
+    denoise: f64,
+    width: u32,
+    height: u32,
+    model: &str,
+    reference_name: &str,
+) {
+    match value {
+        Value::String(s) => {
+            if s == "{{SEED}}" { *value = json!(seed); return; }
+            if s == "{{STEPS}}" { *value = json!(steps); return; }
+            if s == "{{CFG}}" { *value = json!(cfg); return; }
+            if s == "{{DENOISE}}" { *value = json!(denoise); return; }
+            if s == "{{WIDTH}}" { *value = json!(width); return; }
+            if s == "{{HEIGHT}}" { *value = json!(height); return; }
+            let replaced = s
+                .replace("{{PROMPT}}", prompt)
+                .replace("{{NEGATIVE_PROMPT}}", negative)
+                .replace("{{MODEL}}", model)
+                .replace("{{REFERENCE_IMAGE}}", reference_name)
+                .replace("{{SEED}}", &seed.to_string())
+                .replace("{{STEPS}}", &steps.to_string())
+                .replace("{{CFG}}", &cfg.to_string())
+                .replace("{{DENOISE}}", &denoise.to_string())
+                .replace("{{WIDTH}}", &width.to_string())
+                .replace("{{HEIGHT}}", &height.to_string());
+            *s = replaced;
+        }
+        Value::Array(items) => {
+            for item in items {
+                inject_custom_workflow_placeholders(item, prompt, negative, seed, steps, cfg, denoise, width, height, model, reference_name);
+            }
+        }
+        Value::Object(map) => {
+            for item in map.values_mut() {
+                inject_custom_workflow_placeholders(item, prompt, negative, seed, steps, cfg, denoise, width, height, model, reference_name);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn first_comfy_output_image(task: &Value) -> Option<&Value> {
+    if let Some(img) = task.pointer("/outputs/7/images/0") {
+        return Some(img);
+    }
+    let outputs = task.get("outputs")?.as_object()?;
+    for node in outputs.values() {
+        if let Some(img) = node.get("images").and_then(Value::as_array).and_then(|arr| arr.first()) {
+            return Some(img);
+        }
+    }
+    None
 }
 
 async fn generate_local(store: &RuntimeStore, input: &GenerationInput) -> Result<Vec<u8>, String> {
     let base = local_base(input.local_url.as_deref())?;
     let http = client(true)?;
-    if !checkpoint_names(&http, &base).await?.contains(&input.model) { return Err("所选 checkpoint 已不可用，请刷新本地模型列表".to_string()); }
-    let prompt = if input.target.kind == "action" {
-        format!("{}\nPixel art animation sprite sheet, exactly {} equal-width frames in ONE horizontal row on a {} by {} canvas. One complete same character per cell. Frames progress left to right through the start, motion and return of the requested action. Keep the reference identity, colors, scale and ground contact stable; preserve deliberate jumping height. Solid cyan background, no white panel, text, cell borders or extra characters. Each output frame must be generated with an actual pose change, not a repeated still pose. Final 192 by 208 cells are prepared later, not the raw canvas.", input.prompt, input.target.frame_count, input.width, input.height)
-    } else { input.prompt.clone() };
-    let mut workflow = json!({
-        "1": {"class_type":"CheckpointLoaderSimple", "inputs":{"ckpt_name":input.model}},
-        "2": {"class_type":"CLIPTextEncode", "inputs":{"clip":["1",1],"text":prompt}},
-        "3": {"class_type":"CLIPTextEncode", "inputs":{"clip":["1",1],"text":input.negative_prompt.as_deref().unwrap_or("")}},
-        "4": {"class_type":"EmptyLatentImage", "inputs":{"width":input.width,"height":input.height,"batch_size":1}},
-        "5": {"class_type":"KSampler", "inputs":{"model":["1",0],"positive":["2",0],"negative":["3",0],"latent_image":["4",0],
-            "seed":input.seed.unwrap_or_else(|| (Uuid::new_v4().as_u128() as u32) & 0x7fffffff),"steps":input.steps.unwrap_or(20),"cfg":7.0,"sampler_name":"euler","scheduler":"normal","denoise":1.0}},
-        "6": {"class_type":"VAEDecode", "inputs":{"samples":["5",0],"vae":["1",2]}},
-        "7": {"class_type":"SaveImage", "inputs":{"images":["6",0],"filename_prefix":"DanhuangCandidate"}}
-    });
+    let custom_raw = input.custom_workflow_json.as_deref().map(str::trim).unwrap_or("");
+    if custom_raw.is_empty() && !checkpoint_names(&http, &base).await?.contains(&input.model) {
+        return Err("所选 checkpoint 已不可用，请刷新本地模型列表".to_string());
+    }
+    // 本机 SD1.5 / CLIP 严格控制 77-token 预算，绝不再追加 100 词冗长英文导致主体词被截断。
+    let prompt = input.prompt.trim().to_string();
+    let negative = input
+        .negative_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(crate::ai_tools::DEFAULT_NEGATIVE_PROMPT)
+        .to_string();
+    let seed = input.seed.unwrap_or_else(|| (Uuid::new_v4().as_u128() as u32) & 0x7fffffff);
+    let steps = input.steps.unwrap_or(24);
+    let cfg = input.cfg.unwrap_or(7.0);
+    let denoise = input.denoise.unwrap_or(if input.target.kind == "action" { 0.55 } else { 0.65 });
+
+    let mut uploaded_reference_name = String::new();
     if let Some(reference_id) = input.reference_id.as_deref() {
         let original = read_image(&read_candidate(store, reference_id, &input.pet_id, "reference")?)?;
-        let bytes = local_reference_png(&original, input.width, input.height, (input.target.kind == "action").then_some(input.target.frame_count))?;
+        let (cols, rows) = if input.target.kind == "action" {
+            let (rec_c, rec_r, rec_w, rec_h) = recommended_action_layout(input.target.frame_count);
+            if let (Some(c), Some(r)) = (input.grid_cols, input.grid_rows) {
+                (c, r)
+            } else if (input.width, input.height) == (rec_w, rec_h) {
+                (rec_c, rec_r)
+            } else {
+                (input.target.frame_count, 1)
+            }
+        } else {
+            (1, 1)
+        };
+        let bytes = local_reference_png_grid(
+            &original,
+            input.width,
+            input.height,
+            (input.target.kind == "action").then_some(input.target.frame_count),
+            cols,
+            rows,
+        )?;
         let part = reqwest::multipart::Part::bytes(bytes).file_name(format!("danhuang-{}.png", Uuid::new_v4().simple()))
             .mime_str("image/png").map_err(|_| "无法准备参考图".to_string())?;
         let response = http.post(base.join("upload/image").map_err(|_| "本地地址无效".to_string())?)
@@ -880,11 +1206,45 @@ async fn generate_local(store: &RuntimeStore, input: &GenerationInput) -> Result
             .ok_or_else(|| "本地服务未返回参考图标识".to_string())?;
         let subfolder = uploaded.get("subfolder").and_then(Value::as_str).unwrap_or("");
         if !subfolder.is_empty() { return Err("本地服务返回了非预期的参考图目录".to_string()); }
-        workflow["8"] = json!({"class_type":"LoadImage","inputs":{"image":filename}});
-        workflow["9"] = json!({"class_type":"ImageScale","inputs":{"image":["8",0],"upscale_method":"lanczos","width":input.width,"height":input.height,"crop":"disabled"}});
-        workflow["4"] = json!({"class_type":"VAEEncode","inputs":{"pixels":["9",0],"vae":["1",2]}});
-        workflow["5"]["inputs"]["denoise"] = json!(input.denoise.unwrap_or(if input.target.kind == "action" { 0.35 } else { 0.65 }));
+        uploaded_reference_name = filename.to_string();
     }
+
+    let workflow = if !custom_raw.is_empty() {
+        let mut custom: Value = serde_json::from_str(custom_raw)
+            .map_err(|_| "自定义 ComfyUI Workflow JSON 无法解析".to_string())?;
+        inject_custom_workflow_placeholders(
+            &mut custom,
+            &prompt,
+            &negative,
+            seed,
+            steps,
+            cfg,
+            denoise,
+            input.width,
+            input.height,
+            &input.model,
+            &uploaded_reference_name,
+        );
+        custom
+    } else {
+        let mut standard = json!({
+            "1": {"class_type":"CheckpointLoaderSimple", "inputs":{"ckpt_name":input.model}},
+            "2": {"class_type":"CLIPTextEncode", "inputs":{"clip":["1",1],"text":prompt}},
+            "3": {"class_type":"CLIPTextEncode", "inputs":{"clip":["1",1],"text":negative}},
+            "4": {"class_type":"EmptyLatentImage", "inputs":{"width":input.width,"height":input.height,"batch_size":1}},
+            "5": {"class_type":"KSampler", "inputs":{"model":["1",0],"positive":["2",0],"negative":["3",0],"latent_image":["4",0],
+                "seed":seed,"steps":steps,"cfg":cfg,"sampler_name":"euler","scheduler":"normal","denoise":1.0}},
+            "6": {"class_type":"VAEDecode", "inputs":{"samples":["5",0],"vae":["1",2]}},
+            "7": {"class_type":"SaveImage", "inputs":{"images":["6",0],"filename_prefix":"DanhuangCandidate"}}
+        });
+        if !uploaded_reference_name.is_empty() {
+            standard["8"] = json!({"class_type":"LoadImage","inputs":{"image":uploaded_reference_name}});
+            standard["9"] = json!({"class_type":"ImageScale","inputs":{"image":["8",0],"upscale_method":"lanczos","width":input.width,"height":input.height,"crop":"disabled"}});
+            standard["4"] = json!({"class_type":"VAEEncode","inputs":{"pixels":["9",0],"vae":["1",2]}});
+            standard["5"]["inputs"]["denoise"] = json!(denoise);
+        }
+        standard
+    };
     let response = http.post(base.join("prompt").map_err(|_| "本地地址无效".to_string())?).json(&json!({"prompt":workflow}))
         .send().await.map_err(|_| "无法提交本地生成任务；服务可能已接收，请检查本地队列后再重试".to_string())?;
     let submitted = response_json(response).await?;
@@ -897,7 +1257,7 @@ async fn generate_local(store: &RuntimeStore, input: &GenerationInput) -> Result
         let history = response_json(response).await?;
         let Some(task) = history.get(&id) else { continue; };
         if task.pointer("/status/status_str").and_then(Value::as_str) == Some("error") { return Err("本地生成失败，请检查 ComfyUI 的模型与显存状态".to_string()); }
-        if let Some(image) = task.pointer("/outputs/7/images/0") {
+        if let Some(image) = first_comfy_output_image(task) {
             let filename = image.get("filename").and_then(Value::as_str).ok_or_else(|| "生成结果缺少图片标识".to_string())?;
             let subfolder = image.get("subfolder").and_then(Value::as_str).unwrap_or("");
             let kind = image.get("type").and_then(Value::as_str).unwrap_or("output");
@@ -911,6 +1271,120 @@ async fn generate_local(store: &RuntimeStore, input: &GenerationInput) -> Result
         }
     }
     Err("等待本地生成超过 10 分钟；任务可能仍在 ComfyUI 队列中，请检查后再重试".to_string())
+}
+
+async fn run_openai_compatible_image(store: &RuntimeStore, input: &GenerationInput, key: &str) -> Result<Vec<u8>, String> {
+    let base_raw = input
+        .cloud_base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_OPENAI_IMAGE_BASE);
+    let base = validate_cloud_base_url(base_raw)?;
+    let http = client(false)?;
+    let size = format!("{}x{}", input.width, input.height);
+    let response = if let Some(ref_id) = input.reference_id.as_deref() {
+        let bytes = read_image(&read_candidate(store, ref_id, &input.pet_id, "reference")?)?;
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name("reference.png")
+            .mime_str("image/png")
+            .map_err(|_| "无法准备参考图上传".to_string())?;
+        let form = reqwest::multipart::Form::new()
+            .text("model", input.model.clone())
+            .text("prompt", input.prompt.clone())
+            .text("size", size)
+            .text("response_format", "b64_json")
+            .part("image", part);
+        http.post(format!("{base}/images/edits"))
+            .bearer_auth(key)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|_| "无法连接 OpenAI 兼容图像编辑服务".to_string())?
+    } else {
+        let body = json!({
+            "model": input.model,
+            "prompt": input.prompt,
+            "size": size,
+            "n": 1,
+            "response_format": "b64_json",
+        });
+        http.post(format!("{base}/images/generations"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| "无法连接 OpenAI 兼容生图服务".to_string())?
+    };
+    let payload = response_json(response).await?;
+    let item = payload
+        .pointer("/data/0")
+        .ok_or_else(|| "图像服务未返回有效图片数据".to_string())?;
+    if let Some(b64) = item.get("b64_json").and_then(Value::as_str) {
+        return BASE64
+            .decode(b64)
+            .map_err(|_| "图像服务返回的 Base64 图片数据无法解码".to_string());
+    }
+    if let Some(image_url) = item.get("url").and_then(Value::as_str) {
+        let parsed = Url::parse(image_url).map_err(|_| "图像下载地址无效".to_string())?;
+        if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err("图像下载地址仅允许安全的 HTTPS 地址".to_string());
+        }
+        let downloaded = http
+            .get(parsed)
+            .send()
+            .await
+            .map_err(|_| "无法下载生成的图片".to_string())?;
+        return response_bytes(downloaded, IMAGE_LIMIT).await;
+    }
+    Err("图像服务响应中缺少 b64_json 或图片地址".to_string())
+}
+
+async fn run_gemini_image(store: &RuntimeStore, input: &GenerationInput, key: &str) -> Result<Vec<u8>, String> {
+    let model = input.model.trim().trim_start_matches("models/");
+    if model.is_empty() || model.contains(['/', '\\', '?', '#', ' ']) {
+        return Err("请输入有效的 Gemini 图像模型名称".to_string());
+    }
+    let http = client(false)?;
+    let mut parts = vec![json!({ "text": input.prompt })];
+    if let Some(ref_id) = input.reference_id.as_deref() {
+        let bytes = read_image(&read_candidate(store, ref_id, &input.pet_id, "reference")?)?;
+        parts.push(json!({
+            "inlineData": {
+                "mimeType": "image/png",
+                "data": BASE64.encode(bytes),
+            }
+        }));
+    }
+    let body = json!({
+        "contents": [{ "role": "user", "parts": parts }],
+        "generationConfig": { "responseModalities": ["IMAGE", "TEXT"] }
+    });
+    let endpoint = format!("{GEMINI_BASE}models/{model}:generateContent");
+    let response = http
+        .post(endpoint)
+        .header("x-goog-api-key", key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| "无法连接 Gemini 图像生成服务".to_string())?;
+    let payload = response_json(response).await?;
+    let response_parts = payload
+        .pointer("/candidates/0/content/parts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gemini 未返回图像内容，请检查模型是否支持生图".to_string())?;
+    for part in response_parts {
+        let data = part
+            .pointer("/inlineData/data")
+            .or_else(|| part.pointer("/inline_data/data"))
+            .and_then(Value::as_str);
+        if let Some(b64) = data {
+            return BASE64
+                .decode(b64)
+                .map_err(|_| "Gemini 返回的图像数据无法解码".to_string());
+        }
+    }
+    Err("Gemini 响应中未包含生成的图像数据".to_string())
 }
 
 fn safe_task_id(value: Option<&str>) -> Result<String, String> {
@@ -1076,44 +1550,75 @@ pub async fn probe_cloud_capability(app: AppHandle, state: State<'_, AppState>, 
     if !confirmed { return Err("请确认本次测试的发送内容与用量".into()); }
     let store = RuntimeStore::locate(&app)?;
     if matches!(kind, CloudCapability::TextPlan) {
-        crate::ai_tools::probe_qwen_material_plan(&store, &state).await?;
-        return Ok(CloudCapabilityResult { message: "通义千问返回了可用于制作的结构化动作规划。".into() });
+        let message = crate::ai_tools::probe_qwen_material_plan(&store, &state).await?;
+        return Ok(CloudCapabilityResult { message });
     }
     let editing = matches!(kind, CloudCapability::ReferenceEdit);
-    let (model, key, revision) = {
+    let (preferences, model, key, revision) = {
         let _guard = state.lock_io("图像能力测试准备暂时不可用")?;
         let preferences = read_generation_preferences(&store)?;
-        if preferences.provider != "modelscope" { return Err("请先保存魔搭图像服务设置".into()); }
-        let model = if editing { preferences.cloud_reference_model } else { preferences.cloud_model };
-        validate_cloud_model_id(&model)?;
-        let key = read_key(&store)?.ok_or("请先保存魔搭访问令牌")?;
-        (model, key, state.material_configuration_revision())
+        if !is_external_provider(&preferences.provider) { return Err("请先选择并保存云端图像服务设置".into()); }
+        let model = if editing { preferences.cloud_reference_model.clone() } else { preferences.cloud_model.clone() };
+        if preferences.provider == "modelscope" {
+            validate_cloud_model_id(&model)?;
+        } else if model.trim().is_empty() {
+            return Err("请先填写云端图像模型名称".into());
+        }
+        let key = read_key(&store)?.ok_or("请先保存云端图像服务访问令牌")?;
+        (preferences, model, key, state.material_configuration_revision())
     };
     GENERATING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .map_err(|_| "已有一项生图任务正在处理，请等待完成")?;
     let _generation_guard = GenerationGuard;
-    let mut body = json!({"model": model, "size":"512x512", "steps":20,
-        "prompt": if editing {
-            "Keep the circle exactly in place. Change only the orange fill to saturated royal blue (#2458D4), keeping the cyan background."
-        } else {
-            "Draw one orange circle in the centre of a solid cyan background. Simple pixel art, no text."
+    let prompt_text = if editing {
+        "Keep the circle exactly in place. Change only the orange fill to saturated royal blue (#2458D4), keeping the cyan background."
+    } else {
+        "Draw one orange circle in the centre of a solid cyan background. Simple pixel art, no text."
+    };
+    let bytes = if preferences.provider == "modelscope" {
+        let mut body = json!({"model": model, "size":"512x512", "steps":20, "prompt": prompt_text});
+        if editing {
+            let reference = RgbaImage::from_fn(256, 256, |x, y| {
+                let (dx, dy) = (x as i32 - 128, y as i32 - 128);
+                image::Rgba(if dx * dx + dy * dy <= 64 * 64 { [239, 146, 48, 255] } else { [0, 210, 218, 255] })
+            });
+            body["image_url"] = json!([format!("data:image/png;base64,{}", BASE64.encode(png_bytes(&reference)?))]);
         }
-    });
-    if editing {
-        // 测试图每次在内存生成，不读取用户照片或运行目录素材。
-        let reference = RgbaImage::from_fn(256, 256, |x, y| {
-            let (dx, dy) = (x as i32 - 128, y as i32 - 128);
-            image::Rgba(if dx * dx + dy * dy <= 64 * 64 { [239, 146, 48, 255] } else { [0, 210, 218, 255] })
-        });
-        body["image_url"] = json!([format!("data:image/png;base64,{}", BASE64.encode(png_bytes(&reference)?))]);
-    }
-    let scope = if editing { "diagnostic:reference-edit" } else { "diagnostic:text-to-image" };
-    let fingerprint = cloud_fingerprint(&key, scope, &body)?;
-    let bytes = run_cloud_image(&store, &fingerprint, &body, &key, &state, revision, retry_unconfirmed.unwrap_or(false)).await.map_err(cloud_command_error)?;
+        let scope = if editing { "diagnostic:reference-edit" } else { "diagnostic:text-to-image" };
+        let fingerprint = cloud_fingerprint(&key, scope, &body)?;
+        let bytes = run_cloud_image(&store, &fingerprint, &body, &key, &state, revision, retry_unconfirmed.unwrap_or(false)).await.map_err(cloud_command_error)?;
+        update_cloud_ledger(&store, &state, &fingerprint, None)?;
+        bytes
+    } else {
+        let probe_input = GenerationInput {
+            pet_id: String::new(),
+            target: GenerationTarget { kind: "identity".into(), action_id: None, action_label: None, frame_count: 1 },
+            provider: preferences.provider.clone(),
+            model: model.clone(),
+            prompt: prompt_text.into(),
+            negative_prompt: None,
+            reference_id: None,
+            width: 512,
+            height: 512,
+            steps: Some(20),
+            seed: None,
+            denoise: None,
+            local_url: None,
+            cfg: None,
+            cloud_base_url: (!preferences.cloud_base_url.is_empty()).then_some(preferences.cloud_base_url.clone()),
+            custom_workflow_json: None,
+            grid_cols: None,
+            grid_rows: None,
+        };
+        if preferences.provider == "gemini" {
+            run_gemini_image(&store, &probe_input, &key).await?
+        } else {
+            run_openai_compatible_image(&store, &probe_input, &key).await?
+        }
+    };
     let image = decode(&bytes)?;
-    update_cloud_ledger(&store, &state, &fingerprint, None)?;
     if editing && !has_reference_probe_edit(&image) {
-        return Err("魔搭返回了图片，但合成测试的橙色圆未明显变蓝，参考图编辑尚未验证。请检查所选编辑模型。".into());
+        return Err("服务返回了图片，但合成测试的橙色圆未明显变蓝，参考图编辑尚未验证。请检查所选编辑模型。".into());
     }
     if revision != state.material_configuration_revision() {
         return Err("图像服务设置已经改变，请按新设置重新检查".into());
@@ -1133,7 +1638,7 @@ pub fn preview_generated_material(
     let io_lock = state.io_lock_handle();
     // 不向前台暴露底层材料票据，防止其它材料命令改变已确认的整理结果。
     let preview_id = Uuid::new_v4().simple().to_string();
-    let (root, target, durations, source_hash, mut candidate, mut warnings) = {
+    let (root, target, durations, source_hash, mut candidate, mut warnings, grid_cols, grid_rows) = {
         let _guard = state.lock_io("素材预览暂时不可用")?;
         store.pet_entry(&pet_id)?;
         let root = store.root().canonicalize().map_err(|_| "运行目录不可用".to_string())?;
@@ -1182,11 +1687,33 @@ pub fn preview_generated_material(
             PreparedCandidate { ticket_id: candidate.ticket_id.clone(), candidate_id: candidate_id.clone(), pet_id: pet_id.clone(), root: root.clone(),
                 target: target.clone(), source_hash, warnings: Vec::new(), can_import: false,
                 expires: Instant::now() + REQUEST_LIFETIME });
-        (root, target, durations, source_hash, candidate, warnings)
+        (root, target, durations, source_hash, candidate, warnings, record.grid_cols, record.grid_rows)
     };
     if normalize {
-        // 此命令自行获取 IO 锁；外层锁已释放，复用全部边界裁切、等比、基线和质量告警。
-        match materials_tools::preview_action_normalization(app, state, candidate.ticket_id.clone(), 1, target.frame_count, remove_cyan_background) {
+        let cols = grid_cols.unwrap_or(target.frame_count);
+        let rows = grid_rows.unwrap_or(1);
+        let norm_options = materials_tools::ActionNormalizeOptions {
+            chroma: Some(materials_tools::ChromaKeyOptions {
+                enabled: remove_cyan_background,
+                tolerance: 0.28,
+                despill: true,
+                feather: true,
+                clear_enclosed_holes: false,
+                target_rgb: None,
+            }),
+            upscale_small: true,
+            frame_count: Some(target.frame_count),
+            frame_offsets: Vec::new(),
+        };
+        match materials_tools::preview_action_normalization(
+            app,
+            state,
+            candidate.ticket_id.clone(),
+            rows,
+            cols,
+            remove_cyan_background,
+            Some(norm_options),
+        ) {
             Ok(result) => candidate = result.candidate,
             Err(error) => {
                 if let Ok(mut registry) = previews().lock() { registry.remove(&preview_id); }
@@ -1398,5 +1925,33 @@ mod generation_target_tests {
         target.action_id = None;
         target.frame_count = 6;
         assert!(validate_target(&target).is_err());
+    }
+
+    #[test]
+    fn recommended_grid_eliminates_extreme_aspect_ratios_and_supports_custom_workflow() {
+        for frames in 1..=8 {
+            let (cols, rows, w, h) = recommended_action_layout(frames);
+            assert!(cols * rows >= frames);
+            let cell_w = w as f64 / cols as f64;
+            let cell_h = h as f64 / rows as f64;
+            let ratio = (cell_w / cell_h).max(cell_h / cell_w);
+            assert!(ratio <= 1.25, "frame {frames} cell ratio too extreme: {ratio}");
+        }
+        let mut wf = json!({
+            "1": {"inputs": {"text": "{{PROMPT}}", "neg": "{{NEGATIVE_PROMPT}}", "seed": "{{SEED}}", "steps": "{{STEPS}}", "cfg": "{{CFG}}", "denoise": "{{DENOISE}}", "img": "{{REFERENCE_IMAGE}}"}}
+        });
+        inject_custom_workflow_placeholders(&mut wf, "cute dog", "blurry", 42, 24, 6.5, 0.55, 1024, 1024, "flux.safetensors", "ref.png");
+        assert_eq!(wf["1"]["inputs"]["text"], "cute dog");
+        assert_eq!(wf["1"]["inputs"]["seed"], 42);
+        assert_eq!(wf["1"]["inputs"]["cfg"], 6.5);
+        assert_eq!(wf["1"]["inputs"]["img"], "ref.png");
+
+        let mut prefs = GenerationPreferences::default();
+        prefs.provider = "openai_compatible".into();
+        prefs.cloud_base_url = "https://api.example.com/v1/".into();
+        let validated = validate_preferences(prefs).unwrap();
+        assert_eq!(validated.cloud_base_url, "https://api.example.com/v1");
+        assert!(is_external_provider("openai_compatible"));
+        assert!(is_external_provider("gemini"));
     }
 }

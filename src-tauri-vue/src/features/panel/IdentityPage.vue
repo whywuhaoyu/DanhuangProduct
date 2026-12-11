@@ -284,8 +284,14 @@ defineExpose({ restoreProfile, openCreate: () => openMaker(true) });
   <section class="stitch-pet-manager" :aria-busy="busy">
     <header class="pet-manager-heading">
       <div><button class="pet-back" type="button" :disabled="busy" @click="emit('navigate', 'home')"><ArrowLeft :size="16" />陪伴</button><div class="pet-heading-copy"><h1>宠物管理</h1><p>管理资料、形象与动作</p></div></div>
-      <div class="pet-heading-actions"><button class="pet-button" type="button" :disabled="busy || pageDirty || !selectedPet" :title="pageDirty ? '先保存资料再管理素材' : '图片、分类提示词与待补动作'" @click="openTools"><ImagePlus :size="16" />图片与提示词</button><button class="pet-button" type="button" :disabled="busy || pageDirty || !selectedPet" :title="pageDirty ? '先保存资料再制作' : '描述动作后自动规划、生成并整理候选'" @click="openMaker()"><Sparkles :size="16" />AI制作</button><button class="pet-button" type="button" :disabled="busy || pageDirty" @click="openSetup()">手动准备</button><button class="pet-button primary" type="button" :disabled="busy || pageDirty" @click="openMaker(true)"><Plus :size="16" />创建宠物</button></div>
-      <details class="pet-heading-tools"><summary class="pet-button">素材工具</summary><div><button class="pet-button" :disabled="busy || pageDirty || !selectedPet" @click="openTools">图片与提示词</button><button class="pet-button" :disabled="busy || pageDirty || !selectedPet" @click="openMaker()">AI制作</button><button class="pet-button" :disabled="busy || pageDirty" @click="openMaker(true)">创建宠物</button><button class="pet-button" :disabled="busy || pageDirty || !selectedPet" @click="emit('generate',selectedId)">手动生成素材</button><button class="pet-button" :disabled="busy || pageDirty" @click="openSetup()">手动准备素材</button></div></details>
+      <div class="pet-heading-actions">
+        <button class="pet-button" type="button" :disabled="busy || pageDirty || !selectedPet" :title="pageDirty ? '请先保存资料再打开工坊' : 'AI 制作动作条、手动导入与逐帧质检'" @click="openMaker()">
+          <Sparkles :size="16" />动作与素材工坊
+        </button>
+        <button class="pet-button primary" type="button" :disabled="busy || pageDirty" @click="openMaker(true)">
+          <Plus :size="16" />制作新伙伴
+        </button>
+      </div>
     </header>
     <div class="pet-manager-controls">
       <PetPicker :pets="runtime.pets" :model-value="selectedId" :companion-id="runtime.current_pet_id" :disabled="busy" @select="selectPet" />
@@ -313,7 +319,7 @@ defineExpose({ restoreProfile, openCreate: () => openMaker(true) });
             <header class="pet-preview-heading"><strong>{{identityUrl ? '主像素形象' : '原图集待机预览'}}</strong><span>{{selectedPet.display_name}}</span></header>
             <div class="pet-preview-stage">
               <img v-if="identityUrl" class="pet-identity-image" :src="identityUrl" :alt="selectedPet.display_name+'的主形象'" />
-              <SpritePlayer v-else-if="preview" :key="selectedId" :manifest="preview" action-id="idle" :scale="previewScale" />
+              <SpritePlayer v-else-if="preview" :manifest="preview" action-id="idle" :scale="previewScale" />
               <span v-else-if="loading" role="status">正在读取形象…</span>
               <div v-else-if="assetError" role="alert"><p>{{ assetError }}</p><button class="pet-button" type="button" @click="loadPreview">重新读取</button></div>
               <span v-else>形象还在准备中</span>
