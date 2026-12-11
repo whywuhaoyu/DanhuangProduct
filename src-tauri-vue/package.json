@@ -1,14 +1,17 @@
 {
   "name": "danhuang-desktop-pet-tauri-vue",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/personal-build.cjs vite-dev",
     "type-check": "vue-tsc --noEmit",
-    "build": "npm run type-check && vite build",
-    "preview": "vite preview",
-    "tauri": "tauri"
+    "test": "node tests/settings-patch.test.mjs",
+    "check:hygiene": "node scripts/repo-hygiene-check.mjs",
+    "build": "npm run type-check && node scripts/personal-build.cjs vite-build",
+    "preview": "node scripts/personal-build.cjs vite-preview",
+    "cargo": "node scripts/personal-build.cjs cargo",
+    "tauri": "node scripts/personal-build.cjs tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
