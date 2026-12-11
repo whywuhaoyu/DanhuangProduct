@@ -967,8 +967,10 @@ mod tests {
     }
     #[test]
     fn baseline_and_threshold_use_only_new_turns() {
-        let mut state = MemoryState::default();
-        state.excluded_turn_ids = turns(5).iter().map(|turn| turn.id.clone()).collect();
+        let mut state = MemoryState {
+            excluded_turn_ids: turns(5).iter().map(|turn| turn.id.clone()).collect(),
+            ..Default::default()
+        };
         assert_eq!(pending_turns(&state, &turns(14)).len(), 9);
         assert_eq!(pending_turns(&state, &turns(15)).len(), THRESHOLD);
         state.excluded_turn_ids = turns(15).iter().map(|turn| turn.id.clone()).collect();
@@ -987,9 +989,7 @@ mod tests {
     }
     #[test]
     fn review_is_atomic_versioned_and_rejects_duplicate_writes() {
-        let mut state = MemoryState::default();
-        state.batch = Some(batch());
-        state.revision = 4;
+        let mut state = MemoryState { batch: Some(batch()), revision: 4, ..Default::default() };
         let mut input = MemoryReviewInput {
             pet_id: "test".into(),
             batch_id: "batch".into(),
@@ -1015,8 +1015,7 @@ mod tests {
     }
     #[test]
     fn export_has_no_candidates_sources_or_disabled_memories() {
-        let mut state = MemoryState::default();
-        state.batch = Some(batch());
+        let mut state = MemoryState { batch: Some(batch()), ..Default::default() };
         state.memories.push(ConfirmedMemory {
             id: "internal-id".into(),
             category: MemoryCategory::Profile,
@@ -1165,8 +1164,7 @@ mod tests {
     #[test]
     fn restore_invalidation_preserves_review_and_confirmed_memories() {
         let store = isolated_store();
-        let mut state = MemoryState::default();
-        state.batch = Some(batch());
+        let mut state = MemoryState { batch: Some(batch()), ..Default::default() };
         state.memories.push(ConfirmedMemory {
             id: "confirmed".into(),
             category: MemoryCategory::Profile,
@@ -1184,8 +1182,7 @@ mod tests {
     fn confirmed_prompt_edit_disable_and_pet_isolation() {
         let store = isolated_store();
         write_turns(&store, "pet-a", 1);
-        let mut state = MemoryState::default();
-        state.batch = Some(batch());
+        let mut state = MemoryState { batch: Some(batch()), ..Default::default() };
         save(&store, "pet-a", &mut state).unwrap();
         assert!(prompt_context(&store, "pet-a").unwrap().is_empty());
         let reviewed = review(

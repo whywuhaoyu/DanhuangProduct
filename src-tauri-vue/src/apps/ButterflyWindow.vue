@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
-import butterflyStrip from "../assets/butterfly-strip.png";
+import butterflyStrip from "../assets/butterfly-strip.webp";
 import { isTauri } from "../api/runtime";
 
 const BUTTERFLY_SIZE = 96;

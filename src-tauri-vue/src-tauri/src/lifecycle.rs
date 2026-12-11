@@ -1,6 +1,8 @@
 //! 同运行目录单实例与按秒结算的陪伴计时；不同隔离目录互不阻断。
 use crate::{commands::AppState, runtime::RuntimeStore, windows};
 use serde::Serialize;
+#[cfg(windows)]
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs::{self, File, OpenOptions, TryLockError},
@@ -36,24 +38,80 @@ pub fn acquire(root: &Path) -> Result<Option<RuntimeInstance>, String> {
         Err(TryLockError::WouldBlock) => {
             fs::write(root.join(WAKE_FILE), Uuid::new_v4().to_string())
                 .map_err(|_| "程序已运行，但无法唤起已有窗口".to_string())?;
+            #[cfg(windows)]
+            signal_windows_wake_event(&root);
             Ok(None)
         }
         Err(_) => Err("无法锁定运行目录，请确认目录可写".into()),
     }
 }
 
-pub fn watch_wake(app: AppHandle, root: PathBuf) {
-    thread::spawn(move || {
-        let mut last = read_wake_signal(&root);
-        loop {
-            thread::sleep(Duration::from_millis(400));
-            let signal = read_wake_signal(&root);
-            if signal != last && Uuid::parse_str(signal.trim()).is_ok() {
-                last = signal;
-                let _ = windows::show_window(&app, "main", true);
-            }
+#[cfg(windows)]
+fn wake_event_name(root: &Path) -> Vec<u16> {
+    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let hash = Sha256::digest(canonical.to_string_lossy().as_bytes());
+    let mut name = String::from("Local\\DanhuangWake_");
+    for byte in &hash[..12] {
+        use std::fmt::Write;
+        let _ = write!(&mut name, "{byte:02x}");
+    }
+    name.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(windows)]
+fn signal_windows_wake_event(root: &Path) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+    let name = wake_event_name(root);
+    unsafe {
+        let handle = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
+        if !handle.is_null() {
+            let _ = SetEvent(handle);
+            let _ = CloseHandle(handle);
         }
-    });
+    }
+}
+
+pub fn watch_wake(app: AppHandle, root: PathBuf) {
+    #[cfg(windows)]
+    {
+        thread::spawn(move || {
+            use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+            use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+            let name = wake_event_name(&root);
+            let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+            if !handle.is_null() {
+                // 内核事件零轮询阻塞，零磁盘读写，唤醒瞬时响应。
+                loop {
+                    let wait = unsafe { WaitForSingleObject(handle, INFINITE) };
+                    if wait == WAIT_OBJECT_0 {
+                        let _ = windows::show_window(&app, "main", true);
+                    } else {
+                        break;
+                    }
+                }
+                unsafe { let _ = CloseHandle(handle); }
+                return;
+            }
+            watch_wake_polling(app, root);
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        thread::spawn(move || watch_wake_polling(app, root));
+    }
+}
+
+fn watch_wake_polling(app: AppHandle, root: PathBuf) {
+    let mut last = read_wake_signal(&root);
+    loop {
+        thread::sleep(Duration::from_millis(400));
+        let signal = read_wake_signal(&root);
+        if signal != last && Uuid::parse_str(signal.trim()).is_ok() {
+            last = signal;
+            let _ = windows::show_window(&app, "main", true);
+        }
+    }
 }
 
 fn read_wake_signal(root: &Path) -> String {

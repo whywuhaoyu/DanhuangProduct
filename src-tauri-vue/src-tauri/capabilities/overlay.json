@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "Least-privilege capability for non-interactive overlay windows (speech bubble and butterfly)",
+  "windows": [
+    "speech",
+    "butterfly"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-outer-size",
+    "core:window:allow-set-position"
+  ]
+}

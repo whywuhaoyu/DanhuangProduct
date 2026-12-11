@@ -85,6 +85,9 @@ async function initialize() {
     if (isTauri()) {
       listeners = await Promise.all([
         listen("runtime-changed", refresh),
+        listen("companion-tick", () => {
+          if (document.visibilityState === "visible") void refresh();
+        }),
         listen("reminders-changed", refresh),
         listen("pet-manifest-changed", refresh),
       ]);

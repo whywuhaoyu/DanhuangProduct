@@ -710,6 +710,7 @@ fn save_candidate(store: &RuntimeStore, pet_id: &str, provider: &str, kind: &str
     save_candidate_with_grid(store, pet_id, provider, kind, image, target, None, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn save_candidate_with_grid(
     store: &RuntimeStore,
     pet_id: &str,
@@ -891,7 +892,7 @@ fn validate_input(store: &RuntimeStore, input: &GenerationInput) -> Result<(), S
         return Err("请选择有效的生图模型".to_string());
     }
     if !(256..=1536).contains(&input.width) || !(256..=1536).contains(&input.height)
-        || input.width % 64 != 0 || input.height % 64 != 0
+        || !input.width.is_multiple_of(64) || !input.height.is_multiple_of(64)
         || u64::from(input.width) * u64::from(input.height) > 1_572_864 {
         return Err("生成尺寸需为 256 到 1536 的 64 倍数，总像素不超过 1572864".to_string());
     }
@@ -1091,6 +1092,7 @@ pub(crate) async fn generate_material_tracked(app: AppHandle, request_id: String
     Ok((candidate, cloud_fingerprint))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn inject_custom_workflow_placeholders(
     value: &mut Value,
     prompt: &str,
@@ -1883,10 +1885,9 @@ mod generation_target_tests {
         let saved = serde_json::to_value(validate_preferences(input).unwrap()).unwrap();
         assert!(saved.get("api_key").is_none());
         assert_eq!(saved["cloud_reference_model"], "Qwen/example-edit");
-        let mut invalid = GenerationPreferences::default();
-        invalid.local_url = "http://127.0.0.1.evil.invalid:8188".into();
+        let invalid = GenerationPreferences { local_url: "http://127.0.0.1.evil.invalid:8188".into(), ..Default::default() };
         assert!(validate_preferences(invalid).is_err());
-        let mut invalid = GenerationPreferences::default(); invalid.cloud_model = "model\nname".into();
+        let invalid = GenerationPreferences { cloud_model: "model\nname".into(), ..Default::default() };
         assert!(validate_preferences(invalid).is_err());
     }
 
@@ -1946,9 +1947,11 @@ mod generation_target_tests {
         assert_eq!(wf["1"]["inputs"]["cfg"], 6.5);
         assert_eq!(wf["1"]["inputs"]["img"], "ref.png");
 
-        let mut prefs = GenerationPreferences::default();
-        prefs.provider = "openai_compatible".into();
-        prefs.cloud_base_url = "https://api.example.com/v1/".into();
+        let prefs = GenerationPreferences {
+            provider: "openai_compatible".into(),
+            cloud_base_url: "https://api.example.com/v1/".into(),
+            ..Default::default()
+        };
         let validated = validate_preferences(prefs).unwrap();
         assert_eq!(validated.cloud_base_url, "https://api.example.com/v1");
         assert!(is_external_provider("openai_compatible"));

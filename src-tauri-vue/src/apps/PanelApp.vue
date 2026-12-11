@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -7,14 +7,15 @@ import { AppWindow, ArrowLeft, Check, Copy, Footprints, GripVertical, Image, Mes
 import HomePage from "../features/panel/HomePage.vue";
 import IdentityPage from "../features/panel/IdentityPage.vue";
 import ArchivesPage from "../features/panel/ArchivesPage.vue";
-import StoriesPage from "../features/panel/StoriesPage.vue";
 import AiPage from "../features/panel/AiPage.vue";
 import SettingsPage from "../features/panel/SettingsPage.vue";
-import OperationsPage from "../features/panel/OperationsPage.vue";
-import ImageStudio from "../features/panel/ImageStudio.vue";
 import type { GenerationIntent } from "../api/generation";
 import ChatExperience from "../features/chat/ChatExperience.vue";
 import ReminderManager from "../features/reminders/ReminderManager.vue";
+
+const StoriesPage = defineAsyncComponent(() => import("../features/panel/StoriesPage.vue"));
+const OperationsPage = defineAsyncComponent(() => import("../features/panel/OperationsPage.vue"));
+const ImageStudio = defineAsyncComponent(() => import("../features/panel/ImageStudio.vue"));
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import StitchWindowBar from "../components/StitchWindowBar.vue";
 import StitchNav from "../components/StitchNav.vue";

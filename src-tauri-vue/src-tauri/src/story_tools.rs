@@ -118,7 +118,7 @@ pub(crate) fn refresh_local_summary(root: &mut Value) {
     if text(root, "summary_source") == "manual" {
         return;
     }
-    root["prompt_summary"] = json!(local_summary(&root));
+    root["prompt_summary"] = json!(local_summary(root));
     root["summary_updated_at"] = json!(now_text());
     root["summary_source"] = json!("local");
 }

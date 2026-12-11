@@ -62,10 +62,10 @@ fn source_path(base: &Path, relative: &str) -> std::result::Result<PathBuf, Stri
 fn image_source(base: &Path, relative: &str, output_stem: &str, identity: bool) -> std::result::Result<(Source, u32, u32), String> {
     let path = source_path(base, relative)?;
     let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !matches!(ext.as_str(), "png" | "webp") && !(identity && matches!(ext.as_str(), "jpg" | "jpeg")) { return Err("动作素材只能为 PNG/WebP，主图可为 PNG/WebP/JPG/JPEG".into()); }
+    if !(matches!(ext.as_str(), "png" | "webp") || (identity && matches!(ext.as_str(), "jpg" | "jpeg"))) { return Err("动作素材只能为 PNG/WebP，主图可为 PNG/WebP/JPG/JPEG".into()); }
     let bytes = read_bounded(&path)?;
     let format = image::guess_format(&bytes).map_err(|_| "所选素材无法识别为图片")?;
-    if !matches!(format, image::ImageFormat::Png | image::ImageFormat::WebP) && !(identity && format == image::ImageFormat::Jpeg) { return Err("所选素材内容与支持的图片格式不符".into()); }
+    if !(matches!(format, image::ImageFormat::Png | image::ImageFormat::WebP) || (identity && format == image::ImageFormat::Jpeg)) { return Err("所选素材内容与支持的图片格式不符".into()); }
     let reader = image::ImageReader::with_format(Cursor::new(&bytes), format);
     let (width, height) = reader.into_dimensions().map_err(|_| "所选素材尺寸无法读取")?;
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 20_000_000 { return Err("所选素材尺寸无效或超过 2000 万像素".into()); }
@@ -286,7 +286,7 @@ mod tests {
     fn portable_identity_requires_explicit_selection() {
         let (store,exe,mut selection)=fixture(); selection[0].include_identity=true;
         let plan=build_plan(&store,&selection,&exe).unwrap(); assert!(plan.sources.iter().any(|source|source.output.ends_with("identity.png")));
-        assert_eq!(plan.family["pets"][0]["reference_images"],json!([])); assert_eq!(plan.pets[0].includes_identity,true);
+        assert_eq!(plan.family["pets"][0]["reference_images"],json!([])); assert!(plan.pets[0].includes_identity);
     }
     #[test]
     fn portable_preserves_full_atlas_and_extension_timing_after_id_remap() {

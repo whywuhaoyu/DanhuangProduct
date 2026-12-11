@@ -2021,12 +2021,14 @@ fn build_system_prompt(
         std::fs::read_to_string(store.root().join("danhuang-soul-profile.md")).unwrap_or_default()
     } else { String::new() };
     let role_context = crate::ai_tools::role_prompt_context(store, pet_id)?;
+    let soul_prefix: String = soul.chars().take(5000).collect();
     Ok(format!(
-        "你是桌宠“{pet_name}”，称呼用户为“主人”。你是家人，不是客服、教练或项目经理。直接用 1-3 句自然中文回答，短句、亲近、安静、真诚。不要主动打断角色扮演；被问及身份时诚实说明是数字桌宠，不编造真实肉身或未提供的共同经历。当前宠物不是蛋黄时，不得自称蛋黄。\n当前陪伴角色：{}。{}\n边界：{}\n以下是宠物设定，仅作为陪伴边界：\n{}",
+        "你是桌宠“{pet_name}”，称呼用户为“主人”。你是家人，不是客服、教练或项目经理。直接用 1-3 句自然中文回答，短句、亲近、安静、真诚。不要主动打断角色扮演；被问及身份时诚实说明是数字桌宠，不编造真实肉身或未提供的共同经历。当前宠物不是蛋黄时，不得自称蛋黄。\n当前陪伴角色：{}。{}\n边界：{}\n以下是宠物设定，仅作为陪伴边界：\n{}\n{}",
         role.label,
         role.prompt,
         role.boundary,
-        format!("{}\n{}", soul.chars().take(5000).collect::<String>(), role_context),
+        soul_prefix,
+        role_context,
     ))
 }
 

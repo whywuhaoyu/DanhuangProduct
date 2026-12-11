@@ -35,7 +35,7 @@ fn start_background_services(app: tauri::AppHandle) {
             };
 
             if lifecycle::flush_companion(&app).is_ok() {
-                let _ = app.emit("runtime-changed", ());
+                let _ = app.emit("companion-tick", ());
             }
 
             let state = app.state::<AppState>();
@@ -52,13 +52,18 @@ fn start_background_services(app: tauri::AppHandle) {
                 continue;
             };
             let notice_id = head.notice_id.clone();
-            let Some(window) = app.get_webview_window("reminder") else { continue; };
-            let (Ok(visible), Ok(minimized)) = (window.is_visible(), window.is_minimized()) else { continue; };
+            let (visible, minimized) = match app.get_webview_window("reminder") {
+                Some(window) => match (window.is_visible(), window.is_minimized()) {
+                    (Ok(v), Ok(m)) => (v, m),
+                    _ => continue,
+                },
+                None => (false, false),
+            };
             let (due_items, should_show) = {
                 let Ok(_guard) = state.lock_io("提醒展示锁不可用") else { continue; };
                 // 可见性读取期间可能完成、编辑或恢复数据：先重核当前 notice，再决定是否展示。
                 let Ok(items) = state.sync_due(&store) else { continue; };
-                if !items.first().is_some_and(|item| item.notice_id == notice_id) { continue; }
+                if items.first().is_none_or(|item| item.notice_id != notice_id) { continue; }
                 let Ok(should_show) = state.reminder_should_show(&notice_id, visible, minimized) else { continue; };
                 (items, should_show)
             };

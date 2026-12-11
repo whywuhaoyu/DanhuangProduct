@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Download, FolderOpen, LoaderCircle, PackageCheck, RotateCcw, ShieldCheck } from "@lucide/vue";
 import AppSelect from "../../components/AppSelect.vue";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
-import SharePackageDialog from "./SharePackageDialog.vue";
-import MacBuildDialog from "./MacBuildDialog.vue";
+
+const SharePackageDialog = defineAsyncComponent(() => import("./SharePackageDialog.vue"));
+const MacBuildDialog = defineAsyncComponent(() => import("./MacBuildDialog.vue"));
 import { isTauri, runtimeApi } from "../../api/runtime";
 import { dataToolsApi, type DataChangeKind, type DataChangePreview, type DataWorkspace } from "../../api/dataTools";
 import { memoryApi } from "../../api/memory";

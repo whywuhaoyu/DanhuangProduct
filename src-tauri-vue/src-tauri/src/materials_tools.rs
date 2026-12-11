@@ -909,7 +909,7 @@ fn normalize_with_options(
     let (mut common_left, mut common_top, mut common_right, mut common_bottom) = (u32::MAX, u32::MAX, 0, 0);
     let standard_cells = ticket.image.width() == columns * CELL_WIDTH as u32
         && ticket.image.height() == rows * CELL_HEIGHT as u32;
-    let chroma_opt = options.chroma.clone().unwrap_or_else(|| ChromaKeyOptions {
+    let chroma_opt = options.chroma.clone().unwrap_or(ChromaKeyOptions {
         enabled: remove_cyan,
         tolerance: 0.22,
         despill: true,

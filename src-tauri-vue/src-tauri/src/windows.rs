@@ -1,12 +1,59 @@
 use crate::models::{PetWindowRegion, SettingsSummary, WindowState};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+pub fn ensure_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window(label) {
+        return Ok(window);
+    }
+    let builder = match label {
+        "chat" => WebviewWindowBuilder::new(app, "chat", WebviewUrl::App("index.html?window=chat".into()))
+            .title("和桌宠说说话")
+            .decorations(false)
+            .inner_size(520.0, 660.0)
+            .min_inner_size(420.0, 500.0)
+            .center()
+            .resizable(true)
+            .always_on_top(false)
+            .visible(false),
+        "reminder" => WebviewWindowBuilder::new(app, "reminder", WebviewUrl::App("index.html?window=reminder".into()))
+            .title("桌宠提醒")
+            .decorations(false)
+            .inner_size(560.0, 620.0)
+            .min_inner_size(420.0, 360.0)
+            .center()
+            .resizable(true)
+            .always_on_top(false)
+            .visible(false),
+        "quick-menu" => WebviewWindowBuilder::new(app, "quick-menu", WebviewUrl::App("index.html?window=quick-menu".into()))
+            .title("桌宠快捷菜单")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .inner_size(320.0, 500.0)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false),
+        "butterfly" => WebviewWindowBuilder::new(app, "butterfly", WebviewUrl::App("index.html?window=butterfly".into()))
+            .title("追逐目标")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .inner_size(96.0, 96.0)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .resizable(false)
+            .visible(false),
+        _ => return Err(format!("窗口不存在: {label}")),
+    };
+    builder.build().map_err(|err| format!("无法按需创建窗口 {label}: {err}"))
+}
 
 pub fn show_window(app: &AppHandle, label: &str, focus: bool) -> Result<(), String> {
-    let window = app
-        .get_webview_window(label)
-        .ok_or_else(|| format!("窗口不存在: {label}"))?;
+    let window = ensure_window(app, label)?;
     if label == "pet" { recover_pet_position(app)?; }
     window.unminimize().map_err(|err| err.to_string())?;
     window.show().map_err(|err| err.to_string())?;
@@ -19,9 +66,9 @@ pub fn show_window(app: &AppHandle, label: &str, focus: bool) -> Result<(), Stri
 }
 
 pub fn hide_window(app: &AppHandle, label: &str) -> Result<(), String> {
-    let window = app
-        .get_webview_window(label)
-        .ok_or_else(|| format!("窗口不存在: {label}"))?;
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(());
+    };
     window.hide().map_err(|err| err.to_string())?;
     if label == "pet" {
         if let Some(speech) = app.get_webview_window("speech") { let _ = speech.hide(); }
@@ -239,9 +286,7 @@ pub fn show_butterfly(app: &AppHandle, direction: &str) -> Result<(), String> {
     let pet = app
         .get_webview_window("pet")
         .ok_or_else(|| "桌宠窗口不可用".to_string())?;
-    let butterfly = app
-        .get_webview_window("butterfly")
-        .ok_or_else(|| "蝴蝶窗口不可用".to_string())?;
+    let butterfly = ensure_window(app, "butterfly")?;
     let pet_position = pet
         .outer_position()
         .map_err(|_| "无法读取桌宠位置".to_string())?;
@@ -296,9 +341,7 @@ fn physical_cursor_pos() -> Option<(i32, i32)> {
 }
 
 pub fn show_quick_menu(app: &AppHandle, screen_x: i32, screen_y: i32) -> Result<(), String> {
-    let menu = app
-        .get_webview_window("quick-menu")
-        .ok_or_else(|| "窗口不存在: quick-menu".to_string())?;
+    let menu = ensure_window(app, "quick-menu")?;
     let pet = app
         .get_webview_window("pet")
         .ok_or_else(|| "窗口不存在: pet".to_string())?;

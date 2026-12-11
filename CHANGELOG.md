@@ -5,14 +5,17 @@
 ## [0.1.5] - 2026-12-11
 
 ### Added
-- 补齐开源社区治理套件：`LICENSE`（GPL-3.0-only）、`CONTRIBUTING.md`、`SECURITY.md`、`.gitattributes`、`.gitmessage`、Issue/PR 模板与 GitHub Actions CI/Release 工作流。
-- 接入内置成品新手桌宠「小蛋黄」、单实例唤醒与安全退出保护、多屏拖拽与透明气泡定制、全局外观自定义与极简聊天窗、本机 Ollama 探测指引、便携分享包导出与数据备份预览。
+- 补齐开源社区治理套件：`LICENSE`（GPL-3.0-only）、`CONTRIBUTING.md`、`SECURITY.md`、`.gitattributes`、`.gitmessage`、Issue/PR 模板、仓库卫生脚本与 GitHub Actions CI/Release 工作流。
+- 重塑统一双模式 **宠灵工坊（AI 制作 + 手动导入）**：新增网格防畸变动作布局（`2×2` / `3×2` / `4×2`）、OpenAI-Compatible 与 Google Gemini 云端生图通道、ComfyUI 自定义 Workflow JSON 占位符注入、HSV 色度抠图 + 绿/青边溢色中和 + 封闭孔洞清理 + 等比放大对齐、以及支持洋葱皮/脚底基线/逐帧微调的帧序列质检台。
+- 聊天工作区新增 SSE 真流式回复（`send_chat_message_stream` + `cancel_chat_stream`）、停止生成、消息复制/重试及工具栏直达角色与背景设置。
+- 故事阅读器新增安全 AST Markdown 渲染（支持标题、引用、列表、粗体/斜体/代码与 `[[图片:...]]` 原位插图）；回忆页新增聊天全文关键词搜索；记忆工作区新增手动新增、永久删除与关键词检索。
 - 字体体系同时集成 SIL OFL 1.1 开源精简子集 `Noto Sans SC`（`.woff2`）与纯 Windows 系统字体栈，并更新 `THIRD_PARTY_FONTS.md` 与随附许可文本。
+- 新增前端单元测试套件（`settings-patch`、`story-markdown`、`companion-policy`）与 `cargo clippy --all-targets -- -D warnings` 零警告门禁。
 
 ### Changed
-- 脱敏 `personal-build.cjs` 与 `ollama_setup.rs` 中的本机路径硬编码，支持环境变量配置与通用标准回退。
-- 全量 Rust 单元测试改为系统临时目录 + 自动清理，零污染本地 `data-dev/` 目录。
-- 重塑面向用户的根 `README.md` 与精简开发者指南 `src-tauri-vue/README.md`，清除无效链接与历史交接账。
+- **性能与内存治理**：启动常驻 WebView2 窗口由 7 个精简至 3 个（`chat`/`reminder`/`quick-menu`/`butterfly` 改为按需懒创建，并解除聊天/提醒强制置顶）；前端按窗口与重弹窗路由分包，入口包由 931 KB 降至 27.8 KB、主面板降至 410 KB（零大块告警）；蝴蝶贴图由 864 KB PNG 优化为 85.4 KB WebP；Windows 单实例唤醒由 400ms 文件轮询升级为 Win32 Named Event 零轮询阻塞；30 秒陪伴心跳拆分为轻量 `companion-tick` 事件；界面字号缩放移除全局 `MutationObserver` 同步测量改为原生 CSS `zoom`。
+- **桌面核心与提醒体验**：修复右键快捷菜单高 DPI 偏移（改用 Win32 `GetCursorPos`）、自动巡游阻断退出、气泡云朵裁剪与单击固定回复；默认配置统一由后端 `get_default_settings` 单源驱动并修复新安装巡游 v1 单位告警；提醒新增「仅提醒一次（不打扰）」选项，关闭提醒窗不再静默改写为延后 10 分钟；补齐 12 个内置 AI 服务商推荐模型并前置 AI 总开关。
+- **最小权限与脱敏**：拆分 `capabilities/overlay.json` 限制气泡/蝴蝶窗口权限；脱敏 `personal-build.cjs` 与 `ollama_setup.rs` 本机路径；全量 Rust 单元测试隔离至系统临时目录；重塑根 `README.md` 与 `src-tauri-vue/README.md`。
 
 ### Removed
 - 移出 18.00 MiB 未随附完整许可的旧字体文件、历史设计过程稿、未接线死代码及旧原型目录（均已通过归档标签与仓库外独立目录完整保留）。

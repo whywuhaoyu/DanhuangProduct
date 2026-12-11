@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import PanelApp from "./apps/PanelApp.vue";
-import SpeechWindow from "./apps/SpeechWindow.vue";
-import PetWindow from "./apps/PetWindow.vue";
-import QuickMenuWindow from "./apps/QuickMenuWindow.vue";
-import ChatWindow from "./apps/ChatWindow.vue";
-import ReminderWindow from "./apps/ReminderWindow.vue";
-import ButterflyWindow from "./apps/ButterflyWindow.vue";
-import FeedbackHost from "./components/FeedbackHost.vue";
+import { defineAsyncComponent } from "vue";
 import { useSafeExit } from "./composables/safeExit";
+
+const PanelApp = defineAsyncComponent(() => import("./apps/PanelApp.vue"));
+const SpeechWindow = defineAsyncComponent(() => import("./apps/SpeechWindow.vue"));
+const PetWindow = defineAsyncComponent(() => import("./apps/PetWindow.vue"));
+const QuickMenuWindow = defineAsyncComponent(() => import("./apps/QuickMenuWindow.vue"));
+const ChatWindow = defineAsyncComponent(() => import("./apps/ChatWindow.vue"));
+const ReminderWindow = defineAsyncComponent(() => import("./apps/ReminderWindow.vue"));
+const ButterflyWindow = defineAsyncComponent(() => import("./apps/ButterflyWindow.vue"));
+const FeedbackHost = defineAsyncComponent(() => import("./components/FeedbackHost.vue"));
 
 const params = new URLSearchParams(window.location.search);
 const windowMode = params.get("window") ?? "panel";

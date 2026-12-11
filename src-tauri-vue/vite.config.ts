@@ -8,6 +8,17 @@ const { TAURI_DEV_HOST: host, PERSONAL_PROJECT_VITE_CACHE: buildCache } = proces
 export default defineConfig(async () => ({
   plugins: [vue()],
   cacheDir: buildCache,
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/vue") || id.includes("node_modules/@vue")) return "vue-vendor";
+          if (id.includes("node_modules/@tauri-apps")) return "tauri-vendor";
+          if (id.includes("node_modules/@lucide")) return "lucide-icons";
+        },
+      },
+    },
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

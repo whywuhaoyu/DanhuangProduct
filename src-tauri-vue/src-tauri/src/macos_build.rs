@@ -25,12 +25,9 @@ pub struct MacBuildConfig {
 impl Default for MacBuildConfig {
     fn default() -> Self { Self { repository:String::new(), source_ref:"main".into(), workflow_file:"build-macos-app.yml".into(), architecture:"aarch64".into(), secret_name:String::new() } }
 }
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct SavedConfig { revision: String, config: MacBuildConfig }
-impl Default for SavedConfig {
-    fn default() -> Self { Self { revision:String::new(), config:MacBuildConfig::default() } }
-}
 #[derive(Serialize)]
 pub struct MacBuildOptions { supported: bool, unavailable_reason: String, config: MacBuildConfig, has_saved: bool, pets: Vec<SharePetOption>, version: String, verification: String, project_path: String }
 #[derive(Serialize)]
@@ -48,8 +45,8 @@ fn validate_config(mut config: MacBuildConfig, complete: bool) -> std::result::R
         let parts: Vec<_> = config.repository.split('/').collect();
         if parts.len() != 2 || parts[0].is_empty() || parts[0].len() > 39 || parts[0].starts_with('-') || parts[0].ends_with('-') || !parts[0].bytes().all(|b|b.is_ascii_alphanumeric() || b == b'-') || parts[1].is_empty() || parts[1].len() > 100 || matches!(parts[1], "." | "..") || !parts[1].bytes().all(|b|b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.')) { return Err("源码仓库请填写 owner/repo，不要填写网址或本机目录".into()); }
     }
-    if !config.source_ref.is_empty() && (config.source_ref.len() > 200 || !config.source_ref.bytes().all(|b|b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.'|b'/')) || config.source_ref.starts_with(|c: char| matches!(c, '-' | '.' | '/')) || config.source_ref.ends_with(|c: char| matches!(c, '.' | '/')) || config.source_ref.contains("..") || config.source_ref.contains("//") || config.source_ref.split('/').any(|part| part.starts_with('.') || part.ends_with(".lock"))) { return Err("源码引用只能填写有效分支、标签或提交 SHA，不能含脚本或路径跳转".into()); }
-    if !config.workflow_file.is_empty() && (config.workflow_file.len() > 100 || !config.workflow_file.bytes().all(|b|b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.')) || config.workflow_file.starts_with(|c: char| matches!(c, '-' | '.')) || !(config.workflow_file.ends_with(".yml") || config.workflow_file.ends_with(".yaml"))) { return Err("Workflow 请填写 .yml 或 .yaml 文件名，不要填写目录".into()); }
+    if !config.source_ref.is_empty() && (config.source_ref.len() > 200 || !config.source_ref.bytes().all(|b|b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.'|b'/')) || config.source_ref.starts_with(['-', '.', '/']) || config.source_ref.ends_with(['.', '/']) || config.source_ref.contains("..") || config.source_ref.contains("//") || config.source_ref.split('/').any(|part| part.starts_with('.') || part.ends_with(".lock"))) { return Err("源码引用只能填写有效分支、标签或提交 SHA，不能含脚本或路径跳转".into()); }
+    if !config.workflow_file.is_empty() && (config.workflow_file.len() > 100 || !config.workflow_file.bytes().all(|b|b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.')) || config.workflow_file.starts_with(['-', '.']) || !(config.workflow_file.ends_with(".yml") || config.workflow_file.ends_with(".yaml"))) { return Err("Workflow 请填写 .yml 或 .yaml 文件名，不要填写目录".into()); }
     if !matches!(config.architecture.as_str(), "aarch64" | "x86_64") { return Err("请选择 Apple Silicon 或 Intel 架构".into()); }
     if !config.secret_name.is_empty() && (config.secret_name.len() > 100 || !config.secret_name.bytes().all(|b|b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') || config.secret_name.as_bytes()[0].is_ascii_digit() || config.secret_name.starts_with("GITHUB_") || config.secret_name.starts_with("GHP_") || config.secret_name.starts_with("GHO_") || config.secret_name.starts_with("GHS_")) { return Err("Secret 仅填写大写变量名，可含数字和下划线，不能以数字或 GITHUB_ 开头；不要填写 Token 值".into()); }
     Ok(config)

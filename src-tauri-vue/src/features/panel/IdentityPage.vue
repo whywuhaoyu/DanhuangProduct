@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ArrowLeft, Check, ImagePlus, Pause, Play, Plus, RotateCcw, Sparkles, Star, Trash2 } from "@lucide/vue";
 import SpritePlayer from "../../components/SpritePlayer.vue";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
-import PetSetupWizard from "./PetSetupWizard.vue";
 import PetCategoryFields from "./PetCategoryFields.vue";
 import PetPicker from "./PetPicker.vue";
-import MaterialToolsDialog from "./MaterialToolsDialog.vue";
-import ActionImportDialog from "./ActionImportDialog.vue";
-import PetMakerDialog from "./PetMakerDialog.vue";
+
+const PetSetupWizard = defineAsyncComponent(() => import("./PetSetupWizard.vue"));
+const MaterialToolsDialog = defineAsyncComponent(() => import("./MaterialToolsDialog.vue"));
+const ActionImportDialog = defineAsyncComponent(() => import("./ActionImportDialog.vue"));
+const PetMakerDialog = defineAsyncComponent(() => import("./PetMakerDialog.vue"));
 import type { PetMakerGoal } from "../../api/petMaker";
 import type { GenerationIntent } from "../../api/generation";
 import { runtimeApi } from "../../api/runtime";
