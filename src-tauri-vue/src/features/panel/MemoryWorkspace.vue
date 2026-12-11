@@ -45,7 +45,8 @@ const preview = !isTauri();
 const serializeCandidates = () => JSON.stringify(candidates.value.map(({ id, category, text, save }) => ({ id, category, text, save })));
 const candidateDirty = computed(() => serializeCandidates() !== candidateBaseline.value && Boolean(snapshot.value));
 const editDirty = computed(() => Boolean(editing.value && JSON.stringify(editing.value) !== editBaseline.value));
-const dirty = computed(() => candidateDirty.value || editDirty.value);
+const createDirty = computed(() => Boolean(creating.value && createText.value.trim()));
+const dirty = computed(() => candidateDirty.value || editDirty.value || createDirty.value);
 const selectedCount = computed(() => candidates.value.filter(item => item.save).length);
 const invalidSelection = computed(() => candidates.value.some(item => item.save && !item.text.trim()));
 const confirmedCount = computed(() => snapshot.value?.memories.filter(item => item.enabled).length ?? 0);
@@ -113,6 +114,8 @@ async function refresh(force = false) {
 function discardDraft() {
   editing.value = null;
   editRevision.value = null;
+  creating.value = false;
+  createText.value = "";
   resetCandidateDrafts();
   discardAction.value = null;
   reviewDialog.value = false;
@@ -356,7 +359,7 @@ defineExpose({ refresh: requestRefresh, discardDraft });
     </ModalDialog>
     <ConfirmDialog v-if="deletingMemory && active" title="永久删除这条记忆？" :description="`删除后将不再保留「${deletingMemory.text.slice(0, 60)}」，后续聊天也不会再引用。`" confirm-label="确认删除" danger :busy="Boolean(busy)" @cancel="deletingMemory = null" @confirm="confirmDeleteMemory" />
     <ConfirmDialog v-if="reviewDialog && active" :title="selectedCount ? '保存选中的记忆？' : '忽略这批候选？'" :description="`将保存 ${selectedCount} 条记忆，并忽略其余 ${candidates.length - selectedCount} 条候选。保存的记忆会用于和${petName}之后的聊天。`" :confirm-label="selectedCount ? '确认保存' : '确认忽略'" @cancel="reviewDialog = false" @confirm="review" />
-    <ModalDialog v-if="editing && active" title="编辑这条记忆" description="修改后会用于之后的聊天；停用后仍保留在列表中。" :busy="Boolean(busy)" @close="closeEditor"><div class="memory-edit-fields"><label>记忆分类<AppSelect v-model="editing.category" variant="stitch" :options="categories" label="记忆分类" :disabled="actionLocked" /></label><label>记忆内容<textarea v-model="editing.text" rows="4" maxlength="300" :disabled="actionLocked" /></label><label class="memory-edit-enabled"><input v-model="editing.enabled" type="checkbox" :disabled="actionLocked" />用于后续聊天</label><p v-if="stale" class="memory-inline-error">记忆已更新。当前编辑已保留，请关闭编辑框并重新读取后再修改。</p><p v-if="error" class="memory-inline-error" role="alert">{{ error }}</p></div><template #footer><button class="recall-button" type="button" :disabled="Boolean(busy)" @click="closeEditor">取消</button><button class="recall-button recall-primary" type="button" :disabled="actionLocked || !editing.text.trim() || !editDirty" @click="saveMemory">{{ busy === 'edit' ? '保存中…' : '保存修改' }}</button></template></ModalDialog>
+    <ModalDialog v-if="editing && active" title="编辑这条记忆" description="修改后会用于之后的聊天；停用后仍保留在列表中。" :busy="Boolean(busy)" @close="closeEditor"><div class="memory-edit-fields"><div class="field"><span>记忆分类</span><AppSelect v-model="editing.category" variant="stitch" :options="categories" label="记忆分类" :disabled="actionLocked" /></div><label>记忆内容<textarea v-model="editing.text" rows="4" maxlength="300" :disabled="actionLocked" /></label><label class="memory-edit-enabled"><input v-model="editing.enabled" type="checkbox" :disabled="actionLocked" />用于后续聊天</label><p v-if="stale" class="memory-inline-error">记忆已更新。当前编辑已保留，请关闭编辑框并重新读取后再修改。</p><p v-if="error" class="memory-inline-error" role="alert">{{ error }}</p></div><template #footer><button class="recall-button" type="button" :disabled="Boolean(busy)" @click="closeEditor">取消</button><button class="recall-button recall-primary" type="button" :disabled="actionLocked || !editing.text.trim() || !editDirty" @click="saveMemory">{{ busy === 'edit' ? '保存中…' : '保存修改' }}</button></template></ModalDialog>
     <ConfirmDialog v-if="discardAction && active" title="放弃未保存的修改？" description="尚未保存的候选选择或文字修改不会保留，已保存的记忆不受影响。" confirm-label="放弃修改" @cancel="discardAction = null" @confirm="confirmDiscard" />
   </section>
 </template>

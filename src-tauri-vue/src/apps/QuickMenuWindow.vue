@@ -152,6 +152,8 @@ onMounted(async () => {
   unlisteners.push(await listen("quick-menu-opened", () => void refresh(true)));
   unlisteners.push(await listen("pet-manifest-changed", () => void refresh(false)));
   unlisteners.push(await listen("runtime-changed", () => void refresh(false)));
+  // 懒创建窗口首次打开时，quick-menu-opened 事件可能早于监听挂载；挂载后立即主动拉取一次避免空白菜单。
+  if (!disposed) await refresh(true);
 });
 
 onBeforeUnmount(() => {

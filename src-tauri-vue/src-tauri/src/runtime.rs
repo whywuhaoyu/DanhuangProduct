@@ -66,10 +66,45 @@ impl RuntimeStore {
         }
     }
 
+    fn initialize_empty_root(root: &Path, invalid_message: &str) -> Result<(), String> {
+        let _guard = INITIALIZE_RUNTIME_LOCK
+            .lock()
+            .map_err(|_| "首次运行初始化暂时不可用".to_string())?;
+        if is_runtime_root(root) {
+            return Ok(());
+        }
+        if root.exists() {
+            let is_empty = fs::read_dir(root)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(false);
+            if !is_empty {
+                return Err(invalid_message.to_string());
+            }
+        } else {
+            fs::create_dir_all(root).map_err(|_| "无法创建首次运行目录，请检查路径权限后重试".to_string())?;
+        }
+        write_json_file(
+            &root.join(SETTINGS_FILE),
+            &crate::content::default_clean_settings(),
+        )?;
+        write_json_file(
+            &root.join(FAMILY_FILE),
+            &json!({"version": 1, "current_pet_id": "", "pets": []}),
+        )?;
+        Ok(())
+    }
+
     pub fn locate(app: &AppHandle) -> Result<Self, String> {
         if let Ok(configured) = std::env::var("DANHUANG_RUNTIME_DIR") {
-            let path = PathBuf::from(configured);
-            if is_runtime_root(&path) {
+            let trimmed = configured.trim();
+            if !trimmed.is_empty() {
+                let path = PathBuf::from(trimmed);
+                if !is_runtime_root(&path) {
+                    Self::initialize_empty_root(
+                        &path,
+                        "指定的运行目录缺少必要文件，请检查 DANHUANG_RUNTIME_DIR。",
+                    )?;
+                }
                 return Ok(Self {
                     root: path,
                     source_label: "自定义运行目录".to_string(),
@@ -77,7 +112,6 @@ impl RuntimeStore {
                     _temp_guard: None,
                 });
             }
-            return Err("指定的运行目录缺少必要文件，请检查 DANHUANG_RUNTIME_DIR。".to_string());
         }
 
         if let Ok(app_data) = app.path().app_data_dir() {
@@ -129,35 +163,9 @@ impl RuntimeStore {
             .app_data_dir()
             .map_err(|_| "无法确定本机应用数据目录".to_string())?;
         let root = app_data.join("runtime");
-        let _guard = INITIALIZE_RUNTIME_LOCK
-            .lock()
-            .map_err(|_| "首次运行初始化暂时不可用".to_string())?;
-        if is_runtime_root(&root) {
-            return Ok(Self {
-                root,
-                source_label: "本机应用数据".to_string(),
-                #[cfg(test)]
-                _temp_guard: None,
-            });
-        }
-        if root.exists() {
-            let is_empty = fs::read_dir(&root)
-                .map(|mut entries| entries.next().is_none())
-                .unwrap_or(false);
-            if !is_empty {
-                return Err("本机运行目录缺少必要文件，请检查原有数据后重试。".to_string());
-            }
-        } else {
-            fs::create_dir_all(&app_data).map_err(|_| "无法准备本机应用数据目录".to_string())?;
-            fs::create_dir(&root).map_err(|_| "无法创建首次运行目录，请重新读取后重试".to_string())?;
-        }
-        write_json_file(
-            &root.join(SETTINGS_FILE),
-            &crate::content::default_clean_settings(),
-        )?;
-        write_json_file(
-            &root.join(FAMILY_FILE),
-            &json!({"version": 1, "current_pet_id": "", "pets": []}),
+        Self::initialize_empty_root(
+            &root,
+            "本机运行目录缺少必要文件，请检查原有数据后重试。",
         )?;
         Ok(Self {
             root,
@@ -1162,7 +1170,7 @@ fn action_spec(pet: &PetEntryFile, action_id: &str, quick_actions: &HashSet<&str
     );
 
     if let Some(asset) = extension {
-        let frame_count = asset.frames.clamp(1, 8);
+        let frame_count = asset.frames.clamp(1, 16);
         return ActionSpec {
             id: action_id.to_string(),
             label: if asset.label.trim().is_empty() {
@@ -1938,5 +1946,24 @@ mod navigation_v4_tests {
             assert_eq!(summary.panel_theme, "dawn");
             assert_eq!(summary.opacity, 0.8);
         }
+    }
+
+    #[test]
+    fn empty_runtime_root_initializes_cleanly_while_non_empty_invalid_dir_is_rejected() {
+        let base = RuntimeStore::temp_test("init-empty");
+        let fresh = base.root().join("fresh-custom-dir");
+        RuntimeStore::initialize_empty_root(&fresh, "invalid").unwrap();
+        assert!(is_runtime_root(&fresh));
+        let initialized = RuntimeStore::for_test(fresh);
+        let summary = initialized.settings_summary().unwrap();
+        assert_eq!(summary.panel_theme, "clear");
+        assert_eq!(summary.roam_units_version, 2);
+
+        let non_empty = base.root().join("non-empty-dir");
+        fs::create_dir_all(&non_empty).unwrap();
+        fs::write(non_empty.join("foreign.txt"), b"keep").unwrap();
+        let err = RuntimeStore::initialize_empty_root(&non_empty, "目录缺少必要文件").unwrap_err();
+        assert_eq!(err, "目录缺少必要文件");
+        assert!(!non_empty.join(SETTINGS_FILE).exists());
     }
 }

@@ -21,6 +21,7 @@ import {
   Trash2,
 } from "@lucide/vue";
 import { runtimeApi, isTauri } from "../../api/runtime";
+import { rectInBodyCoords } from "../../utils/viewportZoom";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import ModalDialog from "../../components/ModalDialog.vue";
 import DateTimePicker from "../../components/DateTimePicker.vue";
@@ -201,24 +202,29 @@ function updateClock() { now.value = Date.now(); }
 watch(() => props.active, active => { if (active) updateClock(); else { parseRevision++; parsing.value = false; closeSnooze(); } });
 
 function closeSnooze(restoreFocus = false) {
-  if (snoozePopup.value?.isConnected && snoozePopup.value.matches(":popover-open")) snoozePopup.value.hidePopover();
+  if (snoozePopup.value?.isConnected) {
+    try {
+      if (snoozePopup.value.matches(":popover-open")) snoozePopup.value.hidePopover();
+    } catch { /* 忽略已关闭态 */ }
+  }
   snoozingTodoId.value = "";
   if (restoreFocus && snoozeTrigger?.isConnected && !snoozeTrigger.hasAttribute("disabled")) snoozeTrigger.focus();
 }
 
 function placeSnooze() {
   if (!snoozingTodoId.value || !snoozeTrigger?.isConnected || !snoozePopup.value) return;
-  const rect = snoozeTrigger.getBoundingClientRect();
-  const scroll = snoozeTrigger.closest(props.compact ? ".todo-list" : ".today-content-scroll")?.getBoundingClientRect();
-  if (rect.bottom <= 0 || rect.top >= window.innerHeight || (scroll && (rect.bottom <= scroll.top || rect.top >= scroll.bottom))) { closeSnooze(); return; }
-  const width = Math.min(190, window.innerWidth - 24);
-  const below = window.innerHeight - rect.bottom - 12;
+  const { zoom, rect, viewportWidth, viewportHeight } = rectInBodyCoords(snoozeTrigger);
+  const rawScroll = snoozeTrigger.closest(props.compact ? ".todo-list" : ".today-content-scroll")?.getBoundingClientRect();
+  const scroll = rawScroll ? { top: rawScroll.top / zoom, bottom: rawScroll.bottom / zoom } : null;
+  if (rect.bottom <= 0 || rect.top >= viewportHeight || (scroll && (rect.bottom <= scroll.top || rect.top >= scroll.bottom))) { closeSnooze(); return; }
+  const width = Math.min(190, viewportWidth - 24);
+  const below = viewportHeight - rect.bottom - 12;
   const above = rect.top - 12;
   const up = below < 248 && above > below;
   snoozePosition.value = {
-    left: `${Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))}px`,
+    left: `${Math.max(12, Math.min(rect.right - width, viewportWidth - width - 12))}px`,
     top: up ? "auto" : `${rect.bottom + 6}px`,
-    bottom: up ? `${window.innerHeight - rect.top + 6}px` : "auto",
+    bottom: up ? `${viewportHeight - rect.top + 6}px` : "auto",
     width: `${width}px`, maxHeight: `${Math.min(260, Math.max(38, (up ? above : below) - 6))}px`,
   };
 }
@@ -234,7 +240,9 @@ async function toggleSnooze(todo: TodoSummary, event: Event) {
   if (snoozingTodoId.value !== todo.id || !snoozePopup.value || disposed || !props.active) return;
   placeSnooze();
   if (!snoozingTodoId.value) return;
-  snoozePopup.value.showPopover();
+  try {
+    if (!snoozePopup.value.matches(":popover-open")) snoozePopup.value.showPopover();
+  } catch { /* 兼容非 popover 环境 */ }
   snoozePopup.value.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
 }
 

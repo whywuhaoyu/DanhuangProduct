@@ -38,10 +38,12 @@ const props = withDefaults(defineProps<{
   title: string;
   description: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean;
   busy?: boolean;
 }>(), {
   confirmLabel: "确认",
+  cancelLabel: "取消",
   danger: false,
   busy: false,
 });
@@ -61,7 +63,7 @@ onBeforeUnmount(() => previouslyFocused?.focus());
         </header>
         <div v-if="$slots.default" class="confirm-dialog-body"><slot /></div>
         <footer>
-          <button ref="cancelButton" class="button ghost" type="button" :disabled="busy" @click="cancel">取消</button>
+          <button ref="cancelButton" class="button ghost" type="button" :disabled="busy" @click="cancel">{{ cancelLabel }}</button>
           <button class="button" :class="danger ? 'danger' : 'primary'" type="button" :disabled="busy" @click="$emit('confirm')">{{ busy ? "处理中..." : confirmLabel }}</button>
         </footer>
       </section>

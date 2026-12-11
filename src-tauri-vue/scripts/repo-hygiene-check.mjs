@@ -42,6 +42,13 @@ for (const rel of files) {
 
   const ext = path.extname(rel).toLowerCase();
   const base = path.basename(rel).toLowerCase();
+  if (ext === ".woff2") {
+    const header = readFileSync(full).subarray(0, 4).toString("ascii");
+    if (header !== "wOF2") {
+      errors.push(`[INVALID WOFF2] ${rel} (magic=${JSON.stringify(header)})`);
+    }
+    continue;
+  }
   if (!TEXT_EXTENSIONS.has(ext) && !TEXT_EXTENSIONS.has(base)) continue;
 
   const buf = readFileSync(full);

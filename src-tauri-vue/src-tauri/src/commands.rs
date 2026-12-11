@@ -17,7 +17,7 @@ use serde_json::json;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{Manager, AppHandle, Emitter, State};
 
@@ -74,7 +74,7 @@ pub struct AppState {
     pet_data_revisions: Mutex<HashMap<String, u64>>,
     // request_id、冻结宠物、是否受自动说话开关约束；手动摸摸也必须展示后确认。
     pending_auto_talk: Mutex<Option<(String, String, bool)>>,
-    chat_cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    chat_cancel_flags: Mutex<HashMap<String, Arc<features::ChatCancelToken>>>,
 }
 
 struct RestoreGrant {
@@ -825,7 +825,7 @@ pub async fn send_chat_message_stream(
     }
     let req_id = prepared.client_request_id.clone();
     let stream_pet_id = prepared.pet_id.clone();
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::new(features::ChatCancelToken::default());
     if !req_id.is_empty() {
         if let Ok(mut flags) = state.chat_cancel_flags.lock() {
             flags.insert(req_id.clone(), cancel_flag.clone());
@@ -908,7 +908,7 @@ pub async fn send_chat_message_stream(
 pub fn cancel_chat_stream(state: State<'_, AppState>, request_id: String) -> CommandResult<bool> {
     if let Ok(flags) = state.chat_cancel_flags.lock() {
         if let Some(flag) = flags.get(&request_id) {
-            flag.store(true, Ordering::SeqCst);
+            flag.cancel();
             return Ok(true);
         }
     }

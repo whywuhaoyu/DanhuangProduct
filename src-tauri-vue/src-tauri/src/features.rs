@@ -16,10 +16,53 @@ use serde_json::{json, Value};
 use std::cmp::Reverse;
 use std::env;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::task::{Poll, Waker};
 use std::time::Duration;
 use url::Url;
 use uuid::Uuid;
+
+/// 支持即时唤醒的流式聊天取消令牌（零额外依赖）。
+#[derive(Default)]
+pub struct ChatCancelToken {
+    cancelled: AtomicBool,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl ChatCancelToken {
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.waker.lock() {
+            if let Some(waker) = guard.take() {
+                waker.wake();
+            }
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub async fn race<T, F: std::future::Future<Output = T>>(&self, fut: F) -> Option<T> {
+        let mut fut = std::pin::pin!(fut);
+        std::future::poll_fn(|cx| {
+            if self.is_cancelled() {
+                return Poll::Ready(None);
+            }
+            if let Ok(mut guard) = self.waker.lock() {
+                *guard = Some(cx.waker().clone());
+            }
+            if self.is_cancelled() {
+                return Poll::Ready(None);
+            }
+            match fut.as_mut().poll(cx) {
+                Poll::Ready(value) => Poll::Ready(Some(value)),
+                Poll::Pending => Poll::Pending,
+            }
+        })
+        .await
+    }
+}
 
 const PROVIDERS_FILE: &str = "danhuang-ai-providers.json";
 const TODOS_FILE: &str = "danhuang-todos.json";
@@ -577,7 +620,7 @@ pub(crate) async fn execute_chat_message_stream<F>(
     store: &RuntimeStore,
     state: &crate::commands::AppState,
     snapshot: &crate::ai_tools::RequestSnapshot,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<Arc<ChatCancelToken>>,
     mut on_delta: F,
 ) -> Result<PreparedChatMessage, String>
 where
@@ -1137,9 +1180,12 @@ pub(crate) fn reminder_candidates(store: &RuntimeStore, now: NaiveDateTime) -> R
         let todo = todo_from_value(item);
         if todo.status != "open" || !todo.deleted_at.is_empty() { continue; }
         let last_reminded = parse_local_datetime(&todo.last_reminded_at);
-        let due_ok = parse_effective_due(&todo).is_some_and(|due| due <= now);
+        let effective_due = parse_effective_due(&todo);
+        let due_ok = effective_due.is_some_and(|due| due <= now);
         let repeat_ok = if todo.remind_once {
-            last_reminded.is_none()
+            // 仅提醒一次：对当前生效时间（原定时或延后后的 snooze_until）最多触发一次，
+            // 这样点击“稍后提醒”或修改到点时间后仍会按新时间准时提醒，而不反复催促。
+            effective_due.is_some_and(|due| last_reminded.is_none_or(|last| last < due))
         } else {
             let gap = ChronoDuration::minutes(if todo.important_interval_minutes > 0 {
                 todo.important_interval_minutes.min(10080) as i64
@@ -1791,13 +1837,47 @@ pub(crate) fn parse_sse_delta(line: &str, api_format: &str) -> Option<(String, O
     Some((delta.to_string(), model))
 }
 
+fn drain_sse_lines<F>(
+    raw_buf: &mut Vec<u8>,
+    api_format: &str,
+    accumulated: &mut String,
+    response_model: &mut Option<String>,
+    on_delta: &mut F,
+    flush_tail: bool,
+) where
+    F: FnMut(&str),
+{
+    while let Some(pos) = raw_buf.iter().position(|&b| b == b'\n') {
+        let line_bytes: Vec<u8> = raw_buf.drain(..=pos).collect();
+        let line = String::from_utf8_lossy(&line_bytes);
+        if let Some((delta, model)) = parse_sse_delta(&line, api_format) {
+            if response_model.is_none() {
+                *response_model = model;
+            }
+            accumulated.push_str(&delta);
+            on_delta(&delta);
+        }
+    }
+    if flush_tail && !raw_buf.is_empty() {
+        let tail = String::from_utf8_lossy(raw_buf);
+        if let Some((delta, model)) = parse_sse_delta(&tail, api_format) {
+            if response_model.is_none() {
+                *response_model = model;
+            }
+            accumulated.push_str(&delta);
+            on_delta(&delta);
+        }
+        raw_buf.clear();
+    }
+}
+
 pub(crate) async fn call_frozen_provider_stream<F>(
     provider: &FrozenProvider,
     system: &str,
     prompt: &str,
     max_tokens: u64,
     timeout_seconds: f64,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<ChatCancelToken>,
     mut on_delta: F,
 ) -> Result<ProviderAnswer, String>
 where
@@ -1810,8 +1890,13 @@ where
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("stream".into(), json!(true));
     }
-    let mut response = client.post(endpoint).bearer_auth(&provider.key).json(&payload).send().await
-        .map_err(|_| "当前 AI 服务连接失败".to_string())?;
+    let Some(send_res) = cancel
+        .race(client.post(endpoint).bearer_auth(&provider.key).json(&payload).send())
+        .await
+    else {
+        return Err("已停止生成".into());
+    };
+    let mut response = send_res.map_err(|_| "当前 AI 服务连接失败".to_string())?;
     let status = response.status();
     if !status.is_success() {
         if is_dashscope_beijing_forbidden(status, response.url()) {
@@ -1826,50 +1911,56 @@ where
     let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
     if content_type.contains("application/json") {
-        let body = bounded_json(response).await?;
+        let Some(body_res) = cancel.race(bounded_json(response)).await else {
+            return Err("已停止生成".into());
+        };
+        let body = body_res?;
         let text = if provider.api_format == "responses" { extract_responses_text(&body) }
             else { body.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or_default().trim().to_string() };
         if text.is_empty() { return Err("AI 返回了空回复".into()); }
         on_delta(&text);
         return Ok(ProviderAnswer { text, response_model: body.get("model").and_then(Value::as_str).map(|s| s.chars().take(160).collect()) });
     }
-    let mut buffer = String::new();
+    let mut raw_buf: Vec<u8> = Vec::new();
     let mut accumulated = String::new();
     let mut response_model: Option<String> = None;
     let mut total_bytes: usize = 0;
     const MAX_STREAM_BYTES: usize = 2 * 1024 * 1024;
-    while let Some(chunk) = response.chunk().await.map_err(|_| "AI 流式回复中断".to_string())? {
-        if cancel.load(Ordering::SeqCst) {
+    loop {
+        let Some(chunk_res) = cancel.race(response.chunk()).await else {
             if accumulated.trim().is_empty() {
                 return Err("已停止生成".into());
             }
             break;
-        }
+        };
+        let Some(chunk) = chunk_res.map_err(|_| "AI 流式回复中断".to_string())? else {
+            break;
+        };
         total_bytes = total_bytes.saturating_add(chunk.len());
         if total_bytes > MAX_STREAM_BYTES {
             break;
         }
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(pos) = buffer.find('\n') {
-            let line = buffer[..pos].to_string();
-            buffer.drain(..=pos);
-            if let Some((delta, model)) = parse_sse_delta(&line, &provider.api_format) {
-                if response_model.is_none() { response_model = model; }
-                accumulated.push_str(&delta);
-                on_delta(&delta);
-            }
-        }
+        raw_buf.extend_from_slice(&chunk);
+        drain_sse_lines(
+            &mut raw_buf,
+            &provider.api_format,
+            &mut accumulated,
+            &mut response_model,
+            &mut on_delta,
+            false,
+        );
     }
-    if !buffer.trim().is_empty() {
-        if let Some((delta, model)) = parse_sse_delta(&buffer, &provider.api_format) {
-            if response_model.is_none() { response_model = model; }
-            accumulated.push_str(&delta);
-            on_delta(&delta);
-        }
-    }
+    drain_sse_lines(
+        &mut raw_buf,
+        &provider.api_format,
+        &mut accumulated,
+        &mut response_model,
+        &mut on_delta,
+        true,
+    );
     let final_text = accumulated.trim().to_string();
     if final_text.is_empty() {
-        return Err(if cancel.load(Ordering::SeqCst) { "已停止生成".into() } else { "AI 返回了空回复".into() });
+        return Err(if cancel.is_cancelled() { "已停止生成".into() } else { "AI 返回了空回复".into() });
     }
     Ok(ProviderAnswer { text: final_text, response_model })
 }
@@ -3747,15 +3838,53 @@ mod reminder_migration_tests {
     }
 
     #[test]
-    fn reminder_once_suppresses_repeat_nag_while_default_zero_keeps_cooling() {
+    fn reminder_once_suppresses_repeat_nag_while_allowing_snooze_and_reschedule() {
         let store = fixture();
         store.write_value(TODOS_FILE, &json!({"items":[
             {"id":"once-unfired","due_at":"2026-10-30T09:00","status":"open","remind_once":true,"important_interval_minutes":0},
-            {"id":"once-fired","due_at":"2026-10-30T09:00","last_reminded_at":"2026-10-30T09:01","status":"open","remind_once":true,"important_interval_minutes":0}
+            {"id":"once-fired","due_at":"2026-10-30T09:00","last_reminded_at":"2026-10-30T09:01","status":"open","remind_once":true,"important_interval_minutes":0},
+            {"id":"once-snoozed-due","due_at":"2026-10-30T09:00","last_reminded_at":"2026-10-30T09:01","snooze_until":"2026-10-30T09:11","status":"open","remind_once":true,"important_interval_minutes":0},
+            {"id":"once-snoozed-fired","due_at":"2026-10-30T09:00","last_reminded_at":"2026-10-30T09:12","snooze_until":"2026-10-30T09:11","status":"open","remind_once":true,"important_interval_minutes":0},
+            {"id":"once-rescheduled","due_at":"2026-10-30T11:00","last_reminded_at":"2026-10-30T09:01","status":"open","remind_once":true,"important_interval_minutes":0}
         ]})).unwrap();
         let eligible: Vec<String> = reminder_candidates(&store, at("2026-10-30T12:00"))
             .unwrap().into_iter().filter(|x| x.eligible).map(|x| x.todo.id).collect();
-        assert_eq!(eligible, vec!["once-unfired".to_string()]);
+        assert_eq!(eligible, vec!["once-unfired".to_string(), "once-snoozed-due".to_string(), "once-rescheduled".to_string()]);
+    }
+
+    #[test]
+    fn sse_byte_framing_preserves_split_chinese_utf8_and_cancel_token_wakes_immediately() {
+        let full_line = "data: {\"model\":\"deepseek-chat\",\"choices\":[{\"delta\":{\"content\":\"蛋黄陪着你\"}}]}\n";
+        let bytes = full_line.as_bytes();
+        // 故意在中文“蛋”的 3 字节 UTF-8 序列中间切开分片
+        let han_offset = full_line.find("蛋").unwrap();
+        let split_at = han_offset + 1;
+        let mut raw_buf = Vec::new();
+        let mut accumulated = String::new();
+        let mut model = None;
+        let mut chunks_seen = Vec::new();
+        let mut push_delta = |d: &str| chunks_seen.push(d.to_string());
+
+        raw_buf.extend_from_slice(&bytes[..split_at]);
+        drain_sse_lines(&mut raw_buf, "chat_completions", &mut accumulated, &mut model, &mut push_delta, false);
+        assert!(accumulated.is_empty());
+        raw_buf.extend_from_slice(&bytes[split_at..]);
+        drain_sse_lines(&mut raw_buf, "chat_completions", &mut accumulated, &mut model, &mut push_delta, true);
+        assert_eq!(accumulated, "蛋黄陪着你");
+        assert!(!accumulated.contains('\u{FFFD}'));
+        assert_eq!(model.as_deref(), Some("deepseek-chat"));
+
+        // 验证 ChatCancelToken 能在等待期间瞬时打断阻塞 Future
+        let token = Arc::new(ChatCancelToken::default());
+        let trigger = token.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(25));
+            trigger.cancel();
+        });
+        let started = std::time::Instant::now();
+        let outcome = tauri::async_runtime::block_on(token.race(std::future::pending::<()>()));
+        assert!(outcome.is_none());
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

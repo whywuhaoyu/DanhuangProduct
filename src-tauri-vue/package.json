@@ -2,11 +2,12 @@
   "name": "danhuang-desktop-pet-tauri-vue",
   "private": true,
   "version": "0.1.5",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "node scripts/personal-build.cjs vite-dev",
     "type-check": "vue-tsc --noEmit",
-    "test": "node tests/settings-patch.test.mjs && node tests/story-markdown.test.mjs && node tests/companion-policy.test.mjs",
+    "test": "node tests/settings-patch.test.mjs && node tests/story-markdown.test.mjs && node tests/companion-policy.test.mjs && node tests/viewport-zoom.test.mjs",
     "check:hygiene": "node scripts/repo-hygiene-check.mjs",
     "build": "npm run type-check && node scripts/personal-build.cjs vite-build",
     "preview": "node scripts/personal-build.cjs vite-preview",

@@ -1276,6 +1276,15 @@ async fn generate_local(store: &RuntimeStore, input: &GenerationInput) -> Result
 }
 
 async fn run_openai_compatible_image(store: &RuntimeStore, input: &GenerationInput, key: &str) -> Result<Vec<u8>, String> {
+    let ref_bytes = if let Some(ref_id) = input.reference_id.as_deref() {
+        Some(read_image(&read_candidate(store, ref_id, &input.pet_id, "reference")?)?)
+    } else {
+        None
+    };
+    run_openai_compatible_image_with_bytes(input, key, ref_bytes).await
+}
+
+async fn run_openai_compatible_image_with_bytes(input: &GenerationInput, key: &str, reference_bytes: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
     let base_raw = input
         .cloud_base_url
         .as_deref()
@@ -1285,8 +1294,7 @@ async fn run_openai_compatible_image(store: &RuntimeStore, input: &GenerationInp
     let base = validate_cloud_base_url(base_raw)?;
     let http = client(false)?;
     let size = format!("{}x{}", input.width, input.height);
-    let response = if let Some(ref_id) = input.reference_id.as_deref() {
-        let bytes = read_image(&read_candidate(store, ref_id, &input.pet_id, "reference")?)?;
+    let response = if let Some(bytes) = reference_bytes {
         let part = reqwest::multipart::Part::bytes(bytes)
             .file_name("reference.png")
             .mime_str("image/png")
@@ -1343,14 +1351,22 @@ async fn run_openai_compatible_image(store: &RuntimeStore, input: &GenerationInp
 }
 
 async fn run_gemini_image(store: &RuntimeStore, input: &GenerationInput, key: &str) -> Result<Vec<u8>, String> {
+    let ref_bytes = if let Some(ref_id) = input.reference_id.as_deref() {
+        Some(read_image(&read_candidate(store, ref_id, &input.pet_id, "reference")?)?)
+    } else {
+        None
+    };
+    run_gemini_image_with_bytes(input, key, ref_bytes).await
+}
+
+async fn run_gemini_image_with_bytes(input: &GenerationInput, key: &str, reference_bytes: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
     let model = input.model.trim().trim_start_matches("models/");
     if model.is_empty() || model.contains(['/', '\\', '?', '#', ' ']) {
         return Err("请输入有效的 Gemini 图像模型名称".to_string());
     }
     let http = client(false)?;
     let mut parts = vec![json!({ "text": input.prompt })];
-    if let Some(ref_id) = input.reference_id.as_deref() {
-        let bytes = read_image(&read_candidate(store, ref_id, &input.pet_id, "reference")?)?;
+    if let Some(bytes) = reference_bytes {
         parts.push(json!({
             "inlineData": {
                 "mimeType": "image/png",
@@ -1577,14 +1593,19 @@ pub async fn probe_cloud_capability(app: AppHandle, state: State<'_, AppState>, 
     } else {
         "Draw one orange circle in the centre of a solid cyan background. Simple pixel art, no text."
     };
+    let synthetic_reference_bytes = if editing {
+        let reference = RgbaImage::from_fn(256, 256, |x, y| {
+            let (dx, dy) = (x as i32 - 128, y as i32 - 128);
+            image::Rgba(if dx * dx + dy * dy <= 64 * 64 { [239, 146, 48, 255] } else { [0, 210, 218, 255] })
+        });
+        Some(png_bytes(&reference)?)
+    } else {
+        None
+    };
     let bytes = if preferences.provider == "modelscope" {
         let mut body = json!({"model": model, "size":"512x512", "steps":20, "prompt": prompt_text});
-        if editing {
-            let reference = RgbaImage::from_fn(256, 256, |x, y| {
-                let (dx, dy) = (x as i32 - 128, y as i32 - 128);
-                image::Rgba(if dx * dx + dy * dy <= 64 * 64 { [239, 146, 48, 255] } else { [0, 210, 218, 255] })
-            });
-            body["image_url"] = json!([format!("data:image/png;base64,{}", BASE64.encode(png_bytes(&reference)?))]);
+        if let Some(ref ref_bytes) = synthetic_reference_bytes {
+            body["image_url"] = json!([format!("data:image/png;base64,{}", BASE64.encode(ref_bytes))]);
         }
         let scope = if editing { "diagnostic:reference-edit" } else { "diagnostic:text-to-image" };
         let fingerprint = cloud_fingerprint(&key, scope, &body)?;
@@ -1613,9 +1634,9 @@ pub async fn probe_cloud_capability(app: AppHandle, state: State<'_, AppState>, 
             grid_rows: None,
         };
         if preferences.provider == "gemini" {
-            run_gemini_image(&store, &probe_input, &key).await?
+            run_gemini_image_with_bytes(&probe_input, &key, synthetic_reference_bytes).await?
         } else {
-            run_openai_compatible_image(&store, &probe_input, &key).await?
+            run_openai_compatible_image_with_bytes(&probe_input, &key, synthetic_reference_bytes).await?
         }
     };
     let image = decode(&bytes)?;
@@ -1626,8 +1647,13 @@ pub async fn probe_cloud_capability(app: AppHandle, state: State<'_, AppState>, 
         return Err("图像服务设置已经改变，请按新设置重新检查".into());
     }
     let capability = if editing { "参考图编辑请求" } else { "文生图请求" };
+    let provider_label = match preferences.provider.as_str() {
+        "gemini" => "Gemini 图像服务",
+        "openai_compatible" => "OpenAI 兼容图像服务",
+        _ => "魔搭",
+    };
     Ok(CloudCapabilityResult {
-        message: format!("魔搭{capability}完成，返回可读取的 {}×{} 测试图。此次验证只覆盖合成样例。", image.width(), image.height()),
+        message: format!("{provider_label}{capability}完成，返回可读取的 {}×{} 测试图。此次验证只覆盖合成样例。", image.width(), image.height()),
     })
 }
 
@@ -1668,9 +1694,19 @@ pub fn preview_generated_material(
         let source_hash: [u8; 32] = Sha256::digest(&bytes).into();
         let mut warnings = Vec::new();
         let source = if remove_cyan_background && !normalize {
-            // 仅去青色时保持原尺寸与位置；动作规范化的去色由共用流程处理。
+            // 仅去青色时保持原尺寸与位置，并应用 HSV 联合去背与青边溢色中和。
             let mut image = decode(&bytes)?;
-            materials_tools::remove_connected_cyan_background(&mut image)?;
+            materials_tools::remove_chroma_key_background(
+                &mut image,
+                &materials_tools::ChromaKeyOptions {
+                    enabled: true,
+                    tolerance: 0.28,
+                    despill: true,
+                    feather: true,
+                    clear_enclosed_holes: false,
+                    target_rgb: None,
+                },
+            )?;
             warnings.push(materials_tools::CYAN_REVIEW_WARNING.to_string());
             let prepared = save_candidate(&store, &pet_id, "prepared", "prepared", &image, Some(target.clone()))?;
             read_candidate(&store, &prepared.id, &pet_id, "prepared")?

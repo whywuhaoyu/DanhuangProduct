@@ -344,18 +344,12 @@ mod tests {
         }
     }
 
-    fn root() -> PathBuf {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target/lifecycle-tests")
-            .join(Uuid::new_v4().simple().to_string());
-        fs::create_dir_all(&root).unwrap();
-        root
-    }
-
     #[test]
     fn lock_is_per_directory_released_on_drop_and_alias_wakes_owner() {
-        let a = root();
-        let b = root();
+        let a_store = RuntimeStore::temp_test("lifecycle-a");
+        let b_store = RuntimeStore::temp_test("lifecycle-b");
+        let a = a_store.root().to_path_buf();
+        let b = b_store.root().to_path_buf();
         let first = acquire(&a).unwrap().unwrap();
         assert!(acquire(&a.join(".")).unwrap().is_none());
         assert!(Uuid::parse_str(fs::read_to_string(a.join(WAKE_FILE)).unwrap().trim()).is_ok());
@@ -366,9 +360,36 @@ mod tests {
         assert!(a.join(LOCK_FILE).exists());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_named_event_wakes_waiter_immediately() {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+        let store = RuntimeStore::temp_test("lifecycle-event");
+        let dir = store.root().to_path_buf();
+        let first = acquire(&dir).unwrap().unwrap();
+        let name = wake_event_name(&dir);
+        let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+        assert!(!handle.is_null(), "应能创建 Win32 Named Event");
+        let raw_handle = handle as usize;
+        let waiter = thread::spawn(move || unsafe {
+            WaitForSingleObject(raw_handle as windows_sys::Win32::Foundation::HANDLE, 3000)
+        });
+        thread::sleep(Duration::from_millis(20));
+        let started = Instant::now();
+        assert!(acquire(&dir).unwrap().is_none());
+        let wait_result = waiter.join().unwrap();
+        let elapsed = started.elapsed();
+        unsafe { let _ = CloseHandle(handle); }
+        drop(first);
+        assert_eq!(wait_result, WAIT_OBJECT_0);
+        assert!(elapsed < Duration::from_secs(1), "Named Event 应在 1 秒内瞬时唤醒，实际耗时 {elapsed:?}");
+    }
+
     #[test]
     fn flush_tail_before_switch_and_exit_is_attributed_once() {
-        let store = RuntimeStore::for_test(root());
+        let store = RuntimeStore::temp_test("lifecycle-clock");
         store.write_value("pet-family.json", &json!({"current_pet_id":"pet-a","pets":[{"id":"pet-a","status":"draft"},{"id":"pet-b","status":"draft"}]})).unwrap();
         store
             .write_value(

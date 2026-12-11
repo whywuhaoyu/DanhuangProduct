@@ -17,4 +17,4 @@
 
 ## 变更说明
 
-- 已移除早期体积约 18.00 MiB 且缺少完整随附许可文本的 `Alibaba-PuHuiTi-*.ttf`，替换为 SIL OFL 1.1 开源子集化 `NotoSansSC-*.woff2`（单文件约 1.4 MB）并与 Windows 系统字体栈并行集成。
+- 已移除早期体积约 18.00 MiB 且缺少完整随附许可文本的 `Alibaba-PuHuiTi-*.ttf`，替换为 SIL OFL 1.1 开源子集化真 WOFF2 `NotoSansSC-*.woff2`（单文件约 0.7 MB）并与 Windows 系统字体栈并行集成。

@@ -1052,8 +1052,9 @@ fn validate_action_strip(
         ));
     }
     let frames = width / CELL_WIDTH;
-    if frames > 8 {
-        return Err("动作条最多支持 8 帧".to_string());
+    let max_frames = if expected_frames.is_some() { 8 } else { 16 };
+    if frames > max_frames {
+        return Err(format!("动作条最多支持 {max_frames} 帧"));
     }
     if let Some(expected) = expected_frames {
         if frames != expected {

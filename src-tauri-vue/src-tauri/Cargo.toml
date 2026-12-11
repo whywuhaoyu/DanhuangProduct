@@ -1,8 +1,9 @@
 [package]
 name = "danhuang-desktop-pet-tauri-vue"
 version = "0.1.5"
-description = "Danhuang desktop pet frontend product spike"
-authors = ["DanhuangProduct"]
+description = "Danhuang desktop pet (Vue 3 + Tauri 2 + Rust)"
+license = "GPL-3.0-only"
+authors = ["whywuhaoyu"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

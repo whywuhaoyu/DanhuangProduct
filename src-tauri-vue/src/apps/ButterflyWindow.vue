@@ -6,7 +6,8 @@ import butterflyStrip from "../assets/butterfly-strip.webp";
 import { isTauri } from "../api/runtime";
 
 const BUTTERFLY_SIZE = 96;
-const direction = ref("right");
+const initialDirection = new URLSearchParams(window.location.search).get("dir") === "left" ? "left" : "right";
+const direction = ref(initialDirection);
 const appWindow = isTauri() ? getCurrentWindow() : null;
 const unlisteners: UnlistenFn[] = [];
 let pendingPosition: PhysicalPosition | null = null;

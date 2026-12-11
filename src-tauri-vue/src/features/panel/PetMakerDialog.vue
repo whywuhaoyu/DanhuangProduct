@@ -43,6 +43,18 @@ const emit = defineEmits<{
 const studioMode = ref<"ai" | "manual">("ai");
 const manualImportOpen = ref(false);
 const manualActionId = ref("idle");
+const customManualActionId = ref("custom:" + crypto.randomUUID().slice(0, 8));
+const manualActionOptions = computed(() => [
+  ...basics.value.map(b => ({ id: b.id, label: `${b.label}（${b.frames} 帧）` })),
+  { id: customManualActionId.value, label: "自定义扩展动作" },
+]);
+function handleManualImportChanged() {
+  if (manualActionId.value === customManualActionId.value) {
+    customManualActionId.value = "custom:" + crypto.randomUUID().slice(0, 8);
+    manualActionId.value = customManualActionId.value;
+  }
+  emit("changed");
+}
 
 const creating = ref(!props.pet);
 const selectedPet = ref<PetSummary | null>(props.pet);
@@ -409,6 +421,7 @@ async function choosePhoto() {
   activity.value = "photo-select";
   error.value = "";
   message.value = "";
+  const existedBefore = Boolean(createdPet.value);
   try {
     const pet = await ensurePet();
     const selected = await materialToolsApi.select({ pet_id: pet.id, kind: "reference" });
@@ -416,12 +429,23 @@ async function choosePhoto() {
       if (selected.length) void materialToolsApi.discard(selected.map(item => item.ticket_id)).catch(() => undefined);
       return;
     }
+    if (!selected.length) {
+      // 用户取消了文件选择且草稿是本次临时创建的：自动回收空草稿，避免残留“新朋友”僵尸条目。
+      if (!existedBefore && createdPet.value) {
+        const draftId = createdPet.value.id;
+        createdPet.value = null;
+        emit("selectedPetChanged", null);
+        await runtimeApi.discardPetDraft(draftId).catch(() => undefined);
+        emit("changed");
+      }
+      return;
+    }
     if (photoCandidates.value.length) {
       void materialToolsApi.discard(photoCandidates.value.map(item => item.ticket_id)).catch(() => undefined);
     }
     photoCandidates.value = selected;
     selectedPhoto.value = selected[0]?.ticket_id || "";
-    if (selected.length) message.value = "已选参考图，可随时更换或确认使用。";
+    message.value = "已选参考图，可随时更换或确认使用。";
   } catch (reason) {
     if (alive) reportError(reason, "照片选择失败，请检查文件格式后重试。");
   } finally {
@@ -904,7 +928,7 @@ onBeforeUnmount(() => {
                 variant="stitch"
                 label="目标动作槽位"
                 v-model="manualActionId"
-                :options="[...basics.map(b => ({ id: b.id, label: `${b.label}（${b.frames} 帧）` })), { id: 'custom:' + Date.now(), label: '自定义扩展动作' }]"
+                :options="manualActionOptions"
               />
             </div>
             <button class="pet-maker-button primary" type="button" @click="manualImportOpen = true">
@@ -1150,7 +1174,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog v-if="pendingHistory" title="切换到已有制作记录？" description="当前未提交输入将被该记录替换，已有候选不丢失。" confirm-label="切换记录" @cancel="pendingHistory = ''" @confirm="applyHistory(pendingHistory)" />
     <ConfirmDialog v-if="pendingModeSwitch !== null" title="切换制作模式？" description="当前已有规划或生成中的任务记录仍保存在历史中，稍后可随时恢复。" confirm-label="确认切换" @cancel="pendingModeSwitch = null" @confirm="applySwitchMode(pendingModeSwitch!)" />
     <AiSettingsDialog v-if="settingsOpen" :initial-tab="settingsTab" @close="closeSettings" @changed="settingsChanged" @busy-changed="settingsBusy = $event" @dirty-changed="settingsDirty = $event" />
-    <ActionImportDialog v-if="manualImportOpen && activePet" :pet-id="activePet.id" :action-id="manualActionId" :action-label="basics.find(b => b.id === manualActionId)?.label || '自定义动作'" @close="manualImportOpen = false" @changed="emit('changed')" />
+    <ActionImportDialog v-if="manualImportOpen && activePet" :pet-id="activePet.id" :action-id="manualActionId" :action-label="basics.find(b => b.id === manualActionId)?.label || '自定义动作'" @close="manualImportOpen = false" @changed="handleManualImportChanged" />
   </div>
 </template>
 

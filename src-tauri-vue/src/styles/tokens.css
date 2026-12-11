@@ -69,6 +69,38 @@ body > .modal-backdrop.stitch-ui > .modal-dialog {
   border: 1px solid var(--dn-line);
 }
 
+body > .modal-backdrop.stitch-ui .modal-dialog-header {
+  min-height: 64px;
+  padding: 16px 24px;
+}
+
+body > .modal-backdrop.stitch-ui .modal-dialog-header h2,
+body > .modal-backdrop.stitch-ui > .confirm-dialog h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 30px;
+}
+
+body > .modal-backdrop.stitch-ui .modal-dialog-header p,
+body > .modal-backdrop.stitch-ui > .confirm-dialog p {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+body > .modal-backdrop.stitch-ui :is(.modal-dialog-header, .confirm-dialog > header) > .icon-button {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: var(--dn-radius-md);
+}
+
+body > .modal-backdrop.stitch-ui .modal-dialog-footer {
+  padding: 8px 24px;
+  min-height: 56px;
+}
+
 body > .modal-backdrop.stitch-ui > .confirm-dialog {
   border-radius: var(--dn-radius-lg);
   max-width: 448px;
@@ -79,9 +111,12 @@ body > .modal-backdrop.stitch-ui > .confirm-dialog {
 }
 
 body > .modal-backdrop.stitch-ui .button {
+  height: 38px;
   min-height: 38px;
   border-radius: var(--dn-radius-md);
   padding: 0 16px;
+  font-size: 14px;
+  line-height: 22px;
   font-family: var(--dn-font);
 }
 

@@ -269,21 +269,6 @@ pub(crate) fn remove_chroma_key_background(
     Ok(())
 }
 
-// 兼容既有接口：与画面边缘四连通的青色背景移除 + 边缘温和去溢色，不误删主体内部独立像素。
-pub(crate) fn remove_connected_cyan_background(image: &mut RgbaImage) -> Result<(), String> {
-    remove_chroma_key_background(
-        image,
-        &ChromaKeyOptions {
-            enabled: true,
-            tolerance: 0.22,
-            despill: true,
-            feather: false,
-            clear_enclosed_holes: false,
-            target_rgb: None,
-        },
-    )
-}
-
 #[derive(Clone, Serialize)]
 pub struct MaterialCandidate {
     pub ticket_id: String,
@@ -679,7 +664,7 @@ fn frame_metrics(image: &RgbaImage, inspect_components: bool) -> FrameMetrics {
 }
 
 fn strip_metrics(image: &RgbaImage, row: usize, count: usize) -> Option<Vec<FrameMetrics>> {
-    if !(1..=8).contains(&count) || image.width() < (CELL_WIDTH * count) as u32
+    if !(1..=16).contains(&count) || image.width() < (CELL_WIDTH * count) as u32
         || image.height() < (CELL_HEIGHT * (row + 1)) as u32 { return None; }
     Some((0..count).map(|index| {
         frame_metrics(&imageops::crop_imm(image, (index * CELL_WIDTH) as u32,
@@ -1444,8 +1429,9 @@ fn contact_sheet(store: &RuntimeStore, pet_id: &str) -> Result<(ContactSheet, Rg
             continue;
         }
         let mut frames = Vec::new();
-        let mut row = RgbaImage::new(CELL_WIDTH as u32 * 8, CELL_HEIGHT as u32);
-        for index in 0..action.frame_count.min(8) {
+        let row_frames = action.frame_count.min(16);
+        let mut row = RgbaImage::new(CELL_WIDTH as u32 * row_frames.max(8) as u32, CELL_HEIGHT as u32);
+        for index in 0..row_frames {
             let frame = imageops::crop_imm(
                 image,
                 index as u32 * CELL_WIDTH as u32,
@@ -1485,8 +1471,9 @@ fn contact_sheet(store: &RuntimeStore, pet_id: &str) -> Result<(ContactSheet, Rg
         let all: Vec<_> = basic_metrics.into_values().flatten().collect();
         if let Some(warning) = basic_area_warning(&all) { warnings.push(warning); }
     }
+    let canvas_width = rows.iter().map(|row| row.width()).max().unwrap_or(CELL_WIDTH as u32 * 8);
     let mut canvas = RgbaImage::new(
-        CELL_WIDTH as u32 * 8,
+        canvas_width,
         CELL_HEIGHT as u32 * rows.len() as u32,
     );
     for (index, row) in rows.iter().enumerate() {
@@ -2152,5 +2139,42 @@ mod tests {
         let prepared = ticket.prepared.as_ref().unwrap();
         let (_, _, bw, bh) = alpha_bbox(&imageops::crop_imm(prepared, 0, 0, 192, 208).to_image()).unwrap();
         assert!(bw > 40 && bh > 50, "小角色图应被等比放大对齐体量而非缩成 30x40");
+    }
+
+    #[test]
+    fn twelve_frame_extension_action_normalizes_and_commits_cleanly() {
+        let store = fixture();
+        let strip_path = store.root().join("ext-12-frames.png");
+        let mut img = RgbaImage::from_pixel(12 * 64, 64, image::Rgba([0, 0, 0, 0]));
+        for cell in 0..12_u32 {
+            for y in 16..52 {
+                for x in (cell * 64 + 16)..(cell * 64 + 48) {
+                    img.put_pixel(x, y, image::Rgba([220, 150 + (cell as u8 * 4), 80, 255]));
+                }
+            }
+        }
+        img.save(&strip_path).unwrap();
+        let candidates = prepare(&store, request("action", Some("custom:dance12")), vec![strip_path]).unwrap();
+        let tid = candidates[0].ticket_id.clone();
+        {
+            let mut reg = tickets().lock().unwrap();
+            let ticket = reg.get_mut(&tid).unwrap();
+            let preview = normalize_with_options(&store, ticket, 1, 12, false, &ActionNormalizeOptions::default()).unwrap();
+            assert_eq!(preview.candidate.frames, 12);
+            assert_eq!(preview.candidate.width, CELL_WIDTH as u32 * 12);
+        }
+        let result = commit(&store, vec![tid], true).unwrap();
+        let failure_msgs: Vec<&str> = result.failures.iter().map(|f| f.message.as_str()).collect();
+        assert!(failure_msgs.is_empty(), "12帧扩展动作应能正常提交: {failure_msgs:?}");
+        assert_eq!(result.imported.len(), 1);
+        assert_eq!(result.imported[0].width, CELL_WIDTH as u32 * 12);
+        assert_eq!(result.imported[0].height, CELL_HEIGHT as u32);
+        let manifest = store.manifest(Some("qa-pet")).unwrap();
+        let action = manifest.actions.iter().find(|a| a.id == "custom:dance12").unwrap();
+        assert_eq!(action.frame_count, 12);
+        let (sheet, canvas) = contact_sheet(&store, "qa-pet").unwrap();
+        assert_eq!(sheet.groups.len(), 1);
+        assert_eq!(sheet.groups[0].frames.len(), 12);
+        assert_eq!(canvas.width(), CELL_WIDTH as u32 * 12);
     }
 }

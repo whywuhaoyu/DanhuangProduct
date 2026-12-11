@@ -16,12 +16,12 @@ const candidates = ref<{ summary: StoryCandidate | null; role: StoryCandidate | 
 const activeCandidate = computed(() => candidates.value[tab.value]);
 const preview = ref<StoryGenerationPreview | null>(null); const confirmStep = ref(0);
 let requestKind: "summary" | "role" = "summary"; let mounted = true;
-const dirty = computed(() => Boolean(workspace.value && (
+const contentDirty = computed(() => Boolean(workspace.value && (
   summary.value !== workspace.value.prompt_summary
   || role.value !== workspace.value.role_prompt
-  || candidates.value.summary !== null
-  || candidates.value.role !== null
 )));
+const hasPendingCandidate = computed(() => candidates.value.summary !== null || candidates.value.role !== null);
+const dirty = computed(() => contentDirty.value || hasPendingCandidate.value);
 watch(dirty, value => emit("dirtyChanged", value), { immediate: true });
 watch([busy, loading], ([a,b]) => emit("busyChanged", a || b), { immediate: true });
 async function load() {
@@ -32,7 +32,7 @@ async function load() {
 }
 function close() { if (busy.value) return; if (dirty.value) discard.value = true; else emit("close"); }
 async function save() {
-  if (!workspace.value || busy.value || !dirty.value) return;
+  if (!workspace.value || busy.value || !contentDirty.value) return;
   busy.value = true; error.value = "";
   try { await storyToolsApi.save(petId, workspace.value.revision, summary.value, role.value, source.value); if (mounted) { emit("saved"); emit("close"); } }
   catch (reason) { if (mounted) error.value = toUserFacingError(reason, "摘要没有保存，请重试"); }
@@ -95,7 +95,7 @@ onBeforeUnmount(() => { mounted = false; const pending = preview.value; if (pend
       <section v-if="activeCandidate" class="story-context-candidate"><strong>{{ tab === 'summary' ? '摘要候选' : '角色候选' }} · {{ activeCandidate.source === 'ai' ? 'AI整理' : '本地整理' }}</strong><textarea :value="activeCandidate.text" readonly rows="5" aria-label="候选正文" /><div><button class="button ghost" type="button" @click="dismissCandidate">舍弃候选</button><button class="button primary" type="button" @click="adopt">采用并填入草稿</button></div></section>
     </div>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}<button v-if="!workspace" class="button ghost" type="button" @click="load">重新读取</button></p>
-    <template #footer><span role="status">{{ busy ? '处理中…' : dirty ? '有未保存修改' : '没有未保存修改' }}</span><div class="story-tool-footer"><button class="button ghost" type="button" :disabled="busy" @click="close">取消</button><button class="button primary" type="button" :disabled="busy || !dirty" @click="save">保存</button></div></template>
+    <template #footer><span role="status">{{ busy ? '处理中…' : contentDirty ? '有未保存修改' : hasPendingCandidate ? '有未采用的候选，请先采用或舍弃' : '没有未保存修改' }}</span><div class="story-tool-footer"><button class="button ghost" type="button" :disabled="busy" @click="close">取消</button><button class="button primary" type="button" :disabled="busy || !contentDirty" @click="save">保存</button></div></template>
   </ModalDialog>
   <ConfirmDialog v-if="discard" title="放弃摘要修改？" description="当前摘要和角色提示词的修改尚未保存。" confirm-label="放弃并关闭" @cancel="discard = false" @confirm="emit('close')" />
   <ConfirmDialog v-if="preview" :title="confirmStep === 1 ? '核对发送范围' : '确认向当前AI发送故事文字？'" :description="`${petName}：${preview.scope} 共${preview.story_count}条、约${preview.character_count}字。服务：${preview.provider_name}，模型：${preview.model}。${confirmStep === 2 ? '发送后由当前服务处理，继续会发出真实请求。' : '此步骤只确认范围，尚未发送。'}`" :confirm-label="confirmStep === 1 ? '范围正确，继续' : '确认发送并整理'" :busy="busy" @cancel="cancelGeneration" @confirm="confirmGeneration" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Check, ChevronDown } from "@lucide/vue";
+import { rectInBodyCoords } from "../utils/viewportZoom";
 
 const props = withDefaults(defineProps<{
   modelValue?: string;
@@ -44,16 +45,16 @@ function close(restore = false) {
 
 function place() {
   if (!opened.value || !root.value || !popup.value) return;
-  const rect = root.value.getBoundingClientRect();
-  const width = Math.min(Math.max(rect.width, 180), window.innerWidth - 24);
-  const below = window.innerHeight - rect.bottom - 12;
+  const { rect, viewportWidth, viewportHeight } = rectInBodyCoords(root.value);
+  const width = Math.min(Math.max(rect.width, 180), viewportWidth - 24);
+  const below = viewportHeight - rect.bottom - 12;
   const above = rect.top - 12;
   const up = below < 180 && above > below;
   const height = Math.min(280, Math.max(60, up ? above : below));
   position.value = {
-    left: `${Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))}px`,
+    left: `${Math.max(12, Math.min(rect.left, viewportWidth - width - 12))}px`,
     top: up ? "auto" : `${rect.bottom + 4}px`,
-    bottom: up ? `${window.innerHeight - rect.top + 4}px` : "auto",
+    bottom: up ? `${viewportHeight - rect.top + 4}px` : "auto",
     width: `${width}px`,
     maxHeight: `${height}px`,
   };

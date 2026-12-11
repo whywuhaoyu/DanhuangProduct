@@ -275,7 +275,7 @@ onBeforeUnmount(() => { disposed = true; window.clearTimeout(keywordTimer); revi
       <div v-if="(loading && tab !== 'memory') || (petsLoading && !archives.length)" class="recall-state" role="status">正在读取记录…</div>
       <div v-else-if="!selectedId && !petsError" class="recall-state"><BookOpen :size="24" /><strong>还没有陪伴档案</strong><span>创建宠物后，聊天和故事会留在这里。</span></div>
       <template v-else-if="tab === 'messages' && history?.pet_id === selectedId">
-        <div v-if="!history.messages.length" class="recall-state"><MessageCircle :size="24" /><strong>{{ start || end ? '这段时间没有对话' : '还没有聊天记录' }}</strong><button v-if="start || end" class="recall-button" type="button" @click="applyRange(true)">查看全部日期</button><span v-else>和它说过的话会保存在这里。</span></div>
+        <div v-if="!history.messages.length" class="recall-state"><MessageCircle :size="24" /><strong>{{ chatKeyword.trim() ? '没有匹配的对话记录' : start || end ? '这段时间没有对话' : '还没有聊天记录' }}</strong><button v-if="chatKeyword.trim()" class="recall-button" type="button" @click="clearKeyword">清除搜索词</button><button v-else-if="start || end" class="recall-button" type="button" @click="applyRange(true)">查看全部日期</button><span v-else>和它说过的话会保存在这里。</span></div>
         <div v-else class="recall-messages">
           <template v-for="(message, index) in history.messages" :key="message.id">
             <p v-if="index === 0 || dateLabel(message.time) !== dateLabel(history.messages[index - 1].time)" class="recall-day">{{ dateLabel(message.time) }}</p>
@@ -288,7 +288,7 @@ onBeforeUnmount(() => { disposed = true; window.clearTimeout(keywordTimer); revi
       </template>
       <template v-else-if="tab === 'stories' && !error">
         <div v-if="!stories.length" class="recall-state"><BookOpen :size="24" /><strong>还没有故事</strong><span>从管理故事入口记下你们的日常。</span></div>
-        <div v-else class="recall-story-list"><button v-for="story in stories" :key="story.id" type="button" @click="reading = story"><div><strong>{{ story.title }}</strong><p>{{ story.summary || story.content }}</p><time>{{ dateLabel(story.updated_at) }}<span v-if="story.image_count"> · {{ story.image_count }} 张图片</span></time></div><ChevronRight :size="16" /></button></div>
+        <div v-else class="recall-story-list"><button v-for="story in stories" :key="story.id" type="button" @click="reading = story"><div><strong>{{ story.title.trim() || '未命名手记' }}</strong><p>{{ story.summary || story.content }}</p><time>{{ dateLabel(story.updated_at) }}<span v-if="story.image_count"> · {{ story.image_count }} 张图片</span></time></div><ChevronRight :size="16" /></button></div>
       </template>
       <MemoryWorkspace v-else-if="tab === 'memory' && selectedId" ref="memoryView" :pet-id="selectedId" :pet-name="petName" :active="active" :archive-detail="detail" @dirty-changed="memoryDirtyChanged" @busy-changed="memoryBusyChanged" />
     </div>

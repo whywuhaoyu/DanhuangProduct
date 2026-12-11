@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Check, ChevronDown, Search, X } from "@lucide/vue";
 import PetBrandAvatar from "../../components/PetBrandAvatar.vue";
+import { rectInBodyCoords } from "../../utils/viewportZoom";
 import type { PetSummary } from "../../types/runtime";
 import "./pet-picker.css";
 
@@ -26,22 +27,26 @@ const filtered = computed(() => {
   });
 });
 function close(restore = false) {
-  if (popup.value?.isConnected) popup.value.hidePopover();
+  if (popup.value?.isConnected) {
+    try {
+      if (popup.value.matches(":popover-open")) popup.value.hidePopover();
+    } catch { /* 忽略已关闭或非 popover 环境 */ }
+  }
   opened.value = false;
   if (restore && trigger.value?.isConnected && !props.disabled) trigger.value.focus();
 }
 function place() {
   if (!opened.value || !trigger.value) return;
-  const rect = trigger.value.getBoundingClientRect();
-  const width = Math.min(360, window.innerWidth - 32);
-  const below = window.innerHeight - rect.bottom - 22;
+  const { rect, viewportWidth, viewportHeight } = rectInBodyCoords(trigger.value);
+  const width = Math.min(360, viewportWidth - 32);
+  const below = viewportHeight - rect.bottom - 22;
   const above = rect.top - 22;
   const up = below < 210 && above > below;
-  const height = Math.min(400, Math.max(140, up ? above : below), window.innerHeight - 32);
+  const height = Math.min(400, Math.max(140, up ? above : below), viewportHeight - 32);
   position.value = {
-    left: `${Math.max(16, Math.min(rect.left, window.innerWidth - width - 16))}px`,
+    left: `${Math.max(16, Math.min(rect.left, viewportWidth - width - 16))}px`,
     top: up ? "auto" : `${rect.bottom + 6}px`,
-    bottom: up ? `${window.innerHeight - rect.top + 6}px` : "auto",
+    bottom: up ? `${viewportHeight - rect.top + 6}px` : "auto",
     width: `${width}px`, maxHeight: `${height}px`,
   };
   listHeight.value = `${Math.min(280, Math.max(38, height - 102))}px`;
@@ -58,7 +63,9 @@ async function open() {
   place();
   await nextTick();
   if (!opened.value || !popup.value) return;
-  popup.value.showPopover();
+  try {
+    if (!popup.value.matches(":popover-open")) popup.value.showPopover();
+  } catch { /* 兼容非 popover 环境 */ }
   search.value?.focus({ preventScroll: true });
   revealSelected();
 }

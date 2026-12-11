@@ -4,9 +4,17 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub fn ensure_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    ensure_window_with_query(app, label, None)
+}
+
+fn ensure_window_with_query(app: &AppHandle, label: &str, extra_query: Option<&str>) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(label) {
         return Ok(window);
     }
+    let butterfly_url = match extra_query {
+        Some(q) if !q.is_empty() => format!("index.html?window=butterfly&{q}"),
+        _ => "index.html?window=butterfly".to_string(),
+    };
     let builder = match label {
         "chat" => WebviewWindowBuilder::new(app, "chat", WebviewUrl::App("index.html?window=chat".into()))
             .title("和桌宠说说话")
@@ -36,7 +44,7 @@ pub fn ensure_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, Stri
             .skip_taskbar(true)
             .resizable(false)
             .visible(false),
-        "butterfly" => WebviewWindowBuilder::new(app, "butterfly", WebviewUrl::App("index.html?window=butterfly".into()))
+        "butterfly" => WebviewWindowBuilder::new(app, "butterfly", WebviewUrl::App(butterfly_url.into()))
             .title("追逐目标")
             .decorations(false)
             .transparent(true)
@@ -286,7 +294,9 @@ pub fn show_butterfly(app: &AppHandle, direction: &str) -> Result<(), String> {
     let pet = app
         .get_webview_window("pet")
         .ok_or_else(|| "桌宠窗口不可用".to_string())?;
-    let butterfly = ensure_window(app, "butterfly")?;
+    let right = direction != "left";
+    let dir_label = if right { "right" } else { "left" };
+    let butterfly = ensure_window_with_query(app, "butterfly", Some(&format!("dir={dir_label}")))?;
     let pet_position = pet
         .outer_position()
         .map_err(|_| "无法读取桌宠位置".to_string())?;
@@ -296,7 +306,6 @@ pub fn show_butterfly(app: &AppHandle, direction: &str) -> Result<(), String> {
     let butterfly_size = butterfly
         .outer_size()
         .map_err(|_| "无法读取蝴蝶窗口大小".to_string())?;
-    let right = direction != "left";
     let x = if right {
         pet_position.x + pet_size.width as i32 - butterfly_size.width as i32 - 20
     } else {

@@ -103,7 +103,7 @@ pub(crate) fn build_runtime_plan(store: &RuntimeStore, selected: &[SharePetSelec
         for (extension_index, extension) in pet.extension_assets.iter().enumerate() {
             if !pet.supported_actions.contains(&extension.id) { continue; }
             if !safe_public_text(&extension.id, 160) || (!extension.label.is_empty() && !safe_public_text(&extension.label, 120)) { return Err("动作名称或标识包含无效字符，请先检查动作资料".into()); }
-            if !action_ids.insert(extension.id.clone()) || extension.frames == 0 || extension.frames > 8 { return Err("登记动作重复或帧数无效，请先检查动作资料".into()); }
+            if !action_ids.insert(extension.id.clone()) || extension.frames == 0 || extension.frames > 16 { return Err("登记动作重复或帧数无效，请先检查动作资料".into()); }
             let (source, w, h) = image_source(&base, &extension.strip, &format!("{prefix}/action-{:03}", extension_index + 1), false)?;
             if w != extension.frames as u32 * 192 || h != 208 { return Err("登记动作条尺寸与帧数不一致，请先检查动作资料".into()); }
             // 保留登记的原时序；播放器沿用原有归一规则，打包不重绘或重排帧。
