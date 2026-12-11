@@ -1,0 +1,90 @@
+/* Stitch 11ec845：三步准备浮层；颜色和字体沿用当前四主题令牌。 */
+.mac-build-dialog.stitch-ui.modal-backdrop, .mac-build-confirm.stitch-ui.modal-backdrop { padding: 20px; }
+.mac-build-dialog { --mac-build-error: #c62828; }
+:root[data-theme="night"] .mac-build-dialog { --mac-build-error: #ffb4ab; }
+.mac-build-dialog.stitch-ui .modal-dialog.wide { width: min(840px, 100%); height: min(600px, 100%); max-height: 100%; border: 1px solid var(--v4-line); border-radius: 12px; overflow: hidden; }
+.mac-build-confirm.stitch-ui .modal-dialog { width: min(560px, 100%); max-height: 100%; border: 1px solid var(--v4-line); border-radius: 12px; overflow: hidden; }
+.mac-build-dialog.stitch-ui .modal-dialog-header, .mac-build-confirm.stitch-ui .modal-dialog-header { box-sizing: border-box; display: flex; flex-direction: row; justify-content: space-between; align-items: center; height: 64px; min-height: 64px; flex: none; padding: 6px 24px; gap: 12px; }
+.mac-build-dialog.stitch-ui .modal-dialog-header > div, .mac-build-confirm.stitch-ui .modal-dialog-header > div { min-width: 0; }
+.mac-build-dialog.stitch-ui .modal-dialog-header h2, .mac-build-confirm.stitch-ui .modal-dialog-header h2 { font-size: 22px; line-height: 30px; margin: 0; font-weight: 600; }
+.mac-build-dialog.stitch-ui .modal-dialog-header p, .mac-build-confirm.stitch-ui .modal-dialog-header p { font-size: 14px; line-height: 22px; margin: 0; color: var(--v4-muted); }
+.mac-build-dialog.stitch-ui .modal-dialog-body { display: flex; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+.mac-build-confirm.stitch-ui .modal-dialog-body { min-height: 0; padding: 0; overflow-y: auto; overflow-x: hidden; }
+.mac-build-dialog.stitch-ui .modal-dialog-footer, .mac-build-confirm.stitch-ui .modal-dialog-footer { box-sizing: border-box; height: 56px; min-height: 56px; flex: none; padding: 8px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.mac-build-confirm.stitch-ui .modal-dialog-footer { justify-content: flex-end; }
+.mac-build-footer-buttons { display: flex; align-items: center; gap: 10px; flex: none; }
+.mac-build-dialog.stitch-ui .modal-dialog .button, .mac-build-confirm.stitch-ui .modal-dialog .button, .mac-build-dialog.stitch-ui .icon-button, .mac-build-confirm.stitch-ui .icon-button { box-sizing: border-box; height: 38px; min-height: 38px; border-radius: 10px; padding: 0 16px; font-size: 14px; line-height: 22px; white-space: nowrap; flex: none; }
+.mac-build-dialog.stitch-ui .modal-dialog-header .icon-button, .mac-build-confirm.stitch-ui .modal-dialog-header .icon-button { width: 38px; min-width: 38px; padding: 0; border: 1px solid var(--v4-line); background: var(--v4-control); color: var(--v4-text); }
+.mac-build-workspace { display: flex; flex-direction: column; flex: 1; width: 100%; min-width: 0; min-height: 0; font: 400 14px/22px var(--v4-font); color: var(--v4-text); }
+.mac-build-steps { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 16px 24px 0; }
+:root[data-window] .mac-build-dialog.stitch-ui .mac-build-steps button { box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 6px; height: 38px; min-height: 38px; padding: 0 8px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-surface); color: var(--v4-muted); font: 500 14px/22px var(--v4-font); white-space: nowrap; }
+:root[data-window] .mac-build-dialog.stitch-ui .mac-build-steps button.active { color: var(--v4-text); background: var(--v4-control); border-color: var(--v4-text); font-weight: 600; }
+.mac-build-steps button > span { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 50%; color: var(--v4-page); background: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.mac-build-steps button.active > span { background: var(--v4-text); }
+.mac-build-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+.mac-build-scroll > * { flex: none; }
+.mac-build-scroll p, .mac-build-confirm-body p { margin: 0; font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.mac-build-notice, .mac-build-info, .mac-build-save-row, .mac-build-files, .mac-build-receipt, .mac-build-error, .mac-build-warning { padding: 10px 14px; border: 1px solid var(--v4-line); border-radius: 8px; font-size: 14px; line-height: 22px; }
+.mac-build-notice, .mac-build-save-row { background: var(--v4-surface); color: var(--v4-muted); }
+.mac-build-info { border-style: dashed; color: var(--v4-muted); }
+.mac-build-config, .mac-build-assets, .mac-build-review { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+.mac-build-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.mac-build-field { display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+.mac-build-field.full-width { grid-column: 1 / -1; }
+.mac-build-field > label, .mac-build-field > span { font-weight: 500; font-size: 14px; line-height: 22px; }
+.mac-build-field > p { color: var(--v4-muted); }
+:root[data-window] .mac-build-dialog.stitch-ui .mac-build-field > input, :root[data-window] .mac-build-dialog.stitch-ui .mac-build-search input { box-sizing: border-box; width: 100%; height: 38px; min-height: 38px; border: 1px solid var(--v4-line); border-radius: 10px; padding: 0 12px; background: var(--v4-control); color: var(--v4-text); font: 400 14px/22px var(--v4-font); }
+:root[data-window] .mac-build-dialog.stitch-ui .mac-build-field .choice-trigger { box-sizing: border-box; width: 100%; height: 38px; min-height: 38px; border: 1px solid var(--v4-line); border-radius: 10px; padding: 0 12px; background: var(--v4-control); color: var(--v4-text); font: 400 14px/22px var(--v4-font); }
+.mac-build-field .app-select { width: 100%; min-width: 0; }
+.mac-build-field .choice-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-window] .mac-build-dialog.stitch-ui .mac-build-field > input[aria-invalid="true"] { border-color: var(--mac-build-error); }
+.mac-build-field > p.field-error, .mac-build-error { color: var(--mac-build-error); }
+.mac-build-error { border-color: var(--mac-build-error); background: var(--v4-control); }
+.mac-build-save-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; }
+.mac-build-search { display: flex; align-items: center; gap: 12px; }
+.mac-build-search > label { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.mac-build-search > label > svg { position: absolute; left: 12px; pointer-events: none; color: var(--v4-muted); }
+:root[data-window] .mac-build-dialog.stitch-ui .mac-build-search input { padding-left: 36px; }
+.mac-build-pets { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--v4-line); border-radius: 8px; background: var(--v4-control); }
+.mac-build-pet { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--v4-line); border-radius: 6px; background: var(--v4-page); }
+.mac-build-pet.unavailable { color: var(--v4-muted); background: var(--v4-surface); }
+.mac-build-pet-choice { display: flex; align-items: center; flex-wrap: wrap; flex: 1; gap: 10px; min-width: 0; cursor: pointer; font-size: 14px; line-height: 22px; }
+.mac-build-pet-choice > strong { font-weight: 600; overflow-wrap: anywhere; }
+.mac-build-identity { display: inline-flex; align-items: center; flex: none; gap: 6px; font-size: 14px; line-height: 22px; color: var(--v4-muted); cursor: pointer; }
+.mac-build-identity:has(input:disabled) { cursor: default; }
+.mac-build-dialog.stitch-ui input[type="checkbox"] { box-sizing: border-box; width: 18px; height: 18px; min-width: 18px; min-height: 18px; margin: 0; border-radius: 4px; accent-color: var(--v4-primary); flex: none; }
+.mac-build-badge { display: inline-flex; align-items: center; padding: 0 8px; border-radius: 4px; background: var(--v4-surface); color: var(--v4-muted); font-size: 12px; line-height: 22px; font-weight: 500; }
+.mac-build-empty { padding: 16px; color: var(--v4-muted); text-align: center; }
+.mac-build-muted, .mac-build-count { color: var(--v4-muted); font-size: 14px; line-height: 22px; }
+.mac-build-count { min-width: 0; white-space: nowrap; }
+.mac-build-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 14px; background: var(--v4-surface); border: 1px solid var(--v4-line); border-radius: 8px; }
+.mac-build-specs > div { display: flex; flex-direction: column; min-width: 0; }
+.mac-build-specs dt, .mac-build-specs dd { margin: 0; font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.mac-build-specs dt { color: var(--v4-muted); }
+.mac-build-specs dd { font-weight: 600; }
+.mac-build-preview-pets { display: flex; flex-direction: column; gap: 8px; }
+.mac-build-preview-pets > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.mac-build-preview-pets strong { font-weight: 600; }
+.mac-build-preview-pets span { color: var(--v4-muted); }
+.mac-build-files { display: flex; flex-direction: column; gap: 6px; background: var(--v4-control); overflow-wrap: anywhere; }
+.mac-build-files > strong { font-weight: 600; margin-bottom: 4px; }
+.mac-build-warnings { padding-left: 20px; margin: 0; display: grid; gap: 6px; color: var(--v4-muted); font-size: 14px; line-height: 22px; }
+.mac-build-warning { color: #8c5400; background: #fff8e8; border-color: #f5dca8; }
+:root[data-theme="night"] .mac-build-warning { color: #f5dca8; background: #362e1c; border-color: #806630; }
+.mac-build-feedback { display: flex; align-items: center; gap: 8px; }
+.mac-build-receipt { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; background: var(--v4-control); }
+.mac-build-confirm-body { display: flex; flex-direction: column; gap: 14px; padding: 20px; font: 400 14px/22px var(--v4-font); }
+.mac-build-facts { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--v4-line); background: var(--v4-surface); }
+@media (max-width: 700px) {
+  .mac-build-dialog.stitch-ui.modal-backdrop { padding: 0; }
+  .mac-build-dialog.stitch-ui .modal-dialog.wide { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
+  .mac-build-dialog.stitch-ui .modal-dialog-header, .mac-build-dialog.stitch-ui .modal-dialog-footer, .mac-build-confirm.stitch-ui .modal-dialog-header, .mac-build-confirm.stitch-ui .modal-dialog-footer { padding-left: 16px; padding-right: 16px; }
+  .mac-build-steps { padding: 12px 16px 0; gap: 6px; }
+  .mac-build-scroll { padding: 14px 16px 20px; }
+  .mac-build-form-grid, .mac-build-specs { grid-template-columns: 1fr; }
+  .mac-build-search { flex-wrap: wrap; }
+  .mac-build-search > label { flex-basis: 100%; }
+  .mac-build-pet { flex-wrap: wrap; }
+  .mac-build-pet-choice { flex-basis: 100%; }
+  .mac-build-identity { margin-left: 28px; }
+}

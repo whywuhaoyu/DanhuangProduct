@@ -1,29 +1,37 @@
-.backup-workspace { display: flex; flex-direction: column; gap: 24px; padding-top: 24px; border-top: 1px solid var(--s-line); color: var(--s-text); font-size: 14px; line-height: 1.5; }
+/* Stitch 387225d701104e7c81f206714858bba7：18px分区、38px/r10控件、14/22正文。 */
+.settings-v4 .settings-backup-section.backup-workspace, .backup-workspace { display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--v4-text); font-size: 14px; line-height: 22px; }
+.backup-workspace .data-settings-card { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 20px 24px; border-radius: 18px; background: var(--v4-surface); }
 .backup-workspace header { display: flex; flex-direction: column; gap: 4px; }
-.backup-workspace h3, .backup-workspace p { margin: 0; }
-.backup-workspace h3 { font-size: 16px; font-weight: 600; }
-.backup-workspace header p, .backup-restore-row p { color: var(--s-muted); }
-.backup-includes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
-.backup-includes .check-row { min-height: 36px; margin: 0; font-size: 14px; }
-.backup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.backup-restore-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 24px; border-top: 1px solid var(--s-line); }
-.backup-restore-row > div { display: flex; flex-direction: column; gap: 4px; }
-.backup-restore-row strong { font-weight: 500; }
-.backup-restore-row > button { flex-shrink: 0; }
-.backup-restore-dialog .confirm-dialog { width: min(520px, 100%); }
-.backup-restore-dialog .confirm-dialog-body { display: flex; flex-direction: column; gap: 24px; font-size: 14px; line-height: 1.5; }
-.backup-metadata { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin: 0; }
+.backup-workspace :is(h3,p) { margin: 0; }
+.settings-v4 .settings-backup-section h3, .backup-workspace h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.backup-workspace header p, .data-setting-row p, .data-security-note { color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.backup-includes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.backup-workspace .backup-includes .check-row { min-width: 0; height: 38px; min-height: 38px; padding: 0 12px; margin: 0; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); font: 400 14px/22px var(--v4-font); }
+.backup-includes input { flex: none; width: 16px; height: 16px; }
+.backup-actions, .data-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.backup-workspace .button { flex: none; height: 38px; min-height: 38px; max-width: 100%; padding: 0 16px; border-radius: 10px; font: 400 14px/22px var(--v4-font); white-space: nowrap; }
+.data-setting-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; min-width: 0; padding: 14px 18px; border: 1px solid var(--v4-line); border-radius: 12px; background: var(--v4-control); }
+.data-setting-row > div:first-child { flex: 1 1 260px; display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.data-setting-row strong { font-size: 14px; line-height: 22px; font-weight: 600; }
+.data-row-actions { flex: 0 1 auto; min-width: 0; }
+.data-memory-actions .app-select { width: 200px; max-width: 100%; }
+.data-security-note { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); }
+.data-security-note svg { flex: none; margin-top: 1px; }
+.backup-workspace .data-danger-button { color: var(--s-danger,#c24141); border-color: var(--s-danger,#c24141); }
+.backup-restore-dialog .confirm-dialog, .data-change-dialog .confirm-dialog { width: min(580px,100%); }
+.backup-restore-dialog .confirm-dialog-body, .data-change-dialog .confirm-dialog-body { display: flex; flex-direction: column; gap: 20px; font-size: 14px; line-height: 22px; }
+.backup-metadata { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 24px; margin: 0; }
 .backup-metadata > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.backup-metadata dt { font-size: 12px; color: var(--s-muted); }
+.backup-metadata dt { font-size: 12px; color: var(--v4-muted); }
 .backup-metadata dd { margin: 0; overflow-wrap: anywhere; }
-.backup-scope { padding-top: 16px; border-top: 1px solid var(--s-line); }
-.backup-scope strong { font-weight: 500; }
+.backup-scope { padding-top: 12px; border-top: 1px solid var(--v4-line); }
+.backup-scope strong { font-weight: 600; }
+.backup-scope p { margin: 8px 0 0; }
 .backup-scope ul { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.backup-scope li { display: flex; align-items: center; gap: 8px; }
-.backup-scope svg { flex-shrink: 0; color: var(--s-muted); }
-.backup-warnings { margin: 0; padding: 12px 16px 12px 28px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-hover); color: var(--s-muted); font-size: 12px; }
-.backup-warnings li + li { margin-top: 4px; }
-@media (max-width: 480px) {
-  .backup-includes, .backup-metadata { grid-template-columns: 1fr; }
-  .backup-restore-row { flex-direction: column; align-items: flex-start; }
-}
+.backup-scope li { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.backup-scope svg { flex: none; color: var(--v4-muted); }
+.backup-warnings { margin: 0; padding: 12px 16px 12px 28px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-surface); color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.backup-warnings li + li { margin-top: 6px; }
+@media (min-width: 1180px) { .backup-includes { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@media (max-width: 700px) { .backup-workspace .data-settings-card { padding: 16px; } .data-setting-row { padding: 14px; } }
+@media (max-width: 480px) { .backup-includes, .backup-metadata { grid-template-columns: 1fr; } .data-row-actions { width: 100%; } }
