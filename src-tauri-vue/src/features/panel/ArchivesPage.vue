@@ -14,12 +14,13 @@ import type { ArchiveDetail, ArchivePetSummary, ChatHistoryPage, StorySummary } 
 import "./recall.css";
 
 const props = defineProps<{ currentPetId: string; active: boolean }>();
-const emit = defineEmits<{ manageStories: [petId: string, petName: string]; dirtyChanged: [value: boolean]; busyChanged: [value: boolean] }>();
+const emit = defineEmits<{ manageStories: [petId: string, petName: string]; selectedPetChanged: [petId: string]; dirtyChanged: [value: boolean]; busyChanged: [value: boolean] }>();
 const archives = ref<ArchivePetSummary[]>([]);
 const selectedId = ref(props.currentPetId);
+watch(selectedId, petId => emit("selectedPetChanged", petId), { immediate: true, flush: "sync" });
 const petName = computed(() => archives.value.find(item => item.pet.id === selectedId.value)?.pet.display_name ?? "桌宠");
 const tab = ref<"messages" | "stories" | "memory">("messages");
-const tabs = [{ id: "messages" as const, label: "对话记录" }, { id: "stories" as const, label: "故事" }, { id: "memory" as const, label: "陪伴记忆" }];
+const tabs = [{ id: "messages" as const, label: "对话记录" }, { id: "memory" as const, label: "AI 记忆" }, { id: "stories" as const, label: "故事" }];
 const petsLoading = ref(false);
 const petsError = ref("");
 const loading = ref(false);
@@ -35,11 +36,41 @@ const draftStart = ref("");
 const draftEnd = ref("");
 const rangeOpen = ref(false);
 const rangeError = ref("");
+const rangeToday = ref(new Date());
 const memoryView = ref<InstanceType<typeof MemoryWorkspace> | null>(null);
 const memoryDirty = ref(false);
 const memoryBusy = ref(false);
 const pendingMemoryNavigation = ref<(() => void) | null>(null);
-const rangeLabel = computed(() => start.value || end.value ? (start.value || "不限起始") + " — " + (end.value || "不限结束") : "全部日期");
+function rangeDateLabel(value: string) {
+  const [year, month, day] = value.split("-").map(Number);
+  return `${year}年${month}月${day}日`;
+}
+function rangeSummary(from: string, to: string) {
+  if (!from && !to) return "全部日期";
+  if (from && from === to) return rangeDateLabel(from);
+  if (!from) return `${rangeDateLabel(to)}及以前`;
+  if (!to) return `${rangeDateLabel(from)}起`;
+  return `${rangeDateLabel(from)} — ${rangeDateLabel(to)}`;
+}
+const rangeLabel = computed(() => rangeSummary(start.value, end.value));
+const draftRangeLabel = computed(() => rangeSummary(draftStart.value, draftEnd.value));
+const rangePresets = [{ id: "today", label: "今天" }, { id: "week", label: "最近7天" }, { id: "month", label: "本月" }, { id: "all", label: "全部日期" }] as const;
+type RangePreset = typeof rangePresets[number]["id"];
+function localDateKey(date: Date) {
+  return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+function presetBounds(preset: RangePreset) {
+  const today = rangeToday.value;
+  const to = localDateKey(today);
+  if (preset === "all") return { from: "", to: "" };
+  if (preset === "today") return { from: to, to };
+  const from = new Date(today.getFullYear(), today.getMonth(), preset === "month" ? 1 : today.getDate() - 6, 12);
+  return { from: localDateKey(from), to };
+}
+const selectedRangePreset = computed(() => rangePresets.find(preset => {
+  const bounds = presetBounds(preset.id);
+  return bounds.from === draftStart.value && bounds.to === draftEnd.value;
+})?.id);
 let revision = 0;
 let petsRevision = 0;
 let requestedPage = 1;
@@ -145,8 +176,16 @@ function selectTab(value: typeof tab.value) {
 }
 function openRange() {
   draftStart.value = start.value; draftEnd.value = end.value;
+  rangeToday.value = new Date();
   rangeError.value = ""; rangeOpen.value = true;
 }
+function chooseRangePreset(preset: RangePreset) {
+  rangeToday.value = new Date();
+  const bounds = presetBounds(preset);
+  draftStart.value = bounds.from;
+  draftEnd.value = bounds.to;
+}
+watch([draftStart, draftEnd], () => { rangeError.value = ""; });
 function applyRange(clear = false) {
   if (!clear && draftStart.value && draftEnd.value && draftStart.value > draftEnd.value) {
     rangeError.value = "结束日期不能早于开始日期。"; return;
@@ -186,13 +225,15 @@ onBeforeUnmount(() => { disposed = true; revision++; petsRevision++; unlistenCha
   <section class="recall-workspace" aria-label="回忆工作区">
     <header class="recall-heading">
       <div class="recall-identity"><h1>回忆</h1><AppSelect variant="stitch" :model-value="selectedId" :options="archives.map(item => ({ id: item.pet.id, label: item.pet.display_name }))" label="查看宠物" :disabled="petsLoading || memoryBusy || !archives.length" @update:model-value="selectPet" /><span class="recall-hint">查看记录不会切换当前桌宠</span></div>
-      <nav class="recall-tabs" aria-label="回忆内容"><button v-for="item in tabs" :key="item.id" type="button" :disabled="memoryBusy" :class="{ active: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" @click="selectTab(item.id)">{{ item.label }}</button></nav>
     </header>
     <div class="recall-toolbar">
-      <template v-if="tab === 'messages'"><button class="recall-button recall-range" type="button" :disabled="!selectedId" @click="openRange"><CalendarDays :size="16" /><span>{{ rangeLabel }}</span></button><button v-if="start || end" class="recall-button recall-ghost" type="button" @click="applyRange(true)">清除筛选</button></template>
-      <button v-else-if="tab === 'stories'" class="recall-button" type="button" :disabled="!selectedId" @click="emit('manageStories', selectedId, petName)">管理{{ petName }}的故事</button>
-      <span v-else class="recall-note">记忆由你确认，也可以随时编辑或停用</span>
-      <button class="recall-button recall-refresh" type="button" aria-label="刷新记录" title="重新读取最新记录" :disabled="loading || petsLoading || memoryBusy" @click="refreshContent"><RefreshCw :size="16" /></button>
+      <nav class="recall-tabs" aria-label="回忆内容"><button v-for="item in tabs" :key="item.id" type="button" :disabled="memoryBusy" :class="{ active: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" @click="selectTab(item.id)">{{ item.label }}</button></nav>
+      <div class="recall-toolbar-actions">
+        <template v-if="tab === 'messages'"><button class="recall-button recall-range" type="button" :disabled="!selectedId" aria-haspopup="dialog" :aria-expanded="rangeOpen" :title="`按日期查看：${rangeLabel}`" @click="openRange"><CalendarDays :size="16" /><span>{{ rangeLabel }}</span></button><button v-if="start || end" class="recall-button recall-ghost" type="button" @click="applyRange(true)">清除筛选</button></template>
+        <button v-else-if="tab === 'stories'" class="recall-button" type="button" :disabled="!selectedId" @click="emit('manageStories', selectedId, petName)">管理{{ petName }}的故事</button>
+        <span v-else class="recall-note">记忆由你确认，也可以随时编辑或停用</span>
+        <button class="recall-button recall-refresh" type="button" aria-label="刷新记录" title="重新读取最新记录" :disabled="loading || petsLoading || memoryBusy" @click="refreshContent"><RefreshCw :size="16" /></button>
+      </div>
     </div>
     <div v-if="petsError" class="recall-alert" role="alert"><span>{{ petsError }}</span><button class="recall-button" type="button" :disabled="petsLoading" @click="loadPets(true)">重新读取档案</button></div>
     <div v-if="error" class="recall-alert" role="alert"><span>{{ error }}</span><button class="recall-button" type="button" @click="loadContent(requestedPage, requestedFresh)">重试</button></div>
@@ -205,8 +246,8 @@ onBeforeUnmount(() => { disposed = true; revision++; petsRevision++; unlistenCha
           <template v-for="(message, index) in history.messages" :key="message.id">
             <p v-if="index === 0 || dateLabel(message.time) !== dateLabel(history.messages[index - 1].time)" class="recall-day">{{ dateLabel(message.time) }}</p>
             <article class="recall-message" :class="message.role === 'owner' ? 'owner' : 'pet'" :data-message-id="message.id">
-              <span v-if="message.role !== 'owner'" class="recall-avatar" :title="petName"><MessageCircle :size="13" /></span>
-              <div class="recall-bubble"><span class="recall-sr-only">{{ message.role === 'owner' ? '我' : petName }}：</span><p>{{ message.content }}</p><time :datetime="message.time">{{ dateLabel(message.time, true) }}</time><div v-if="message.sources.length" class="recall-sources"><a v-for="source in message.sources" :key="source.url" :href="/^https?:\/\//i.test(source.url) ? source.url : undefined" target="_blank" rel="noopener noreferrer">{{ source.label }}</a></div></div>
+              <span class="recall-avatar" :title="message.role === 'owner' ? '我' : petName"><span v-if="message.role === 'owner'">我</span><MessageCircle v-else :size="16" /></span>
+              <div class="recall-message-body"><div class="recall-message-author"><span>{{ message.role === 'owner' ? '我' : petName }}</span><time :datetime="message.time">{{ dateLabel(message.time, true) }}</time></div><div class="recall-bubble"><p>{{ message.content }}</p><div v-if="message.sources.length" class="recall-sources"><a v-for="source in message.sources" :key="source.url" :href="/^https?:\/\//i.test(source.url) ? source.url : undefined" target="_blank" rel="noopener noreferrer">{{ source.label }}</a></div></div></div>
             </article>
           </template>
         </div>
@@ -218,9 +259,12 @@ onBeforeUnmount(() => { disposed = true; revision++; petsRevision++; unlistenCha
       <MemoryWorkspace v-else-if="tab === 'memory' && selectedId" ref="memoryView" :pet-id="selectedId" :pet-name="petName" :active="active" :archive-detail="detail" @dirty-changed="memoryDirtyChanged" @busy-changed="memoryBusyChanged" />
     </div>
     <footer v-if="tab === 'messages'" class="recall-pagination"><span aria-live="polite">{{ history ? '第 ' + history.page + ' / ' + history.total_pages + ' 页 · 共 ' + history.total_messages + ' 条消息' : '对话记录' }}</span><div><button class="recall-button" type="button" :disabled="loading || !history || history.page <= 1" @click="loadContent((history?.page ?? 1) - 1)"><ChevronLeft :size="15" />上一页</button><button class="recall-button" type="button" :disabled="loading || !history || history.page >= history.total_pages" @click="loadContent((history?.page ?? 1) + 1)">下一页<ChevronRight :size="15" /></button></div></footer>
-    <ModalDialog v-if="rangeOpen && active" title="按日期查看对话" description="开始和结束日期都包含在查询范围内，留空表示不限。" @close="rangeOpen = false">
-      <div class="recall-date-fields"><label>开始日期<DateTimePicker v-model="draftStart" date-only variant="stitch" label="开始日期" /></label><label>结束日期<DateTimePicker v-model="draftEnd" date-only variant="stitch" label="结束日期" /></label></div><p v-if="rangeError" class="recall-alert" role="alert">{{ rangeError }}</p>
-      <template #footer><button class="recall-button" type="button" @click="rangeOpen = false">取消</button><button class="recall-button recall-primary" type="button" @click="applyRange()">查看记录</button></template>
+    <ModalDialog v-if="rangeOpen && active" class="recall-range-modal" title="按日期查看对话" description="选择常用范围，或自定义起止日期。起止日均包含在范围内，留空表示不限。" @close="rangeOpen = false">
+      <div class="recall-range-presets" role="group" aria-label="常用日期范围"><button v-for="preset in rangePresets" :key="preset.id" class="recall-button" type="button" :aria-pressed="selectedRangePreset === preset.id" @click="chooseRangePreset(preset.id)">{{ preset.label }}</button></div>
+      <div class="recall-date-fields"><label>开始日期<DateTimePicker v-model="draftStart" date-only variant="stitch" label="开始日期" /></label><label>结束日期<DateTimePicker v-model="draftEnd" date-only variant="stitch" label="结束日期" /></label></div>
+      <p class="recall-range-summary" aria-live="polite">查询范围：{{ draftRangeLabel }}</p>
+      <p v-if="rangeError" class="recall-range-error" role="alert">{{ rangeError }}</p>
+      <template #footer><button class="recall-button" type="button" @click="rangeOpen = false">取消</button><button class="recall-button recall-primary" type="button" @click="applyRange()">应用筛选</button></template>
     </ModalDialog>
     <StoryReader v-if="reading && active" :story="reading" :pet-name="petName" editable @close="reading = null" @edit="reading = null; emit('manageStories', selectedId, petName)" />
     <ConfirmDialog v-if="pendingMemoryNavigation && active" title="放弃未保存的记忆修改？" description="切换后，尚未保存的候选选择或文字修改不会保留。已保存的记忆不受影响。" confirm-label="放弃并切换" @cancel="pendingMemoryNavigation = null" @confirm="continueMemoryNavigation" />

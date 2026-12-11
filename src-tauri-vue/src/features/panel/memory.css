@@ -1,14 +1,15 @@
-/* Stitch 第九阶段：连续控制行、紧凑审核区、确认记忆分组；尺寸与现有回忆页一致。 */
-.stitch-ui .memory-workspace { max-width: 780px; margin: 0 auto; min-width: 0; color: var(--s-text); font-size: 14px; line-height: 1.5; }
+/* 2026-10-29 Stitch 回忆修订稿：保留内部审核流程，统一分区、控件和深浅主题。 */
+.stitch-ui .memory-workspace { max-width: 920px; margin: 0 auto; min-width: 0; color: var(--s-text); font-size: 14px; line-height: 22px; }
 .stitch-ui .memory-workspace h2, .stitch-ui .memory-workspace h3, .stitch-ui .memory-workspace p { margin: 0; }
 .stitch-ui .memory-intro { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .stitch-ui .memory-intro h2 { font-size: 16px; font-weight: 600; }
 .stitch-ui .memory-intro p { color: var(--s-muted); margin-top: 4px; font-size: 13px; }
-.stitch-ui .memory-demo { padding: 8px 10px; margin: 0 0 14px !important; background: var(--s-hover); border-radius: 6px; font-size: 12px; color: var(--s-muted); }
-.stitch-ui .memory-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; margin: 0 0 14px !important; background: var(--s-hover); border: 1px solid var(--s-line); border-radius: 6px; overflow-wrap: anywhere; }
+.stitch-ui .memory-demo { padding: 8px 10px; margin: 0 0 14px !important; background: var(--s-hover); border-radius: 10px; font-size: 12px; color: var(--s-muted); }
+.stitch-ui .memory-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; margin: 0 0 14px !important; background: var(--s-hover); border: 1px solid var(--s-line); border-radius: 10px; overflow-wrap: anywhere; }
 .stitch-ui .memory-banner > span { flex: 1; min-width: 180px; }
 .stitch-ui .memory-error, .stitch-ui .memory-inline-error { color: #b53636; }
-.stitch-ui .memory-learning { padding: 0 0 18px; border-bottom: 1px solid var(--s-hairline); }
+:root[data-theme="night"] .stitch-ui .memory-error, :root[data-theme="night"] .stitch-ui .memory-inline-error { color: #ff9d9d; }
+.stitch-ui .memory-learning { padding: 16px; border: 1px solid var(--s-line); border-radius: 18px; background: var(--v4-surface); }
 .stitch-ui .memory-learning-heading { display: flex; align-items: flex-start; gap: 10px; }
 .stitch-ui .memory-learning-heading > div { min-width: 0; flex: 1; }
 .stitch-ui .memory-learning-heading h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; font-weight: 600; }
@@ -19,7 +20,7 @@
 .stitch-ui .memory-switch { position: relative; flex-shrink: 0; width: 36px; height: 20px; margin-top: 2px; border: 0; border-radius: 20px; background: var(--s-line); cursor: pointer; padding: 2px; }
 .stitch-ui .memory-switch span { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0002; transition: transform 120ms; }
 .stitch-ui .memory-switch[aria-checked="true"] { background: var(--s-accent); }
-.stitch-ui .memory-switch[aria-checked="true"] span { transform: translateX(16px); }
+.stitch-ui .memory-switch[aria-checked="true"] span { transform: translateX(16px); background: var(--s-send-text); }
 .stitch-ui .memory-switch:disabled { opacity: .45; cursor: default; }
 .stitch-ui .memory-privacy { color: var(--s-muted); font-size: 12px; margin-top: 12px !important; }
 .stitch-ui .memory-learning-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; }
@@ -31,7 +32,7 @@
 .stitch-ui .memory-inline-error { display: block; font-size: 13px; margin-top: 12px !important; overflow-wrap: anywhere; }
 .stitch-ui .memory-inline-error p { margin: 4px 0; }
 .stitch-ui .memory-inline-error span { font-size: 12px; }
-.stitch-ui .memory-review, .stitch-ui .memory-confirmed { margin-top: 22px; }
+.stitch-ui .memory-review, .stitch-ui .memory-confirmed { margin-top: 24px; }
 .stitch-ui .memory-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .stitch-ui .memory-section-heading h3 { font-size: 14px; font-weight: 600; }
 .stitch-ui .memory-section-heading p { margin-top: 4px; color: var(--s-muted); font-size: 12px; }
@@ -39,35 +40,35 @@
 .stitch-ui .memory-muted { color: var(--s-muted); font-size: 12px; }
 .stitch-ui .memory-unsaved { color: var(--s-accent); font-size: 12px; }
 .stitch-ui .memory-review-help { color: var(--s-muted); font-size: 12px; margin: 0 0 12px !important; }
-.stitch-ui .memory-candidate { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--s-line); border-bottom: 0; min-width: 0; }
-.stitch-ui .memory-candidate:first-of-type { border-radius: 6px 6px 0 0; }
-.stitch-ui .memory-candidate.selected { background: color-mix(in srgb, var(--s-accent) 3%, var(--s-surface)); }
+.stitch-ui .memory-candidate { display: flex; align-items: flex-start; gap: 12px; padding: 16px; border: 1px solid var(--s-line); border-bottom: 0; min-width: 0; background: var(--v4-control); }
+.stitch-ui .memory-candidate:first-of-type { border-radius: 18px 18px 0 0; }
+.stitch-ui .memory-candidate.selected { background: var(--v4-surface); }
 .stitch-ui .memory-candidate-check { position: relative; flex: 0 0 16px; width: 16px; height: 16px; margin-top: 10px; cursor: pointer; }
 .stitch-ui .memory-candidate-check input { position: absolute; inset: 0; width: 16px; height: 16px; margin: 0; opacity: 0; cursor: pointer; }
 .stitch-ui .memory-check-mark { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--s-line); border-radius: 4px; background: var(--s-surface); color: transparent; pointer-events: none; }
-.stitch-ui .memory-candidate-check input:checked + .memory-check-mark { border-color: var(--s-accent); background: var(--s-accent); color: #fff; }
+.stitch-ui .memory-candidate-check input:checked + .memory-check-mark { border-color: var(--s-accent); background: var(--s-accent); color: var(--s-send-text); }
 .stitch-ui .memory-candidate-check input:focus-visible + .memory-check-mark { outline: 2px solid var(--s-accent); outline-offset: 3px; }
 .stitch-ui .memory-candidate-check input:disabled + .memory-check-mark { opacity: .45; }
 .stitch-ui .memory-candidate-body { flex: 1; min-width: 0; }
 .stitch-ui .memory-candidate-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .stitch-ui .memory-candidate .app-select { width: 126px; }
-.stitch-ui .memory-candidate .choice-trigger, .stitch-ui .memory-edit-fields .choice-trigger { height: 36px; min-height: 36px; border-radius: 6px; border: 1px solid var(--s-line); background: var(--s-surface); color: var(--s-text); font-size: 14px; padding: 0 10px; }
-.stitch-ui .memory-candidate textarea, .stitch-ui .memory-edit-fields textarea { width: 100%; display: block; min-height: 36px; resize: vertical; background: var(--s-surface); color: var(--s-text); border: 1px solid var(--s-line); border-radius: 6px; padding: 8px 10px; line-height: 1.5; font: inherit; }
-.stitch-ui .memory-candidate textarea:focus, .stitch-ui .memory-edit-fields textarea:focus { outline: 2px solid color-mix(in srgb, var(--s-accent) 25%, transparent); border-color: var(--s-accent); }
+.stitch-ui .memory-candidate .choice-trigger, .stitch-ui .memory-edit-fields .choice-trigger { height: 38px; min-height: 38px; border-radius: 10px; border: 1px solid var(--s-line); background: var(--v4-control); color: var(--s-text); font-size: 14px; padding: 0 10px; }
+.stitch-ui .memory-candidate textarea, .stitch-ui .memory-edit-fields textarea { width: 100%; display: block; min-height: 36px; resize: vertical; background: var(--v4-control); color: var(--s-text); border: 1px solid var(--s-line); border-radius: 10px; padding: 8px 10px; line-height: 1.5; font: inherit; }
+.stitch-ui .memory-candidate textarea:focus, .stitch-ui .memory-edit-fields textarea:focus { outline: none; border-color: var(--s-accent); }
 .stitch-ui .memory-candidate textarea:disabled { opacity: .65; }
 .stitch-ui .memory-sources { margin-top: 8px; color: var(--s-muted); font-size: 12px; }
 .stitch-ui .memory-sources summary, .stitch-ui .memory-phrases summary { cursor: pointer; width: fit-content; }
 .stitch-ui .memory-sources blockquote { border-left: 2px solid var(--s-line); margin: 10px 0 0; padding: 2px 0 2px 10px; }
 .stitch-ui .memory-sources blockquote p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px; overflow-y: auto; color: var(--s-text); font-size: 13px; }
 .stitch-ui .memory-sources time { display: block; margin-top: 4px; }
-.stitch-ui .memory-review-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--s-hover); border: 1px solid var(--s-line); border-radius: 0 0 6px 6px; }
+.stitch-ui .memory-review-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--v4-surface); border: 1px solid var(--s-line); border-radius: 0 0 18px 18px; }
 .stitch-ui .memory-review-footer > span { color: var(--s-muted); font-size: 12px; }
-.stitch-ui .memory-review-footer .recall-primary { background: var(--s-accent); border-color: var(--s-accent); color: #fff; }
+.stitch-ui .memory-review-footer .recall-primary { background: var(--s-accent); border-color: var(--s-accent); color: var(--s-send-text); }
 .stitch-ui .memory-empty { display: flex; align-items: flex-start; gap: 12px; padding: 16px 0; color: var(--s-muted); }
 .stitch-ui .memory-empty svg { flex-shrink: 0; }
 .stitch-ui .memory-empty strong { color: var(--s-text); font-size: 14px; font-weight: 500; }
 .stitch-ui .memory-empty p { font-size: 13px; margin-top: 5px; }
-.stitch-ui .memory-saved-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid var(--s-line); border-radius: 6px; margin-bottom: 8px; }
+.stitch-ui .memory-saved-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--s-line); border-radius: 18px; margin-bottom: 12px; background: var(--v4-surface); }
 .stitch-ui .memory-saved-row > div:first-child { flex: 1; min-width: 0; }
 .stitch-ui .memory-saved-row p { overflow-wrap: anywhere; white-space: pre-wrap; }
 .stitch-ui .memory-saved-row.inactive p { color: var(--s-muted); }

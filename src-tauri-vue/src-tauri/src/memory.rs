@@ -482,6 +482,17 @@ pub(crate) fn set_enabled(
 
 // 备份可能来自本进程，不能只靠 session_id 判断是否仍有执行中的请求。
 // 恢复入口持有 IO 锁并先推进配置版本，再把恢复出来的提炼中批次改成可手动重试。
+// 定向清空聊天/恢复聊天时，仅作废未完成提炼，不回退已确认记忆或累计统计。
+pub(crate) fn cancel_pet_extraction(store: &RuntimeStore, pet_id: &str) -> Result<(), String> {
+    let mut state = load(store, pet_id)?;
+    if state.batch.is_some() {
+        state.batch = None;
+        state.last_error.clear();
+        save(store, pet_id, &mut state)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn invalidate_restored_extractions(store: &RuntimeStore) -> Result<(), String> {
     for pet in store.family()?.pets {
         if !store.root().join(relative(&pet.id)).is_file() {

@@ -1,0 +1,70 @@
+/* Stitch故事工具：共用输入规范，正文局部滚动和固定保存区。 */
+.story-context-dialog .modal-dialog { width: min(640px, 100%); }
+.story-context-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.story-context-tabs { display: flex; align-items: center; flex-shrink: 0; gap: 4px; height: 38px; padding: 3px; border-radius: 10px; background: var(--v4-surface); }
+.story-context-tabs button { flex: 1; min-width: 0; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--v4-muted); font: inherit; }
+.story-context-tabs button[aria-pressed="true"] { background: var(--v4-control); color: var(--v4-text); }
+.story-context-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.story-context-actions > span { flex: 1 1 100%; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.story-context-body .field { margin: 0; min-width: 0; }
+.story-context-body textarea { width: 100%; min-height: 148px; resize: vertical; }
+.story-tool-note { margin: 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.story-context-candidate { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--v4-line); border-radius: 18px; background: var(--v4-surface); }
+.story-context-candidate > div, .story-tool-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
+.story-context-dialog .modal-dialog-footer { gap: 12px; }
+.story-context-dialog .modal-dialog-footer > span { min-width: 0; font-size: 12px; line-height: 18px; color: var(--v4-muted); }
+.story-background-dialog .modal-dialog { width: min(580px, 100%); }
+.story-background-dialog .modal-dialog-footer { justify-content: flex-end; gap: 8px; }
+.story-background-note { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--v4-line); border-radius: 10px; color: var(--v4-muted); background: var(--v4-surface); font-size: 12px; line-height: 18px; }
+.story-background-fields { display: flex; flex-direction: column; gap: 12px; }
+.story-background-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.story-background-label > span { color: var(--v4-muted); font-size: 12px; }
+.story-background-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100px; gap: 6px; padding: 16px; border: 1px dashed var(--v4-line); border-radius: 10px; background: var(--v4-surface); }
+.story-background-drop.is-dragging { border-color: var(--v4-primary); }
+.story-background-drop > small { color: var(--v4-muted); }
+.story-background-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.story-background-preview { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-surface); }
+.story-background-preview > img { flex: none; width: 48px; height: 48px; object-fit: contain; border: 1px solid var(--v4-line); border-radius: 8px; }
+.story-background-preview > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.story-background-preview span { overflow-wrap: anywhere; font-size: 12px; color: var(--v4-muted); }
+.story-background-preview > small { flex: none; color: var(--v4-muted); }
+.story-workspace .story-search { position: relative; display: flex; align-items: center; margin-bottom: 12px; }
+.story-search > svg { position: absolute; left: 12px; color: var(--v4-muted); pointer-events: none; }
+:root[data-window="panel"] .stitch-ui .story-search > input { width: 100%; padding-left: 36px; }
+.story-writing-thumbnail { margin-bottom: 12px; }
+.story-writing-thumbnail img { display: block; max-width: 100%; max-height: 120px; margin: auto; object-fit: contain; border-radius: 10px; }
+.story-date-group { display: flex; flex-direction: column; gap: 4px; }
+.story-group-toggle { display: flex; align-items: center; gap: 8px; width: 100%; height: 38px; border: 0; border-radius: 10px; color: var(--v4-muted); background: transparent; text-align: left; font-size: 12px; line-height: 18px; }
+.story-group-toggle > small { margin-left: auto; }
+.story-workspace .story-index { width: 220px; }
+.stitch-ui .story-workspace .story-entry { align-items: center; gap: 8px; padding: 8px; }
+.story-workspace .story-entry-thumbnail { display: grid; place-items: center; flex: 0 0 58px; width: 58px; height: 46px; margin: 0; border: 1px solid var(--v4-line); border-radius: 6px; background: var(--v4-control); color: var(--v4-muted); }
+.story-entry-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.story-workspace .story-entry-meta { font-size: 12px; line-height: 18px; }
+.story-entry-heading > svg { flex-shrink: 0; color: var(--v4-muted); }
+.stitch-ui .story-workspace .story-title-row { padding: 0; border: 0; }
+.stitch-ui .story-workspace .story-title-input { height: 38px; min-height: 38px; padding: 0 12px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font: 400 14px/22px var(--v4-font); }
+.stitch-ui .story-workspace .story-title-input:focus { border-color: var(--v4-primary); }
+.story-edit-meta { display: flex; flex-shrink: 0; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.story-edit-meta > :is(time, span) { min-width: 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.story-edit-meta > label { margin-left: auto; }
+.story-plain-tools { display: flex; flex-shrink: 0; align-items: center; gap: 4px; overflow-x: auto; padding: 4px; min-height: 46px; border-radius: 10px; background: var(--v4-surface); }
+.story-plain-tools > button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 6px; min-width: 38px; height: 38px; padding: 0 10px; border: 0; border-radius: 10px; color: var(--v4-text); background: transparent; white-space: nowrap; }
+.story-plain-tools > button:hover:not(:disabled) { background: var(--v4-hover); }
+.story-plain-tools > button:disabled { opacity: .5; }
+.story-text-statistics { display: flex; flex-shrink: 0; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.story-text-statistics > details { max-width: 100%; }
+.story-text-statistics summary { cursor: pointer; }
+.story-body-surface { display: flex; flex: 1 0 230px; flex-direction: column; min-height: 230px; padding: 12px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); }
+.story-body-surface .story-text-statistics { padding-top: 8px; border-top: 1px solid var(--v4-line); }
+.stitch-ui .story-workspace .story-body-surface .story-body-input { min-height: 160px; flex: 1 0 160px; padding: 0; }
+.story-attachment-section { display: flex; flex-shrink: 0; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--v4-line); border-radius: 18px; background: var(--v4-surface); }
+.story-attachment-section.is-dragging { border-color: var(--v4-primary); }
+.story-attachment-section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.story-attachment-section .story-image-choice { display: grid; flex: none; width: 84px; height: 84px; place-items: center; padding: 2px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-muted); }
+.story-attachment-section .story-image-choice[aria-pressed="true"] { border-color: var(--v4-primary); }
+.story-attachment-section .story-image-choice img { width: 76px; height: 76px; border: 0; }
+.story-workspace.has-writing-background .story-editor-scroll { --v4-control: #fffaf0; --v4-text: #3b3024; --v4-muted: #6e685c; --v4-line: #d8a760; --s-text: #3b3024; --s-muted: #6e685c; --s-line: #d8a760; color: #3b3024; background: #fffaf0; }
+.story-workspace .story-editor-scroll { padding: 24px; }
+@media (max-width: 700px) { .story-workspace .story-editor-scroll { padding: 16px; } .story-workspace .story-heading-copy > span { display: none; } .story-workspace .story-back { width: 38px; padding: 0; font-size: 0; gap: 0; } .story-document-tools { gap: 4px; } .story-workspace .story-index-toggle { width: 38px; padding: 0; font-size: 0; gap: 0; } .story-edit-meta > time { max-width: 250px; overflow-wrap: anywhere; } }
+@media (max-width: 680px) { .story-context-dialog .modal-dialog-body { padding: 16px; } .story-context-dialog .modal-dialog-footer { padding-inline: 16px; } .story-context-actions > .button { flex: 1; } }
