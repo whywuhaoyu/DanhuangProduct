@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ArrowLeft, Bell, Eye, EyeOff, MessageCircle, Play } from "@lucide/vue";
-import { runtimeApi } from "../../api/runtime";
-import type { PetManifest } from "../../types/runtime";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { ArrowLeft, ArrowUp, Bell, Bug, Compass, Eye, EyeOff, Hand, Hourglass, Info, MessageCircle, Monitor, Pause, Play, RotateCcw, Send, Square } from "@lucide/vue";
+import { isTauri, runtimeApi } from "../../api/runtime";
+import { petMotionApi, type PetMotionKind, type PetMotionState } from "../../api/petMotion";
+import type { PetManifest, SettingsSummary } from "../../types/runtime";
 import SpritePlayer from "../../components/SpritePlayer.vue";
 import AppSelect from "../../components/AppSelect.vue";
 import { toUserFacingError } from "../../composables/userError";
@@ -15,6 +17,16 @@ const message = ref("");
 const failed = ref(false);
 const busy = ref(false);
 const previewAction = ref("idle");
+const previewSelection = ref("idle");
+const motion = ref<PetMotionState | null>(null);
+const motionSettings = ref<SettingsSummary | null>(null);
+const listeners: UnlistenFn[] = [];
+let disposed = false;
+const moving = computed(() => motion.value && ["roam", "chase", "corner", "inertia"].includes(motion.value.mode));
+const motionLabel = computed(() => !isTauri() ? "浏览器预览" : !motion.value ? "读取中" : !motion.value.visible ? "已隐藏"
+  : ({ idle: "静止", roam: "巡游中", chase: "追逐中", corner: "角落停留", drag: "拖动中", "drag-pending": "拖动中", inertia: "惯性移动", action: "原地动作" }[motion.value.mode] ?? "静止"));
+const roamDescription = computed(() => !motionSettings.value ? "正在读取巡游参数…" : motionSettings.value.roam_distance_unit === "unknown" ? motionSettings.value.roam_units_notice
+  : "速度 " + Math.round(motionSettings.value.roam_speed) + " 像素/秒 · 单次距离 " + (motionSettings.value.roam_distance_unit === "px" ? Math.round(motionSettings.value.roam_distance) + " 像素" : Math.round(motionSettings.value.roam_distance * 100) + "% 屏宽"));
 const previewRevision = ref(0);
 const spokenPhrase = ref("");
 const visibleBounds = ref<{ x: number; y: number; width: number; height: number } | null>(null);
@@ -37,6 +49,8 @@ function rememberVisibleBounds(regions: Array<{ x: number; y: number; width: num
   visibleBounds.value = { x: left / scale, y: top / scale, width: Math.max(1, (right - left) / scale), height: Math.max(1, (bottom - top) / scale) };
 }
 const playableActions = computed(() => props.manifest.actions.filter(item => item.playable));
+const previewLabel = computed(() => props.manifest.actions.find(item => item.id === previewAction.value)?.label ?? "待机");
+const actionIcons: Record<string, typeof Play> = { waving: Hand, jumping: ArrowUp, waiting: Hourglass, idle: Pause };
 const actions = computed(() => {
   const playable = playableActions.value;
   const favorites = ["waving", "jumping", "waiting", "idle"];
@@ -47,16 +61,31 @@ const actions = computed(() => {
 });
 const moreActions = computed(() => playableActions.value.filter(item => !actions.value.some(action => action.id === item.id)));
 watch(busy, value => emit("busyChanged", value), { flush: "sync" });
-watch(manifestIdentity, () => { previewAction.value = "idle"; previewRevision.value++; visibleBounds.value = null; message.value = ""; spokenPhrase.value = ""; });
-onBeforeUnmount(() => emit("busyChanged", false));
+watch(manifestIdentity, () => { previewAction.value = "idle"; previewSelection.value = "idle"; previewRevision.value++; visibleBounds.value = null; message.value = ""; spokenPhrase.value = ""; motion.value = null; void petMotionApi.requestState(); });
+onBeforeUnmount(() => { disposed = true; listeners.forEach(stop => stop()); emit("busyChanged", false); });
+async function refreshMotionSettings() { try { const summary = await runtimeApi.getRuntimeSummary(); if (!disposed) motionSettings.value = summary.settings; } catch { if (!disposed) { failed.value = true; message.value = "巡游参数暂未读取，请重试。"; } } }
+onMounted(async () => {
+  await refreshMotionSettings();
+  if (!isTauri() || disposed) return;
+  const stateListener = await listen<PetMotionState>("pet-motion-state", ({ payload }) => {
+    if (payload.pet_id !== props.manifest.pet.id) return;
+    motion.value = payload;
+    if (payload.error) { failed.value = true; message.value = payload.error; }
+  });
+  const settingsListener = await listen("runtime-changed", () => void refreshMotionSettings());
+  if (disposed) { stateListener(); settingsListener(); return; }
+  listeners.push(stateListener, settingsListener);
+  await petMotionApi.requestState();
+});
 
 async function execute(action: () => Promise<unknown>, success: string, failure: string) {
   if (busy.value) return;
   busy.value = true;
+  const petId = props.manifest.pet.id;
   message.value = "";
   failed.value = false;
-  try { await action(); message.value = success; }
-  catch (reason) { failed.value = true; message.value = toUserFacingError(reason, failure); }
+  try { await action(); if (!disposed && props.manifest.pet.id === petId) message.value = success; }
+  catch (reason) { if (!disposed && props.manifest.pet.id === petId) { failed.value = true; message.value = toUserFacingError(reason, failure); } }
   finally { busy.value = false; }
 }
 function speak() {
@@ -64,8 +93,11 @@ function speak() {
   void execute(async () => { const text = phrase.value.trim(); await runtimeApi.speak(text); spokenPhrase.value = text; phrase.value = ""; }, "已显示在桌宠气泡里", "没有发送成功，文字已保留，请重试。");
 }
 function play(id: string) {
-  void execute(async () => { await runtimeApi.playAction(id); previewAction.value = id === "running" ? "running-right" : id; previewRevision.value++; }, "动作已发送到桌宠窗口", "动作没有播放，请重试。");
+  const petId = props.manifest.pet.id;
+  void execute(async () => { await runtimeApi.playAction(id, petId); if (props.manifest.pet.id === petId) { previewAction.value = id === "running" ? "running-right" : id; previewRevision.value++; } }, "动作已发送到桌宠窗口", "动作没有播放，请重试。");
 }
+function preview(id: string) { previewAction.value = id === "running" ? "running-right" : id; previewRevision.value++; }
+function controlMotion(kind: PetMotionKind) { const petId = props.manifest.pet.id; void execute(() => petMotionApi.control(petId, kind), "桌面活动指令已发送，状态由桌宠窗口返回。", "桌面活动没有启动，请重试。"); }
 </script>
 
 <template>
@@ -73,19 +105,36 @@ function play(id: string) {
     <header class="secondary-heading"><button class="s-button quiet" type="button" :disabled="busy" @click="emit('navigate', 'home')"><ArrowLeft :size="16" />陪伴</button><h1>互动</h1><span>和{{ manifest.pet.display_name }}待一会儿</span><button class="s-button quiet heading-action" type="button" :disabled="busy" @click="emit('navigate', 'actions')">管理素材</button></header>
     <div class="operations-scroll">
       <section class="interaction-stage" aria-label="宠物与动作">
+        <header class="interaction-stage-heading"><h2>动作预览 <small>原地动作</small></h2><Monitor :size="16" aria-hidden="true" /></header>
+        <div class="interaction-preview-center">
         <p class="interaction-caption" :class="{ spoken: spokenPhrase }">{{ spokenPhrase || '选一个动作，和它打个招呼。' }}</p>
         <div class="interaction-pet-space"><div class="interaction-pet" :style="figureStyle"><SpritePlayer :key="previewRevision" class="interaction-sprite" :style="spritePosition" :manifest="manifest" :action-id="previewAction" :scale="previewScale" :alpha-hit-test="true" :loop="previewAction === 'idle'" @shape="rememberVisibleBounds" @finished="previewAction = 'idle'" /></div></div>
-        <div class="interaction-actions"><button v-for="action in actions" :key="action.id" class="s-button" :class="{ active: previewAction === (action.id === 'running' ? 'running-right' : action.id) }" type="button" :disabled="busy" @click="play(action.id)"><Play :size="15" />{{ action.label }}</button><div v-if="moreActions.length" class="s-field interaction-more"><AppSelect variant="stitch" model-value="" :options="moreActions" :disabled="busy" label="更多动作" placeholder="更多动作" @update:model-value="play" /></div></div>
+        </div>
+        <footer class="interaction-stage-footer"><span>当前动作：{{ previewLabel }}</span><span>原宠物素材</span></footer>
+        <div class="interaction-preview-controls"><AppSelect v-model="previewSelection" variant="stitch" :options="playableActions" label="预览动作" :disabled="busy" /><button class="s-button primary" type="button" :disabled="busy" @click="preview(previewSelection)"><Play :size="15" />播放动作</button><button class="s-button" type="button" :disabled="busy" @click="preview('idle')"><RotateCcw :size="15" />回到静止</button></div>
+      </section>
+      <div class="interaction-controls">
+      <section class="interaction-motion" aria-label="桌面活动">
+        <header><h2>桌面活动 <small>实际移动</small></h2><span class="motion-status" role="status">当前状态：{{ motionLabel }}</span></header>
+        <div class="interaction-motion-buttons"><button class="s-button" type="button" :disabled="busy" @click="controlMotion('roam')"><Compass :size="16" />巡游一下</button><button class="s-button" type="button" :disabled="busy" @click="controlMotion('chase')"><Bug :size="16" />追蝴蝶</button><button class="s-button" type="button" :disabled="busy || !moving" @click="controlMotion('stop')"><Square :size="16" />停止移动</button></div>
+        <p class="motion-hint"><Info :size="15" />拖动桌宠、切换形象或隐藏桌宠会立即停止。</p>
+        <p class="s-note">{{ roamDescription }}</p><p class="s-note">角落停留仅播放当前宠物已有的嗅闻、站立或吐舌动作。</p>
+      </section>
+      <section class="interaction-action-section" aria-label="播放动作">
+        <h2>即时动作</h2><p class="s-note">选择动作，在桌面上和它互动。</p>
+        <div class="interaction-actions"><button v-for="action in actions" :key="action.id" class="s-button" :class="{ active: previewAction === (action.id === 'running' ? 'running-right' : action.id) }" :aria-pressed="previewAction === (action.id === 'running' ? 'running-right' : action.id)" type="button" :disabled="busy" @click="play(action.id)"><component :is="actionIcons[action.id] || Play" :size="16" />{{ action.label }}</button></div>
+        <div v-if="moreActions.length" class="s-field interaction-more"><span>更多动作</span><AppSelect variant="stitch" model-value="" :options="moreActions" :disabled="busy" label="更多动作" placeholder="选择更多动作…" @update:model-value="play" /></div>
         <p v-if="!actions.length" class="s-note">还没有可以播放的动作。</p>
       </section>
-      <section class="interaction-speech"><form @submit.prevent="speak"><label class="s-field"><input v-model="phrase" :disabled="busy" aria-label="让宠物说的话" maxlength="180" placeholder="让它说一句话…" /></label><button class="s-button primary" type="submit" :disabled="busy || !phrase.trim()">显示气泡</button></form></section>
+      <section class="interaction-speech"><h2>说话气泡</h2><form @submit.prevent="speak"><label class="s-field"><span>自定义对白</span><input v-model="phrase" :disabled="busy" aria-label="让宠物说的话" maxlength="180" placeholder="输入想让它说的话…" /></label><button class="s-button primary" type="submit" :disabled="busy || !phrase.trim()"><Send :size="16" />显示气泡</button></form></section>
       <p v-if="message" class="s-feedback" :class="{ error: failed }" :role="failed ? 'alert' : 'status'">{{ message }}</p>
+      </div>
+    </div>
       <div class="interaction-windows" aria-label="桌面窗口">
         <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.showWindow('pet', false), '桌宠已显示', '桌宠没有显示，请重试。')"><Eye :size="16" />显示桌宠</button>
         <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.hideWindow('pet'), '桌宠已隐藏', '桌宠没有隐藏，请重试。')"><EyeOff :size="16" />隐藏桌宠</button>
         <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.showChatWindow(), '独立对话已打开', '对话窗口暂时无法打开。')"><MessageCircle :size="16" />独立对话</button>
         <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.showReminderWindow(), '提醒窗口已打开', '提醒窗口暂时无法打开。')"><Bell :size="16" />独立提醒</button>
       </div>
-    </div>
   </section>
 </template>

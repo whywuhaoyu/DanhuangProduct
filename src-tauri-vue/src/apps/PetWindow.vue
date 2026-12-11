@@ -1,23 +1,28 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RefreshCw } from "@lucide/vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   availableMonitors,
   currentMonitor,
+  cursorPosition,
   getCurrentWindow,
   LogicalSize,
   PhysicalPosition,
+  PhysicalSize,
   primaryMonitor,
   type Monitor,
-  type PhysicalSize,
 } from "@tauri-apps/api/window";
 import SpritePlayer from "../components/SpritePlayer.vue";
 import { isTauri, runtimeApi } from "../api/runtime";
+import { petMotionApi } from "../api/petMotion";
+import { companionSpeech, type CompanionSpeechRequest } from "../api/companion";
 import type { PetManifest, RuntimeSummary } from "../types/runtime";
 import { monitorAllowsCenterRoam, planRoamPath, type RoamArea } from "../features/pet/roamPolicy";
+import { chooseCompanionPhrase, idleActionCandidates } from "../features/pet/companionPolicy";
+import { useSafeExit } from "../composables/safeExit";
 
-type MotionMode = "idle" | "drag-pending" | "drag" | "inertia" | "roam" | "action";
+type MotionMode = "idle" | "drag-pending" | "drag" | "inertia" | "roam" | "chase" | "corner" | "action";
 
 interface BoundsContext {
   monitors: Monitor[];
@@ -25,13 +30,15 @@ interface BoundsContext {
 }
 
 interface DragSession {
-  pointerId: number;
-  startScreenX: number;
-  startScreenY: number;
-  lastScreenX: number;
-  lastScreenY: number;
-  startPosition: PhysicalPosition;
-  scaleFactor: number;
+  startCursor: PhysicalPosition;
+  lastCursor: PhysicalPosition;
+  grabX: number;
+  grabY: number;
+  threshold: number;
+  physicalScale: number;
+  size: PhysicalSize;
+  finishing: boolean;
+  releaseCursor: PhysicalPosition | null;
   lastTick: number;
   velocityX: number;
   velocityY: number;
@@ -43,6 +50,7 @@ interface DragSession {
 
 const DRAG_THRESHOLD = 8;
 const SCREEN_PADDING = 8;
+const windowsPlacement = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
 
 const manifest = ref<PetManifest | null>(null);
 const runtime = ref<RuntimeSummary | null>(null);
@@ -59,18 +67,25 @@ const unlisteners: UnlistenFn[] = [];
 let sizing = Promise.resolve();
 let wheelTimer = 0;
 let pendingScale: number | null = null;
+let scaleWriteInFlight = false;
+let positionSaveInFlight = 0;
 let talkTimer = 0;
+let companionSessionStarted = performance.now();
+const recentPhrases = new Map<string, string[]>();
 let roamTimer = 0;
 let idleTimer = 0;
 let positionSaveTimer = 0;
 let inertiaFrame = 0;
+let dragFrame = 0;
 let motionToken = 0;
+let completedRunningCycles = 0;
 let roamSettingsRevision = 0;
-let lastInteractionAt = 0;
+let lastInteractionAt = performance.now();
+let dragPointerId: number | null = null;
 let dragSession: DragSession | null = null;
 let boundsContext: BoundsContext | null = null;
 let lastKnownPosition: PhysicalPosition | null = null;
-let pendingPosition: PhysicalPosition | null = null;
+let pendingPosition: { position: PhysicalPosition; dragSize?: PhysicalSize } | null = null;
 let positionWriteInFlight = false;
 let clickTimer = 0;
 let suppressClickUntil = 0;
@@ -79,6 +94,35 @@ let regionObserver: ResizeObserver | null = null;
 let regionElements: HTMLElement[] = [];
 let lastRegionKey = "";
 let regionRevision = 0;
+let disposed = false;
+let companionRequest = 0;
+let companionWorkInFlight = 0;
+let butterflyTransition: Promise<void> = Promise.resolve();
+
+useSafeExit(async () => {
+  if (loading.value || dragging.value || motionMode.value !== "idle" || scaleWriteInFlight || positionSaveInFlight || companionWorkInFlight) return false;
+  // 无宠物或素材读取失败但加载已结束时，没有位置/缩放草稿要写入。
+  if (!ready.value) return pendingScale === null && !pendingPosition && !positionWriteInFlight;
+  window.clearTimeout(wheelTimer);
+  const scale = pendingScale;
+  if (scale !== null) {
+    scaleWriteInFlight = true;
+    try { await runtimeApi.updateSettings({ scale }); if (pendingScale === scale) pendingScale = null; }
+    catch { return false; }
+    finally { scaleWriteInFlight = false; }
+  }
+  try { await sizing; await saveCurrentPosition(true); return true; }
+  catch { return false; }
+}, () => { showSpeech("请先松开桌宠并完成当前动作，再退出。"); }, {
+  freeze: () => { [talkTimer, roamTimer, idleTimer, clickTimer, positionSaveTimer].forEach(window.clearTimeout); },
+  thaw: () => { if (!disposed) { scheduleTalk(); scheduleIdleAction(); scheduleRoam(); if (lastKnownPosition && motionMode.value === "idle") handleMoved(lastKnownPosition); } },
+});
+
+function publishMotion(error?: string) {
+  const petId = manifest.value?.pet.id;
+  if (petId) void petMotionApi.publish({ pet_id: petId, mode: motionMode.value, action_id: actionId.value, visible: petVisible.value, error }).catch(() => console.warn("桌面活动状态暂未送达。"));
+}
+watch([motionMode, actionId, petVisible], () => publishMotion());
 
 function scheduleWindowRegions() {
   if (!isTauri()) return;
@@ -90,7 +134,7 @@ async function updateWindowRegions() {
   const revision = ++regionRevision;
   await nextTick();
   try {
-    const scale = await desktopWindow().scaleFactor();
+    const scale = windowsPlacement ? webviewFactor.value : await desktopWindow().scaleFactor();
     if (revision !== regionRevision) return;
     const element = document.querySelector<HTMLElement>(".pet-hit-area, .pet-recovery, .pet-loading");
     if (!element) return;
@@ -117,7 +161,31 @@ async function updateWindowRegions() {
 }
 
 const displayFactor = ref(1);
-const renderScale = computed(() => (settings.value?.scale ?? 0.7) / (settings.value?.lock_size_across_monitors ? displayFactor.value : 1));
+const webviewFactor = ref(typeof window === "undefined" ? 1 : (window.devicePixelRatio || 1));
+const heldRenderScale = ref<number | null>(null);
+const renderScale = computed(() => {
+  const factor = displayFactor.value;
+  const physicalScale = heldRenderScale.value
+    ?? (settings.value?.scale ?? 0.7) * (settings.value?.lock_size_across_monitors ? 1 : factor);
+  return physicalScale / (windowsPlacement ? webviewFactor.value : factor);
+});
+let resolutionQuery: MediaQueryList | undefined;
+
+function watchWebviewResolution() {
+  // WebView2 can switch raster scale while the native window still belongs to the previous screen.
+  const factor = window.devicePixelRatio || 1;
+  if (resolutionQuery && factor === webviewFactor.value) return;
+  webviewFactor.value = factor;
+  resolutionQuery?.removeEventListener("change", watchWebviewResolution);
+  resolutionQuery = window.matchMedia(`(resolution: ${factor}dppx)`);
+  resolutionQuery.addEventListener("change", watchWebviewResolution);
+  scheduleWindowRegions();
+}
+
+function handleViewportResize() {
+  if (windowsPlacement) watchWebviewResolution();
+  scheduleWindowRegions();
+}
 const settings = computed(() => runtime.value?.settings);
 const dragging = computed(() => motionMode.value === "drag" || motionMode.value === "drag-pending");
 const roaming = computed(() => motionMode.value === "roam");
@@ -163,6 +231,7 @@ async function load() {
     scheduleTalk();
     scheduleRoam();
     scheduleIdleAction();
+    void requestCompanion("startup");
   } catch {
     loadError.value = "宠物没有加载成功。点击这里重新加载。";
   } finally {
@@ -170,8 +239,8 @@ async function load() {
   }
 }
 
-function showSpeech(text: string) {
-  if (petVisible.value && text.trim()) void runtimeApi.showPetSpeech(text).catch(() => undefined);
+function showSpeech(text: string, targetPetId?: string) {
+  if (petVisible.value && text.trim()) void runtimeApi.showPetSpeech(text, undefined, undefined, targetPetId).catch(() => console.warn("气泡暂未显示。"));
 }
 
 function updateShape(regions: Array<{ x: number; y: number; width: number; height: number }>) {
@@ -192,6 +261,7 @@ function playAction(requested: string) {
 }
 
 function finishAction(finished: string) {
+  if (["running-left", "running-right"].includes(finished) && finished === actionId.value) completedRunningCycles += 1;
   if (
     motionMode.value === "action"
     && !["idle", "running-left", "running-right"].includes(finished)
@@ -203,26 +273,34 @@ function finishAction(finished: string) {
 }
 
 function stopMovement(next: MotionMode = "idle") {
-  if (actionId.value === "chase-butterfly") void stopButterfly();
+  if (motionMode.value === "chase" || actionId.value === "chase-butterfly") void stopButterfly();
   motionToken += 1;
   window.cancelAnimationFrame(inertiaFrame);
   inertiaFrame = 0;
+  window.cancelAnimationFrame(dragFrame);
+  dragFrame = 0;
+  const restoreSize = heldRenderScale.value !== null;
+  dragPointerId = null;
   dragSession = null;
+  heldRenderScale.value = null;
   pendingPosition = null;
   motionMode.value = next;
+  if (next === "idle") actionId.value = "idle";
+  if (restoreSize && !disposed) void fitPetWindow().then(constrainCurrentWindow).catch(motionFailure);
 }
 
 async function stopButterfly() {
   if (!isTauri()) return;
-  await runtimeApi.hideWindow("butterfly").catch(() => undefined);
+  const hide = butterflyTransition.then(() => runtimeApi.hideWindow("butterfly"));
+  butterflyTransition = hide.catch(() => console.warn("蝴蝶窗口暂未隐藏。"));
+  await butterflyTransition;
 }
 
-async function startButterfly() {
+async function startButterfly(direction: "left" | "right") {
   if (!isTauri()) return;
-  const direction = Math.random() >= 0.5 ? "right" : "left";
-  await runtimeApi.showButterfly(direction).catch(() => {
-    showSpeech("蝴蝶暂时飞走了，下次再追吧。");
-  });
+  const show = butterflyTransition.then(() => runtimeApi.showButterfly(direction));
+  butterflyTransition = show.catch(() => undefined);
+  await show;
 }
 
 async function refreshBounds() {
@@ -269,8 +347,36 @@ function constrainPosition(position: PhysicalPosition) {
   );
 }
 
-function queuePosition(position: PhysicalPosition) {
-  pendingPosition = constrainPosition(position);
+function fitsVisibleDesktop(position: PhysicalPosition, { monitors, size }: BoundsContext) {
+  const left = position.x - SCREEN_PADDING;
+  const top = position.y - SCREEN_PADDING;
+  const right = position.x + size.width + SCREEN_PADDING;
+  const bottom = position.y + size.height + SCREEN_PADDING;
+  const areas = monitors.map(({ workArea: { position, size } }) => ({
+    left: position.x,
+    top: position.y,
+    right: position.x + size.width,
+    bottom: position.y + size.height,
+  }));
+  // Check the union of work areas without treating gaps between offset monitors as visible.
+  const edges = [left, right, ...areas.flatMap((area) => [area.left, area.right])
+    .filter((edge) => edge > left && edge < right)].sort((a, b) => a - b);
+  return edges.slice(1).every((edge, index) => {
+    if (edge === edges[index]) return true;
+    let covered = top;
+    for (const area of areas.filter((area) => area.left <= edges[index] && area.right >= edge)
+      .sort((a, b) => a.top - b.top)) {
+      if (area.top > covered) break;
+      covered = Math.max(covered, area.bottom);
+      if (covered >= bottom) return true;
+    }
+    return false;
+  });
+}
+
+function queuePosition(position: PhysicalPosition, dragSize?: PhysicalSize) {
+  if (document.body.inert) return;
+  pendingPosition = { position: dragSize ? position : constrainPosition(position), dragSize };
   if (!positionWriteInFlight) void flushQueuedPosition();
 }
 
@@ -278,13 +384,17 @@ async function flushQueuedPosition() {
   positionWriteInFlight = true;
   try {
     while (pendingPosition) {
-      const next = pendingPosition;
+      const { position, dragSize } = pendingPosition;
       pendingPosition = null;
-      await desktopWindow().setPosition(next);
-      lastKnownPosition = next;
+      if (!dragSize || !windowsPlacement ||
+        !await runtimeApi.placeDraggedPet(position.x, position.y, dragSize.width, dragSize.height)) {
+        await desktopWindow().setPosition(position);
+      }
+      lastKnownPosition = position;
     }
   } catch {
     stopMovement();
+    publishMotion("桌宠位置暂未更新，本次移动已停止。");
   } finally {
     positionWriteInFlight = false;
     if (pendingPosition) void flushQueuedPosition();
@@ -292,20 +402,24 @@ async function flushQueuedPosition() {
 }
 
 async function constrainCurrentWindow() {
-  if (!isTauri()) return;
-  await refreshBounds();
+  if (!isTauri() || dragging.value) return;
+  const bounds = await refreshBounds();
   const current = await desktopWindow().outerPosition();
-  const bounded = constrainPosition(current);
+  if (dragging.value) return;
+  const bounded = bounds && fitsVisibleDesktop(current, bounds) ? current : constrainPosition(current);
   if (bounded.x !== current.x || bounded.y !== current.y) await desktopWindow().setPosition(bounded);
   lastKnownPosition = bounded;
 }
 
-async function saveCurrentPosition() {
-  if (!isTauri()) return;
-  await waitForQueuedPosition();
-  await constrainCurrentWindow();
-  const position = lastKnownPosition ?? await desktopWindow().outerPosition();
-  await runtimeApi.savePetPosition(position.x, position.y);
+async function saveCurrentPosition(forExit = false) {
+  if (!isTauri() || (document.body.inert && !forExit)) return;
+  positionSaveInFlight++;
+  try {
+    await waitForQueuedPosition();
+    await constrainCurrentWindow();
+    const position = lastKnownPosition ?? await desktopWindow().outerPosition();
+    await runtimeApi.savePetPosition(position.x, position.y);
+  } finally { positionSaveInFlight--; }
 }
 
 async function waitForQueuedPosition() {
@@ -317,23 +431,38 @@ function fitPetWindow() {
   sizing = sizing.catch(() => undefined).then(async () => {
     if (!isTauri() || !manifest.value) return;
     const pet = desktopWindow();
-    displayFactor.value = await pet.scaleFactor();
-    const scale = renderScale.value;
-    const width = Math.ceil(manifest.value.cell_width * scale);
-    const height = Math.ceil(manifest.value.cell_height * scale);
     await waitForQueuedPosition();
     const [oldSize, position, factor] = await Promise.all([pet.outerSize(), pet.outerPosition(), pet.scaleFactor()]);
-    if (oldSize.width === Math.round(width * factor) && oldSize.height === Math.round(height * factor)) return;
-    await pet.setSize(new LogicalSize(width, height));
-    const size = await pet.outerSize();
-    // Preserve the feet and horizontal center while scale or DPI changes.
-    const dx = Math.round((oldSize.width - size.width) / 2);
-    const dy = oldSize.height - size.height;
-    lastKnownPosition = new PhysicalPosition(position.x + dx, position.y + dy);
-    await pet.setPosition(lastKnownPosition);
-    if (dragSession) {
-      dragSession.startPosition = new PhysicalPosition(dragSession.startPosition.x + dx, dragSession.startPosition.y + dy);
+    if (!manifest.value) return;
+    displayFactor.value = factor;
+    const session = dragSession;
+    const heldSize = session?.started && !session.releaseCursor ? session.size : null;
+    const scale = (settings.value?.scale ?? 0.7) / (settings.value?.lock_size_across_monitors ? factor : 1);
+    const width = Math.ceil(manifest.value.cell_width * scale);
+    const height = Math.ceil(manifest.value.cell_height * scale);
+    const targetSize = heldSize ?? new PhysicalSize(Math.round(width * factor), Math.round(height * factor));
+    const changed = oldSize.width !== targetSize.width || oldSize.height !== targetSize.height;
+    if (!changed && !session?.started) return;
+    if (session?.started && windowsPlacement) {
+      // Apply the new DPI size and anchor in one native move, including on release.
+      queuePosition(positionAtGrab(session, session.releaseCursor ?? session.lastCursor, targetSize), targetSize);
+      await waitForQueuedPosition();
+    } else {
+      if (changed) await pet.setSize(heldSize ?? new LogicalSize(width, height));
+      const size = changed ? await pet.outerSize() : oldSize;
+      if (session?.started && dragSession === session) {
+        queuePosition(positionAtGrab(session, session.releaseCursor ?? session.lastCursor, size), size);
+        await waitForQueuedPosition();
+      } else if (changed && !dragging.value && dragSession === session) {
+        // Outside a drag, keep the feet and horizontal center in place.
+        lastKnownPosition = new PhysicalPosition(
+          position.x + Math.round((oldSize.width - size.width) / 2),
+          position.y + oldSize.height - size.height,
+        );
+        await pet.setPosition(lastKnownPosition);
+      }
     }
+    if (session?.releaseCursor && dragSession === session) heldRenderScale.value = null;
     lastRegionKey = "";
     await refreshBounds();
     scheduleWindowRegions();
@@ -345,18 +474,10 @@ async function handleScaleChanged() {
   if (!isTauri()) return;
   await fitPetWindow();
   await constrainCurrentWindow();
-  if (!dragSession) return;
-  const [position, scaleFactor] = await Promise.all([desktopWindow().outerPosition(), desktopWindow().scaleFactor()]);
-  lastKnownPosition = position;
-  dragSession.startPosition = position;
-  dragSession.startScreenX = dragSession.lastScreenX;
-  dragSession.startScreenY = dragSession.lastScreenY;
-  dragSession.scaleFactor = scaleFactor;
-  dragSession.velocityX = 0; dragSession.velocityY = 0; dragSession.intentX = 0;
 }
 
 function resizeWithWheel(event: WheelEvent) {
-  if (!event.ctrlKey || !settings.value) return;
+  if (document.body.inert || !event.ctrlKey || !settings.value) return;
   event.preventDefault();
   pendingScale = Math.min(1.5, Math.max(0.2, (pendingScale ?? settings.value.scale) + (event.deltaY < 0 ? 0.04 : -0.04)));
   runtime.value!.settings.scale = pendingScale;
@@ -366,8 +487,10 @@ function resizeWithWheel(event: WheelEvent) {
     const scale = pendingScale;
     pendingScale = null;
     if (scale === null) return;
+    scaleWriteInFlight = true;
     try { await runtimeApi.updateSettings({ scale }); }
-    catch { showSpeech("大小没有保存，请在外观设置中重试。"); }
+    catch { if (pendingScale === null) pendingScale = scale; showSpeech("大小没有保存，请在外观设置中重试。"); }
+    finally { scaleWriteInFlight = false; }
   }, 220);
 }
 
@@ -398,28 +521,32 @@ function updateDragDirection(session: DragSession, now: number, deltaX: number) 
 }
 
 async function beginDrag(event: PointerEvent) {
-  if (event.button !== 0 || !isTauri()) return;
+  if (event.button !== 0 || !event.isPrimary || document.body.inert || !isTauri() || dragging.value) return;
   window.clearTimeout(clickTimer);
+  window.clearTimeout(positionSaveTimer);
   stopMovement("drag-pending");
   const token = motionToken;
   const target = event.currentTarget as HTMLElement;
-  target.setPointerCapture(event.pointerId);
+  const factor = window.devicePixelRatio;
+  const grabX = event.clientX * factor;
+  const grabY = event.clientY * factor;
+  const physicalScale = renderScale.value * factor;
   try {
-    const [position, scaleFactor] = await Promise.all([
-      desktopWindow().outerPosition(),
-      desktopWindow().scaleFactor(),
-      refreshBounds(),
-    ]);
+    target.setPointerCapture(event.pointerId);
+    dragPointerId = event.pointerId;
+    const [position, size] = await Promise.all([desktopWindow().outerPosition(), desktopWindow().outerSize()]);
     if (token !== motionToken || motionMode.value !== "drag-pending") return;
-    lastKnownPosition = position;
-    dragSession = {
-      pointerId: event.pointerId,
-      startScreenX: event.screenX,
-      startScreenY: event.screenY,
-      lastScreenX: event.screenX,
-      lastScreenY: event.screenY,
-      startPosition: position,
-      scaleFactor,
+    const cursor = new PhysicalPosition(position.x + grabX, position.y + grabY);
+    const session: DragSession = {
+      startCursor: cursor,
+      lastCursor: cursor,
+      grabX,
+      grabY,
+      threshold: DRAG_THRESHOLD * factor,
+      physicalScale,
+      size,
+      finishing: false,
+      releaseCursor: null,
       lastTick: performance.now(),
       velocityX: 0,
       velocityY: 0,
@@ -428,29 +555,50 @@ async function beginDrag(event: PointerEvent) {
       lastDirectionChange: performance.now(),
       started: false,
     };
+    dragSession = session;
+    followDrag(session);
   } catch {
-    stopMovement();
+    if (token === motionToken) stopMovement();
   }
 }
 
-function moveDrag(event: PointerEvent) {
-  const session = dragSession;
-  if (!session || event.pointerId !== session.pointerId || motionMode.value === "idle") return;
-  const rawTotalX = (event.screenX - session.startScreenX) * session.scaleFactor;
-  const rawTotalY = (event.screenY - session.startScreenY) * session.scaleFactor;
-  const threshold = DRAG_THRESHOLD * session.scaleFactor;
-  if (!session.started && rawTotalX * rawTotalX + rawTotalY * rawTotalY < threshold * threshold) return;
+function positionAtGrab(session: DragSession, cursor: PhysicalPosition, size = session.size) {
+  return new PhysicalPosition(
+    Math.round(cursor.x - session.grabX * size.width / session.size.width),
+    Math.round(cursor.y - session.grabY * size.height / session.size.height),
+  );
+}
+
+function followDrag(session: DragSession) {
+  dragFrame = window.requestAnimationFrame(async () => {
+    try {
+      if (windowsPlacement) watchWebviewResolution();
+      const cursor = await cursorPosition();
+      if (dragSession !== session || session.finishing) return;
+      moveDrag(session, cursor);
+      followDrag(session);
+    } catch {
+      if (dragSession === session && !session.finishing) stopMovement();
+    }
+  });
+}
+
+function moveDrag(session: DragSession, cursor: PhysicalPosition) {
+  if (!session.started && Math.hypot(cursor.x - session.startCursor.x, cursor.y - session.startCursor.y) < session.threshold) return;
   const now = performance.now();
   if (!session.started) {
     session.started = true;
+    heldRenderScale.value = session.physicalScale;
     motionMode.value = "drag";
-    lastInteractionAt = Date.now();
+    window.clearTimeout(clickTimer);
+    lastInteractionAt = performance.now();
     scheduleTalk();
-    void runtimeApi.recordInteraction("interaction").catch(() => undefined);
+    void runtimeApi.recordInteraction("interaction", manifest.value?.pet.id).catch(() => console.warn("互动次数未保存。"));
   }
 
-  const deltaX = (event.screenX - session.lastScreenX) * session.scaleFactor;
-  const deltaY = (event.screenY - session.lastScreenY) * session.scaleFactor;
+  const deltaX = cursor.x - session.lastCursor.x;
+  const deltaY = cursor.y - session.lastCursor.y;
+  if (!deltaX && !deltaY) return;
   const dt = Math.max(16, now - session.lastTick) / 1000;
   const sensitivity = settings.value?.drag_sensitivity ?? 1;
   const rawVelocityX = (deltaX / dt) * sensitivity;
@@ -458,39 +606,44 @@ function moveDrag(event: PointerEvent) {
   session.velocityX = rawVelocityX * 0.3 + session.velocityX * 0.7;
   session.velocityY = rawVelocityY * 0.3 + session.velocityY * 0.7;
   session.intentX = Math.max(-18, Math.min(18, session.intentX * 0.72 + deltaX));
-  session.lastScreenX = event.screenX;
-  session.lastScreenY = event.screenY;
+  session.lastCursor = cursor;
   session.lastTick = now;
   updateDragDirection(session, now, deltaX);
 
-  // 按住时保持抓取点，灵敏度仅影响动作和松手惯性，不能缩放鼠标位移。
-  queuePosition(new PhysicalPosition(
-    session.startPosition.x + Math.round(rawTotalX),
-    session.startPosition.y + Math.round(rawTotalY),
-  ));
+  // 鼠标按住时允许窗口跨在接缝上，屏幕范围约束在松手后恢复。
+  queuePosition(positionAtGrab(session, cursor), session.size);
 }
 
-async function finishDrag(event?: PointerEvent) {
+async function finishDrag(event: PointerEvent) {
   const session = dragSession;
-  if (event && session && event.pointerId !== session.pointerId) return;
-  if (event) {
-    const target = event.currentTarget as HTMLElement;
-    if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
-  }
+  if (event.pointerId !== dragPointerId || session?.finishing) return;
+  if (session) session.finishing = true;
+  const target = event.currentTarget as HTMLElement;
+  if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
   if (!session) {
     if (motionMode.value === "drag-pending") stopMovement();
     return;
   }
-  dragSession = null;
+  window.cancelAnimationFrame(dragFrame);
+  if (session.started) suppressClickUntil = Date.now() + 320;
+  const cancelled = event.type !== "pointerup";
+  const cursor = cancelled ? session.lastCursor : await cursorPosition().catch(() => session.lastCursor);
+  if (dragSession !== session) return;
+  moveDrag(session, cursor);
   if (!session.started) {
     stopMovement();
     return;
   }
   suppressClickUntil = Date.now() + 320;
-
   const inertia = settings.value?.inertia ?? 0;
   const speed = Math.abs(session.velocityX) + Math.abs(session.velocityY);
-  if (speed > 700 && inertia > 0.05) {
+  const shouldStartInertia = !cancelled && performance.now() - session.lastTick < 100 && speed > 700 && inertia > 0.05;
+  session.releaseCursor = cursor;
+  await fitPetWindow().catch(() => undefined);
+  await waitForQueuedPosition();
+  if (dragSession !== session) return;
+
+  if (shouldStartInertia) {
     startInertia(session.velocityX, session.velocityY, inertia);
   } else {
     stopMovement();
@@ -547,7 +700,7 @@ async function openQuickMenu(event: MouseEvent) {
 async function petDoubleClick() {
   window.clearTimeout(clickTimer);
   if (Date.now() < suppressClickUntil) return;
-  lastInteractionAt = Date.now();
+  lastInteractionAt = performance.now();
   scheduleTalk();
   await runtimeApi.showChatWindow().catch(() => {
     showSpeech("对话窗口暂时没有打开，请从右键菜单重试。");
@@ -555,16 +708,17 @@ async function petDoubleClick() {
 }
 
 function petSingleClick() {
-  if (Date.now() < suppressClickUntil) return;
+  if (document.body.inert || Date.now() < suppressClickUntil) return;
   window.clearTimeout(clickTimer);
   clickTimer = window.setTimeout(() => {
     if (motionMode.value !== "idle") return;
-    lastInteractionAt = Date.now();
+    lastInteractionAt = performance.now();
     scheduleTalk();
     showSpeech("主人，我在这里。");
     motionMode.value = "action";
     if (!playAction("waving") && !playAction("waiting")) stopMovement();
-    void runtimeApi.recordInteraction("interaction").catch(() => undefined);
+    companionWorkInFlight++;
+    void runtimeApi.recordInteraction("interaction", manifest.value?.pet.id).catch(() => console.warn("互动次数未保存。")).finally(() => { companionWorkInFlight--; });
   }, 220);
 }
 
@@ -574,40 +728,84 @@ function petKeyboard(event: KeyboardEvent) {
   petSingleClick();
 }
 
+async function touchPet() {
+  const petId = manifest.value?.pet.id;
+  if (document.body.inert || !petId || !petVisible.value || dragging.value) return;
+  stopMovement();
+  const token = motionToken;
+  lastInteractionAt = performance.now();
+  scheduleTalk();
+  const recent = recentPhrases.get(petId) ?? [];
+  const phrase = chooseCompanionPhrase(new Date().getHours(), (performance.now() - companionSessionStarted) / 60000, 0, runtime.value?.companion.level ?? 1, recent);
+  const current = () => !disposed && token === motionToken && petId === manifest.value?.pet.id && petVisible.value;
+  companionWorkInFlight++;
+  try {
+    await runtimeApi.recordInteraction("interaction", petId);
+    if (!current()) return;
+    await runtimeApi.showPetSpeech(phrase, undefined, petId);
+    if (!current() || !manifest.value) return;
+    recentPhrases.set(petId, [...recent, phrase].slice(-8));
+    if (Math.random() < 0.22) {
+      const choices = idleActionCandidates(manifest.value.actions, ["waving", "waiting", "review", "failed", "jumping"]);
+      if (choices.length) { motionMode.value = "action"; if (!playAction(choices[Math.floor(Math.random() * choices.length)]!)) stopMovement(); }
+    }
+  } catch { if (current()) publishMotion("摸摸互动没有完成，请重试；未展示的话术不会累计说话次数。"); }
+  finally { companionWorkInFlight--; }
+}
+
+async function requestCompanion(reason: CompanionSpeechRequest["reason"]) {
+  const petId = manifest.value?.pet.id;
+  if (document.body.inert || !isTauri() || !petId || !petVisible.value || !settings.value?.talk_enabled || motionMode.value !== "idle") return;
+  const request = ++companionRequest;
+  const token = motionToken;
+  const interaction = lastInteractionAt;
+  const recent = recentPhrases.get(petId) ?? [];
+  companionWorkInFlight++;
+  try {
+    const result = await companionSpeech({
+      pet_id: petId, reason, hour: new Date().getHours(),
+      companion_minutes: (performance.now() - companionSessionStarted) / 60000,
+      quiet_minutes: (performance.now() - interaction) / 60000, recent_phrases: recent,
+    });
+    if (!result || disposed || request !== companionRequest || token !== motionToken || interaction !== lastInteractionAt
+      || manifest.value?.pet.id !== petId || result.pet_id !== petId || !petVisible.value
+      || !settings.value?.talk_enabled || motionMode.value !== "idle") return;
+    if (reason === "scheduled" && performance.now() - interaction < settings.value.talk_after_interaction_delay * 1000) return;
+    await runtimeApi.showPetSpeech(result.text, petId);
+    recentPhrases.set(petId, [...recent, result.text].slice(-8));
+    if (disposed || request !== companionRequest || token !== motionToken || petId !== manifest.value?.pet.id || !petVisible.value) return;
+    // 只使用当前宠物确有的原地动作；移动类只能经桌面活动入口发起。
+    if (result.action_id && idleActionCandidates(manifest.value.actions, [result.action_id]).includes(result.action_id)) {
+      motionMode.value = "action";
+      if (!playAction(result.action_id)) stopMovement();
+    }
+  } catch { console.warn("主动陪伴话术没有送达，本次未记录说话次数。"); }
+  finally { companionWorkInFlight--; }
+}
+
 function scheduleTalk() {
   window.clearTimeout(talkTimer);
-  if (!petVisible.value || !settings.value?.talk_enabled) return;
-  const interval = Math.max(20, settings.value.talk_interval) * 1000;
+  if (document.body.inert || !petVisible.value || !settings.value?.talk_enabled) return;
+  const interval = Math.max(15, settings.value.talk_interval) * 1000;
   const quietPeriod = Math.max(0, settings.value.talk_after_interaction_delay) * 1000;
-  const quietRemaining = Math.max(0, quietPeriod - (Date.now() - lastInteractionAt));
-  talkTimer = window.setTimeout(() => {
-    if (motionMode.value === "idle" && Date.now() - lastInteractionAt >= quietPeriod) {
-      const phrases = [
-        "主人，记得喝口水。",
-        "我在桌边，不会打扰你。",
-        "肩膀放松一点吧。",
-        "做完这一小段就休息一下。",
-      ];
-      showSpeech(phrases[Math.floor(Math.random() * phrases.length)]);
-    }
-    scheduleTalk();
+  const quietRemaining = Math.max(0, quietPeriod - (performance.now() - lastInteractionAt));
+  talkTimer = window.setTimeout(async () => {
+    if (motionMode.value === "idle" && performance.now() - lastInteractionAt >= quietPeriod) await requestCompanion("scheduled");
+    if (!disposed) scheduleTalk();
   }, Math.max(interval, quietRemaining));
 }
 
 function scheduleIdleAction() {
   window.clearTimeout(idleTimer);
-  if (!petVisible.value) return;
-  const delay = Math.max(5, settings.value?.idle_action_interval ?? 45) * 1000;
+  if (document.body.inert || !petVisible.value) return;
+  const delay = Math.max(3, settings.value?.idle_action_interval ?? 45) * 1000;
   idleTimer = window.setTimeout(() => {
     if (motionMode.value === "idle" && manifest.value) {
-      const candidates = manifest.value.actions.filter(
-        (action) => action.playable
-          && !action.id.startsWith("running")
-          && !["idle", "failed", "crying", "angry"].includes(action.id),
-      );
+      const candidates = idleActionCandidates(manifest.value.actions,
+        ["waiting", "waving", "jumping", "review", "failed", ...(settings.value?.quick_menu_actions ?? [])]);
       if (candidates.length) {
         motionMode.value = "action";
-        playAction(candidates[Math.floor(Math.random() * candidates.length)].id);
+        if (!playAction(candidates[Math.floor(Math.random() * candidates.length)]!)) stopMovement();
       }
     }
     scheduleIdleAction();
@@ -616,89 +814,130 @@ function scheduleIdleAction() {
 
 function scheduleRoam() {
   window.clearTimeout(roamTimer);
-  if (!petVisible.value || !settings.value?.roam_enabled || !isTauri()) return;
+  if (document.body.inert || !petVisible.value || !settings.value?.roam_enabled || settings.value.roam_distance_unit === "unknown" || !isTauri()) return;
   roamTimer = window.setTimeout(async () => {
-    await roamOnce().catch(() => undefined);
+    await roamOnce().catch(motionFailure);
     scheduleRoam();
   }, Math.max(3, settings.value.roam_interval) * 1000);
 }
 
-async function roamOnce() {
-  if (!settings.value?.roam_enabled || motionMode.value !== "idle") return;
-  const token = ++motionToken;
-  const settingsRevision = roamSettingsRevision;
-  const [position, current, primary, context] = await Promise.all([
-    desktopWindow().outerPosition(),
-    currentMonitor(),
-    primaryMonitor(),
-    refreshBounds(),
-  ]);
-  if (token !== motionToken || settingsRevision !== roamSettingsRevision
-    || !settings.value?.roam_enabled || !current || !context?.monitors.length) return;
-  lastKnownPosition = position;
+function directionalRunTarget(start: { x: number; y: number }, area: RoamArea, distance: number, direction: "left" | "right") {
+  const available = direction === "left" ? Math.max(0, start.x - area.left) : Math.max(0, area.right - start.x);
+  const travel = Math.min(distance, available);
+  return { x: start.x + (direction === "left" ? -travel : travel), y: start.y };
+}
+
+async function roamOnce(forced = false, chase = false, requestedDirection?: "left" | "right") {
+  if (document.body.inert || !isTauri() || !petVisible.value || !settings.value || (!forced && (!settings.value.roam_enabled || motionMode.value !== "idle"))) return;
+  if (dragging.value) throw new Error("正在拖动桌宠，请松开后再试。");
   const policy = settings.value;
-  const sameMonitor = (left: Monitor, right: Monitor) => left.position.x === right.position.x
-    && left.position.y === right.position.y && left.size.width === right.size.width && left.size.height === right.size.height;
-  const primaryTarget = primary ?? context.monitors[0];
-  // “只在当前屏”优先；关闭跨屏时回到主屏，与 Tk 的屏幕集合保持一致。
-  const targetMonitor = policy.roam_current_monitor_only ? current : policy.multi_monitor_roam
-    ? context.monitors[Math.floor(Math.random() * context.monitors.length)] : primaryTarget;
-  const areaFor = (monitor: Monitor): RoamArea => {
-    const area = monitor.workArea;
-    const left = area.position.x + SCREEN_PADDING;
-    const top = area.position.y + SCREEN_PADDING;
-    return {
-      left, top,
-      right: Math.max(left, area.position.x + area.size.width - context.size.width - SCREEN_PADDING),
-      bottom: Math.max(top, area.position.y + area.size.height - context.size.height - SCREEN_PADDING),
+  if (policy.roam_distance_unit === "unknown" || policy.roam_units_version !== 2) throw new Error("请先在巡游设置中确认速度和距离单位。");
+  if (!manifest.value?.actions.some(action => action.playable && action.id.startsWith("running-"))) throw new Error("当前宠物还没有可用的跑动动作。");
+  if (requestedDirection && !manifest.value.actions.some(action => action.playable && action.id === `running-${requestedDirection}`)) throw new Error("当前宠物还没有这个方向的跑动动作。");
+  stopMovement(chase ? "chase" : "roam");
+  const token = motionToken;
+  const petId = manifest.value.pet.id;
+  const settingsRevision = roamSettingsRevision;
+  const active = () => !disposed && token === motionToken && petId === manifest.value?.pet.id && petVisible.value && settingsRevision === roamSettingsRevision;
+  try {
+    await waitForQueuedPosition();
+    const [position, current, primary, context] = await Promise.all([
+      desktopWindow().outerPosition(), currentMonitor(), primaryMonitor(), refreshBounds(),
+    ]);
+    if (!active() || !current || !context?.monitors.length) return;
+    lastKnownPosition = position;
+    const sameMonitor = (left: Monitor, right: Monitor) => left.position.x === right.position.x
+      && left.position.y === right.position.y && left.size.width === right.size.width && left.size.height === right.size.height;
+    const primaryTarget = primary ?? context.monitors[0]!;
+    const targetMonitor = requestedDirection || chase || policy.roam_current_monitor_only ? current : policy.multi_monitor_roam
+      ? context.monitors[Math.floor(Math.random() * context.monitors.length)]! : current;
+    const areaFor = (monitor: Monitor): RoamArea => {
+      const area = monitor.workArea;
+      const left = area.position.x + SCREEN_PADDING, top = area.position.y + SCREEN_PADDING;
+      return { left, top, right: Math.max(left, area.position.x + area.size.width - context.size.width - SCREEN_PADDING),
+        bottom: Math.max(top, area.position.y + area.size.height - context.size.height - SCREEN_PADDING) };
     };
-  };
-  const targetArea = areaFor(targetMonitor);
-  const currentAllowsCenter = monitorAllowsCenterRoam(policy, sameMonitor(current, primaryTarget));
-  const targetAllowsCenter = monitorAllowsCenterRoam(policy, sameMonitor(targetMonitor, primaryTarget));
-  const path = planRoamPath({
-    start: position, currentArea: areaFor(current), targetArea,
-    sameMonitor: sameMonitor(current, targetMonitor), currentAllowsCenter, targetAllowsCenter,
-    distance: policy.roam_distance,
-    destination: { x: randomBetween(targetArea.left, targetArea.right), y: randomBetween(targetArea.top, targetArea.bottom) },
-  });
-  let previous = { x: position.x, y: position.y };
-  const totalDistance = path.reduce((total, point) => {
-    const segment = Math.hypot(point.x - previous.x, point.y - previous.y);
-    previous = point;
-    return total + segment;
-  }, 0);
-  if (totalDistance < 1 || (totalDistance < 10 && currentAllowsCenter && targetAllowsCenter)) return;
-  motionMode.value = "roam";
-  const frameBudget = Math.min(180, Math.max(10, Math.ceil(totalDistance / Math.max(3, policy.roam_speed * 3))));
-  let from = { x: position.x, y: position.y };
-  for (const target of path) {
-    const distance = Math.hypot(target.x - from.x, target.y - from.y);
-    if (!distance) continue;
-    playAction(target.x < from.x ? "running-left" : "running-right");
-    const steps = Math.max(1, Math.ceil(frameBudget * distance / totalDistance));
-    for (let step = 1; step <= steps; step += 1) {
-      if (token !== motionToken || motionMode.value !== "roam") return;
-      const progress = step / steps;
-      const eased = progress * (2 - progress);
-      queuePosition(new PhysicalPosition(
-        Math.round(from.x + (target.x - from.x) * eased),
-        Math.round(from.y + (target.y - from.y) * eased),
-      ));
-      await delay(28);
+    const targetArea = areaFor(targetMonitor), currentArea = areaFor(current);
+    const direction = requestedDirection ?? (currentArea.right - position.x >= position.x - currentArea.left ? "right" : "left");
+    const chaseDistance = Math.min(520, Math.max(260, current.workArea.size.width * 0.28));
+    const distance = policy.roam_distance_unit === "screen_fraction" ? policy.roam_distance * current.workArea.size.width : policy.roam_distance;
+    // 显式左右跑动只走当前屏幕内的水平短路径，不交给沿边巡游重新选方向。
+    const path = requestedDirection ? [directionalRunTarget(position, currentArea, distance, requestedDirection)] : chase ? [{
+      x: Math.min(currentArea.right, Math.max(currentArea.left, position.x + (direction === "right" ? chaseDistance : -chaseDistance))),
+      y: Math.min(currentArea.bottom, Math.max(currentArea.top, position.y + [-36, -22, 18, 30][Math.floor(Math.random() * 4)]!)),
+    }] : planRoamPath({
+      start: position, currentArea, targetArea, sameMonitor: sameMonitor(current, targetMonitor),
+      currentAllowsCenter: monitorAllowsCenterRoam(policy, sameMonitor(current, primaryTarget)),
+      targetAllowsCenter: monitorAllowsCenterRoam(policy, sameMonitor(targetMonitor, primaryTarget)), distance,
+      destination: { x: randomBetween(targetArea.left, targetArea.right), y: randomBetween(targetArea.top, targetArea.bottom) },
+    });
+    if (chase) { await startButterfly(direction); if (!active()) return; }
+    let from = { x: position.x, y: position.y };
+    for (const target of path) {
+      if (!active()) return;
+      const segment = Math.hypot(target.x - from.x, target.y - from.y);
+      if (segment < 1 && !requestedDirection) continue;
+      const running = requestedDirection ? `running-${requestedDirection}` : target.x < from.x ? "running-left" : "running-right";
+      // 同动作可能正播放到半程；等两个 finished 保证新请求后至少完整播放一轮。
+      const completeBy = completedRunningCycles + (actionId.value === running ? 2 : 1);
+      if (!playAction(chase && running === "running-right" ? "chase-butterfly" : running)) playAction(running);
+      let traveled = 0, tickAt = performance.now();
+      while (traveled < segment) {
+        await delay(28);
+        if (!active()) return;
+        const now = performance.now();
+        // 实际时间步进；挂起后不一次跳过整段屏幕。
+        traveled = Math.min(segment, traveled + policy.roam_speed * Math.min(0.1, (now - tickAt) / 1000));
+        tickAt = now;
+        const progress = traveled / segment;
+        const point = new PhysicalPosition(Math.round(from.x + (target.x - from.x) * progress), Math.round(from.y + (target.y - from.y) * progress));
+        queuePosition(point);
+        await waitForQueuedPosition();
+        if (!active()) return;
+        if (chase) await emitTo("butterfly", "butterfly-follow", {
+          x: point.x + (direction === "right" ? context.size.width - 20 : -20),
+          y: point.y + Math.round(18 + Math.sin(now / 170) * 12), direction,
+          area: { left: current.workArea.position.x, top: current.workArea.position.y,
+            right: current.workArea.position.x + current.workArea.size.width, bottom: current.workArea.position.y + current.workArea.size.height },
+        });
+      }
+      if (requestedDirection) {
+        while (active() && completedRunningCycles < completeBy) await delay(28);
+        if (!active()) return;
+      }
+      from = target;
+      if (!chase && !requestedDirection && (nearCorner(target, currentArea) || nearCorner(target, targetArea))) {
+        const cornerAction = ["sniffing", "standing", "tongue"].find(id => manifest.value?.actions.some(action => action.id === id && action.playable));
+        if (cornerAction) {
+          motionMode.value = "corner"; playAction(cornerAction);
+          await delay(randomBetween(700, 1400));
+          if (!active()) return;
+          motionMode.value = "roam";
+        }
+      }
     }
-    from = target;
+    if (!active()) return;
+    await saveCurrentPosition();
+    if (!active()) return;
+    await runtimeApi.recordInteraction("roam", petId);
+  } finally {
+    if (token === motionToken) { stopMovement(); await stopButterfly(); scheduleRoam(); }
   }
-  if (token !== motionToken) return;
-  motionMode.value = "idle";
-  actionId.value = "idle";
-  await runtimeApi.recordInteraction("roam").catch(() => undefined);
-  await saveCurrentPosition().catch(() => undefined);
+}
+
+function nearCorner(point: { x: number; y: number }, area: RoamArea) {
+  return Math.min(Math.abs(point.x - area.left), Math.abs(point.x - area.right)) <= 6
+    && Math.min(Math.abs(point.y - area.top), Math.abs(point.y - area.bottom)) <= 6;
+}
+
+function motionFailure(reason: unknown) {
+  const message = reason instanceof Error ? reason.message : "桌面活动没有完成，请重试。";
+  publishMotion(message);
 }
 
 function handleMoved(position: PhysicalPosition) {
   lastKnownPosition = position;
-  if (["drag", "inertia", "roam"].includes(motionMode.value)) return;
+  if (dragging.value || ["inertia", "roam", "chase", "corner"].includes(motionMode.value)) return;
   window.clearTimeout(positionSaveTimer);
   positionSaveTimer = window.setTimeout(() => {
     void saveCurrentPosition().catch(() => undefined);
@@ -716,13 +955,15 @@ function delay(milliseconds: number) {
 onMounted(async () => {
   if (isTauri()) {
     regionObserver = new ResizeObserver(scheduleWindowRegions);
-    window.addEventListener("resize", scheduleWindowRegions);
+    window.addEventListener("resize", handleViewportResize);
+    if (windowsPlacement) watchWebviewResolution();
   }
   await load();
   if (!isTauri()) return;
   unlisteners.push(
     await desktopWindow().onMoved(({ payload }) => handleMoved(payload)),
-    await desktopWindow().onScaleChanged(async () => {
+    await desktopWindow().onScaleChanged(async ({ payload }) => {
+      displayFactor.value = payload.scaleFactor;
       await handleScaleChanged();
       scheduleWindowRegions();
     }),
@@ -733,14 +974,50 @@ onMounted(async () => {
       scheduleTalk(); scheduleRoam(); scheduleIdleAction();
     }),
     await listen("pet-shown", () => { lastRegionKey = ""; scheduleWindowRegions(); void constrainCurrentWindow(); }),
-    await listen<{ actionId: string }>("pet-action", ({ payload }) => {
-      const persistent = ["idle", "running", "running-left", "running-right"].includes(payload.actionId);
-      stopMovement(persistent ? "idle" : "action");
-      if (!playAction(payload.actionId)) stopMovement();
-      else if (payload.actionId === "chase-butterfly") void startButterfly();
+    await listen("pet-motion-query", () => publishMotion()),
+    await listen<{ pet_id: string; kind: string }>("pet-motion-control", ({ payload }) => {
+      if (payload.pet_id !== manifest.value?.pet.id) return;
+      lastInteractionAt = performance.now(); scheduleTalk();
+      if (payload.kind === "stop") { stopMovement(); void saveCurrentPosition().catch(motionFailure); }
+      else void roamOnce(true, payload.kind === "chase").catch(motionFailure);
     }),
-    await listen<{ text: string }>("pet-speech", ({ payload }) => showSpeech(payload.text)),
+    await listen<{ pet_id: string }>("pet-touch", ({ payload }) => {
+      if (payload.pet_id !== manifest.value?.pet.id || !petVisible.value) return;
+      void touchPet();
+    }),
+    await listen<{ actionId: string; pet_id?: string }>("pet-action", ({ payload }) => {
+      if (payload.pet_id && payload.pet_id !== manifest.value?.pet.id) return;
+      lastInteractionAt = performance.now();
+      scheduleTalk();
+      if (["running", "running-left", "running-right", "chase-butterfly"].includes(payload.actionId)) {
+        const direction = payload.actionId === "running-left" ? "left" : payload.actionId === "running-right" ? "right" : undefined;
+        void roamOnce(true, payload.actionId === "chase-butterfly", direction).catch(motionFailure); return;
+      }
+      stopMovement(payload.actionId === "idle" ? "idle" : "action");
+      if (!playAction(payload.actionId)) stopMovement();
+    }),
+    await listen<{ text: string; pet_id?: string; action_id?: string }>("pet-speech", ({ payload }) => {
+      if (payload.pet_id && payload.pet_id !== manifest.value?.pet.id) return;
+      lastInteractionAt = performance.now();
+      scheduleTalk();
+      showSpeech(payload.text, payload.pet_id);
+      if (payload.action_id && petVisible.value && motionMode.value === "idle" && manifest.value
+        && idleActionCandidates(manifest.value.actions, [payload.action_id]).includes(payload.action_id)) {
+        motionMode.value = "action";
+        if (!playAction(payload.action_id)) stopMovement();
+      }
+    }),
+    await listen<{ pet_id: string; level: number; title: string }>("pet-level-up", ({ payload }) => {
+      if (payload.pet_id !== manifest.value?.pet.id || !petVisible.value) return;
+      if (!Number.isSafeInteger(payload.level) || payload.level < 1 || !payload.title) return;
+      showSpeech(`我升级了：Lv${payload.level} ${payload.title}。`, payload.pet_id);
+    }),
     await listen<PetManifest>("pet-manifest-changed", ({ payload }) => {
+      const switched = manifest.value?.pet.id !== payload.pet.id;
+      if (switched) {
+        companionSessionStarted = performance.now();
+        lastInteractionAt = companionSessionStarted;
+      }
       void stopButterfly();
       shape.value = [];
       manifest.value = payload;
@@ -752,18 +1029,19 @@ onMounted(async () => {
       scheduleTalk();
       scheduleRoam();
       scheduleIdleAction();
+      if (switched) void requestCompanion("switch");
     }),
     await listen("runtime-changed", async () => {
       const nextRuntime = await runtimeApi.getRuntimeSummary();
       const previousSettings = runtime.value?.settings;
       runtime.value = nextRuntime;
-      const roamKeys = ["roam_enabled", "roam_interval", "roam_speed", "roam_distance", "roam_allow_center",
+      const roamKeys = ["roam_enabled", "roam_interval", "roam_speed", "roam_distance", "roam_distance_unit", "roam_units_version", "roam_allow_center",
         "roam_current_monitor_only", "multi_monitor_roam", "primary_monitor_edge_only", "secondary_monitor_full_roam"] as const;
       const roamSettingsChanged = roamKeys.some(key => previousSettings?.[key] !== nextRuntime.settings[key]);
       if (roamSettingsChanged) {
         // 独立版本同时作废等待 IPC 的旧初始化，不打断拖拽、惯性和手动动作。
         roamSettingsRevision += 1;
-        if (motionMode.value === "roam") stopMovement();
+        if (["roam", "chase", "corner"].includes(motionMode.value)) stopMovement();
       }
       if (previousSettings?.scale !== nextRuntime.settings.scale
         || previousSettings?.lock_size_across_monitors !== nextRuntime.settings.lock_size_across_monitors) await fitPetWindow();
@@ -782,10 +1060,13 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
+  companionRequest++;
   regionRevision += 1;
   window.cancelAnimationFrame(regionFrame);
   regionObserver?.disconnect();
-  window.removeEventListener("resize", scheduleWindowRegions);
+  window.removeEventListener("resize", handleViewportResize);
+  resolutionQuery?.removeEventListener("change", watchWebviewResolution);
   void stopButterfly();
   stopMovement();
   [wheelTimer, talkTimer, roamTimer, idleTimer, positionSaveTimer, clickTimer].forEach(window.clearTimeout);
@@ -808,9 +1089,9 @@ onBeforeUnmount(() => {
       tabindex="0"
       :aria-label="`拖动${manifest.pet.display_name}，单击互动，双击打开对话，右键打开菜单`"
       @pointerdown="beginDrag"
-      @pointermove="moveDrag"
       @pointerup="finishDrag"
       @pointercancel="finishDrag"
+      @lostpointercapture="finishDrag"
       @click.stop="petSingleClick"
       @dblclick.stop="petDoubleClick"
       @keydown="petKeyboard"
@@ -821,7 +1102,7 @@ onBeforeUnmount(() => {
         :scale="renderScale"
         :speed="settings?.animation_speed ?? 1"
         :opacity="settings?.opacity ?? 1"
-        :loop="actionId === 'idle' || actionId.startsWith('running')"
+        :loop="actionId === 'idle' || actionId.startsWith('running') || motionMode === 'chase'"
         alpha-hit-test
         @shape="updateShape"
         @finished="finishAction"
