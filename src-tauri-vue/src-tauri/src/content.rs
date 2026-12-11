@@ -3,15 +3,16 @@ use crate::models::{
     ImportedAsset, PetFamilyFile, PetSetupStatus, RestoreSummary, StorySummary,
 };
 use crate::runtime::{
-    clean_optional_text, clean_text, now_text, validate_pet_id, RuntimeStore, CELL_HEIGHT,
+    atlas_action, clean_optional_text, clean_text, now_text, validate_pet_id, RuntimeStore, CELL_HEIGHT,
     CELL_WIDTH,
 };
 use image::{imageops, GenericImageView, ImageFormat, ImageReader, RgbaImage};
 use rfd::FileDialog;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
@@ -185,6 +186,9 @@ pub fn pet_setup_status(store: &RuntimeStore, pet_id: &str) -> Result<PetSetupSt
     let completed_basic_actions: Vec<String> = BASIC_ACTIONS
         .iter()
         .filter_map(|(action_id, _)| {
+            if pet.status == "draft" && pet.draft_action_exclusions.iter().any(|id| id.as_str() == *action_id) {
+                return None;
+            }
             let available = existing_actions.iter().any(|action| action.id == *action_id && action.playable && root.join(&action.asset_path).is_file())
                 || basic_action_path(pet_id, action_id).is_some_and(|path| root.join(path).is_file());
             available.then(|| (*action_id).to_string())
@@ -245,6 +249,37 @@ pub fn unlink_pet_reference(
     pet_setup_status(store, pet_id)
 }
 
+pub fn unlink_pet_identity(store: &RuntimeStore, pet_id: &str) -> Result<PetSetupStatus, String> {
+    validate_pet_id(pet_id)?;
+    store.pet_entry(pet_id)?;
+    update_family_pet(store, pet_id, |pet| {
+        pet.insert("identity_image".to_string(), Value::String(String::new()));
+        Ok(())
+    })?;
+    pet_setup_status(store, pet_id)
+}
+
+pub fn unlink_draft_action(store: &RuntimeStore, pet_id: &str, action_id: &str) -> Result<PetSetupStatus, String> {
+    validate_pet_id(pet_id)?;
+    let action_id = normalize_action_id(action_id)?;
+    if store.pet_entry(pet_id)?.status != "draft" || basic_action_frames(&action_id).is_none() {
+        return Err("只能撤回草稿中的基础动作；已完成宠物请使用动作恢复入口".to_string());
+    }
+    update_family_pet(store, pet_id, |pet| {
+        let exclusions = pet.entry("draft_action_exclusions".to_string()).or_insert_with(|| json!([]))
+            .as_array_mut().ok_or_else(|| "草稿动作记录格式不正确".to_string())?;
+        if !exclusions.iter().any(|id| id.as_str() == Some(&action_id)) { exclusions.push(json!(action_id)); }
+        if let Some(actions) = pet.get_mut("supported_actions").and_then(Value::as_array_mut) {
+            actions.retain(|id| id.as_str() != Some(&action_id));
+        }
+        if let Some(assets) = pet.get_mut("extension_assets").and_then(Value::as_array_mut) {
+            assets.retain(|asset| asset.get("id").and_then(Value::as_str) != Some(&action_id));
+        }
+        Ok(())
+    })?;
+    pet_setup_status(store, pet_id)
+}
+
 pub fn revert_basic_action_override(
     store: &RuntimeStore,
     pet_id: &str,
@@ -271,6 +306,80 @@ pub fn revert_basic_action_override(
     pet_setup_status(store, pet_id)
 }
 
+pub fn unlink_extension_action(
+    store: &RuntimeStore,
+    pet_id: &str,
+    action_id: &str,
+) -> Result<PetSetupStatus, String> {
+    validate_pet_id(pet_id)?;
+    let action_id = normalize_action_id(action_id)?;
+    if BASIC_ACTIONS.iter().any(|(id, _)| *id == action_id) || action_id == "running" {
+        return Err("基础动作请使用恢复原图集，不能解除动作支持".to_string());
+    }
+    let pet = store.pet_entry(pet_id)?;
+    let has_extension = pet.extension_assets.iter().any(|asset| asset.id == action_id);
+    let restore_original = if has_extension { store.has_original_action(&pet, &action_id)? }
+        else { pet.supported_actions.iter().any(|action| action == &action_id) };
+    if has_extension {
+        update_family_pet(store, pet_id, |entry| {
+            entry.get_mut("extension_assets").and_then(Value::as_array_mut)
+                .ok_or_else(|| "扩展动作数据格式不正确".to_string())?
+                .retain(|asset| asset.get("id").and_then(Value::as_str) != Some(action_id.as_str()));
+            if !restore_original {
+                entry.get_mut("supported_actions").and_then(Value::as_array_mut)
+                    .ok_or_else(|| "动作支持数据格式不正确".to_string())?
+                    .retain(|action| action.as_str() != Some(action_id.as_str()));
+            }
+            Ok(())
+        })?;
+    }
+    // 快捷项是全局设置，非当前宠物解除动作不能改变当前陪伴的同名快捷项。
+    if !restore_original && store.current_pet_id()? == pet_id {
+        let mut settings = store.settings_value()?;
+        if let Some(actions) = settings.get_mut("quick_menu_actions").and_then(Value::as_array_mut) {
+            actions.retain(|action| action.as_str() != Some(action_id.as_str()));
+            store.write_value(SETTINGS_FILE, &settings)
+                .map_err(|_| "动作引用已解除，但快捷菜单设置未保存，请重新读取后调整".to_string())?;
+        }
+    }
+    // 仅更新登记；原动作条、主图集以及其他宠物引用全部保留。
+    pet_setup_status(store, pet_id)
+}
+
+pub(crate) fn asset_dialog_directory_key(kind: &str) -> &'static str {
+    if kind == "action" { "default_upload_dir" } else { "default_image_dir" }
+}
+
+pub(crate) fn dialog_directory(store: &RuntimeStore, key: &str) -> Result<PathBuf, String> {
+    let settings = store.settings_value()?;
+    let mut candidates = Vec::new();
+    if let Some(value) = settings.get(key).and_then(Value::as_str).filter(|value| !value.trim().is_empty()) {
+        candidates.push(PathBuf::from(value));
+    }
+    if key == "default_image_dir" {
+        if let Some(value) = settings.get("default_upload_dir").and_then(Value::as_str).filter(|value| !value.trim().is_empty()) {
+            candidates.push(PathBuf::from(value));
+        }
+    }
+    if key == "default_export_dir" { candidates.push(store.root().join(BACKUP_DIR)); }
+    candidates.push(store.root().to_path_buf());
+    Ok(candidates.into_iter().find(|path| path.is_dir() && fs::read_dir(path).is_ok())
+        .unwrap_or_else(|| store.root().to_path_buf()))
+}
+
+/// 调用方在原生窗口关闭后持有应用写锁；重新读取设置，只合并本次目录键。
+pub(crate) fn remember_file_directory(store: &RuntimeStore, key: &str, file: &Path) -> Result<(), String> {
+    if !matches!(key, "default_upload_dir" | "default_image_dir" | "default_export_dir") {
+        return Err("不支持这种目录偏好".to_string());
+    }
+    let directory = file.parent().filter(|path| path.is_dir())
+        .ok_or_else(|| "所选文件的目录不可用".to_string())?;
+    let mut settings = store.settings_value()?;
+    settings.as_object_mut().ok_or_else(|| "设置文件格式不正确".to_string())?
+        .insert(key.to_string(), Value::String(directory.to_string_lossy().into_owned()));
+    store.write_value(SETTINGS_FILE, &settings)
+}
+
 pub fn select_asset_files(
     store: &RuntimeStore,
     request: &AssetImportRequest,
@@ -280,7 +389,7 @@ pub fn select_asset_files(
     let kind = request.kind.trim();
     if !matches!(
         kind,
-        "identity" | "reference" | "action" | "story" | "chat_background"
+        "identity" | "reference" | "action" | "story" | "story_draft" | "story_background" | "chat_background"
     ) {
         return Err("不支持这种素材类型".to_string());
     }
@@ -295,8 +404,9 @@ pub fn select_asset_files(
     } else {
         &["png", "webp", "jpg", "jpeg"]
     };
-    let dialog = FileDialog::new().add_filter("图片", allowed_extensions);
-    let selected: Vec<PathBuf> = if kind == "reference" {
+    let dialog = FileDialog::new().set_directory(dialog_directory(store, asset_dialog_directory_key(kind))?)
+        .add_filter("图片", allowed_extensions);
+    let selected: Vec<PathBuf> = if matches!(kind, "reference" | "story_draft") {
         dialog.pick_files().unwrap_or_default()
     } else {
         dialog.pick_file().into_iter().collect()
@@ -304,7 +414,7 @@ pub fn select_asset_files(
     if selected.is_empty() {
         return Ok(Vec::new());
     }
-    if kind != "reference" && selected.len() != 1 {
+    if !matches!(kind, "reference" | "story_draft") && selected.len() != 1 {
         return Err("一次只能导入一个文件".to_string());
     }
     Ok(selected)
@@ -330,17 +440,6 @@ pub fn delete_story(store: &RuntimeStore, pet_id: &str, story_id: &str) -> Resul
         .get_mut("entries")
         .and_then(Value::as_array_mut)
         .ok_or_else(|| "故事文件格式不正确".to_string())?;
-    let owned_asset_prefix = format!("pet-state/{pet_id}/story-assets/");
-    let removable_assets: Vec<String> = entries
-        .iter()
-        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(story_id))
-        .and_then(|story| story.get("image_refs").and_then(Value::as_array))
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter(|path| path.starts_with(&owned_asset_prefix) && is_asset_path(path))
-        .map(str::to_string)
-        .collect();
     let before = entries.len();
     entries.retain(|entry| entry.get("id").and_then(Value::as_str) != Some(story_id));
     if entries.len() == before {
@@ -350,19 +449,9 @@ pub fn delete_story(store: &RuntimeStore, pet_id: &str, story_id: &str) -> Resul
         .as_object_mut()
         .expect("stories root checked")
         .insert("updated_at".to_string(), Value::String(now_text()));
+    // 与Tk一致：删除故事只解除引用，图片可能仍被其他故事使用。
+    crate::story_tools::refresh_local_summary(&mut value);
     store.write_value(&stories_relative(pet_id), &value)?;
-    let root = store.root().canonicalize().ok();
-    for relative in removable_assets {
-        let Some(root) = root.as_ref() else {
-            break;
-        };
-        let target = root.join(relative);
-        if let Ok(canonical) = target.canonicalize() {
-            if canonical.starts_with(root) {
-                let _ = fs::remove_file(canonical);
-            }
-        }
-    }
     Ok(())
 }
 
@@ -482,22 +571,141 @@ pub fn prepare_clean_runtime_template(store: &RuntimeStore) -> Result<BackupSumm
     })
 }
 
+fn open_checked_backup(path: &Path) -> Result<(fs::File, String, u64), String> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // 检查、哈希和解包一直持有此句柄；Windows 上拒绝并发写入、替换和删除。
+        options.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ);
+    }
+    let mut source = options.open(path).map_err(|_| "无法读取备份文件，请确认文件未被其他程序修改".to_string())?;
+    let byte_count = source.metadata().map_err(|_| "无法读取备份文件".to_string())?.len();
+    if byte_count > MAX_BACKUP_BYTES {
+        return Err("备份文件超过恢复安全上限".to_string());
+    }
+    let mut digest = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    let mut read_bytes = 0_u64;
+    loop {
+        let count = source.read(&mut buffer).map_err(|_| "备份内容无法读取".to_string())?;
+        if count == 0 { break; }
+        read_bytes += count as u64;
+        if read_bytes > MAX_BACKUP_BYTES { return Err("备份文件超过恢复安全上限".to_string()); }
+        digest.update(&buffer[..count]);
+    }
+    if read_bytes != byte_count { return Err("备份文件在读取时发生变化，请重新检查".to_string()); }
+    source.seek(SeekFrom::Start(0)).map_err(|_| "备份文件无法读取".to_string())?;
+    Ok((source, format!("{:x}", digest.finalize()), byte_count))
+}
+
+#[cfg(test)]
+mod backup_restore_file_tests {
+    use super::*;
+
+    fn isolated_store() -> RuntimeStore {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/backup-restore-tests").join(Uuid::new_v4().simple().to_string());
+        fs::create_dir_all(&root).unwrap();
+        let store = RuntimeStore::for_test(root);
+        store.write_value(SETTINGS_FILE, &default_clean_settings()).unwrap();
+        store.write_value(FAMILY_FILE, &json!({"version":1,"current_pet_id":"","pets":[]})).unwrap();
+        store
+    }
+
+    fn backup(store: &RuntimeStore) -> PathBuf {
+        let result = create_personal_backup(store, BackupRequest {
+            include_chats: Some(true), include_reminders: Some(true),
+            include_companion: Some(true), include_stories: Some(true),
+        }).unwrap();
+        store.root().join(BACKUP_DIR).join(format!("{}.zip", result.id))
+    }
+
+    #[test]
+    fn panel_background_is_in_backup_and_missing_reference_is_rejected() {
+        let store = isolated_store();
+        let relative = format!("panel-background/{}.png", Uuid::new_v4());
+        let file = store.root().join(&relative);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([250, 240, 210, 255])).save(&file).unwrap();
+        let original = fs::read(&file).unwrap();
+        let mut settings = store.settings_value().unwrap();
+        settings["panel_background"] = json!(relative);
+        store.write_value(SETTINGS_FILE, &settings).unwrap();
+        let path = backup(&store);
+        let (source, _, _) = open_checked_backup(&path).unwrap();
+        let mut archive = ZipArchive::new(source).unwrap();
+        let (_, entries) = inspect_backup_archive(&mut archive).unwrap();
+        assert!(entries.contains(&relative));
+        let mut copied = Vec::new();
+        archive.by_name(&relative).unwrap().read_to_end(&mut copied).unwrap();
+        assert_eq!(copied, original);
+        validate_staged_restore(store.root(), &entries).unwrap();
+        settings["panel_background"] = json!(format!("panel-background/{}.png", Uuid::new_v4()));
+        store.write_value(SETTINGS_FILE, &settings).unwrap();
+        assert!(validate_staged_restore(store.root(), &entries).is_err());
+        assert!(!is_restorable_path("panel-background/not-a-uuid.png"));
+        assert!(!is_restorable_path("panel-background/../../desktop-pet-settings.json"));
+        assert_eq!(fs::read(&file).unwrap(), original);
+        // 测试运行目录和 ZIP 均保留，供检查；不删除用户或测试文件。
+    }
+
+    #[test]
+    fn replacement_of_inspected_zip_is_rejected_without_runtime_writes() {
+        let store = isolated_store();
+        let path = backup(&store);
+        let (preview, inspected_path, fingerprint) = inspect_personal_backup_path(&path).unwrap();
+        assert_eq!(preview.file_count, 2);
+        let mut changed = store.settings_value().unwrap();
+        changed["scale"] = json!(0.93);
+        store.write_value(SETTINGS_FILE, &changed).unwrap();
+        let other = backup(&store);
+        fs::copy(&other, &path).unwrap();
+        let before = fs::read(store.root().join(SETTINGS_FILE)).unwrap();
+        let before_files = fs::read_dir(store.root().join(BACKUP_DIR)).unwrap().count();
+        let error = restore_personal_backup(&store, &inspected_path, Some(&fingerprint)).unwrap_err();
+        assert!(error.contains("检查后已变化"));
+        assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), before);
+        assert_eq!(fs::read_dir(store.root().join(BACKUP_DIR)).unwrap().count(), before_files);
+        let (_, _, replacement_fingerprint) = inspect_personal_backup_path(&path).unwrap();
+        assert_ne!(replacement_fingerprint, fingerprint);
+        // 仅保留本测试隔离的空宠物运行目录与两个 ZIP，便于复核；不创建宠物图片。
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn checked_handle_prevents_concurrent_writers() {
+        let store = isolated_store();
+        let path = backup(&store);
+        let (source, fingerprint, count) = open_checked_backup(&path).unwrap();
+        assert_eq!(count, fs::metadata(&path).unwrap().len());
+        assert_eq!(fingerprint.len(), 64);
+        assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
+        let mut archive = ZipArchive::new(source).unwrap();
+        assert!(inspect_backup_archive(&mut archive).is_ok());
+        assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
+        drop(archive);
+        assert!(fs::OpenOptions::new().write(true).open(&path).is_ok());
+    }
+}
+
 pub fn inspect_personal_backup(
-    _store: &RuntimeStore,
-) -> Result<(BackupInspection, PathBuf), String> {
+    store: &RuntimeStore,
+) -> Result<(BackupInspection, PathBuf, String), String> {
     let Some(path) = FileDialog::new()
+        .set_directory(dialog_directory(store, "default_upload_dir")?)
         .add_filter("蛋黄桌宠备份", &["zip"])
         .pick_file()
     else {
         return Err("未选择备份文件".to_string());
     };
-    let byte_count = fs::metadata(&path)
-        .map_err(|_| "无法读取备份文件".to_string())?
-        .len();
-    if byte_count > MAX_BACKUP_BYTES {
-        return Err("备份文件超过恢复安全上限".to_string());
-    }
-    let source = fs::File::open(&path).map_err(|_| "无法读取备份文件".to_string())?;
+    inspect_personal_backup_path(&path)
+}
+
+fn inspect_personal_backup_path(path: &Path) -> Result<(BackupInspection, PathBuf, String), String> {
+    let path = path.canonicalize().map_err(|_| "无法读取备份文件".to_string())?;
+    let (source, fingerprint, byte_count) = open_checked_backup(&path)?;
     let mut archive = ZipArchive::new(source).map_err(|_| "备份文件格式不正确".to_string())?;
     let (manifest, entries) = inspect_backup_archive(&mut archive)?;
     let includes = manifest
@@ -530,14 +738,19 @@ pub fn inspect_personal_backup(
             ],
         },
         path,
+        fingerprint,
     ))
 }
 
 pub fn restore_personal_backup(
     store: &RuntimeStore,
     path: &Path,
+    expected_fingerprint: Option<&str>,
 ) -> Result<RestoreSummary, String> {
-    let source = fs::File::open(path).map_err(|_| "无法读取备份文件".to_string())?;
+    let (source, fingerprint, _) = open_checked_backup(path)?;
+    if expected_fingerprint.is_some_and(|expected| expected != fingerprint) {
+        return Err("备份文件在检查后已变化，未执行恢复，请重新检查并确认".to_string());
+    }
     let mut archive = ZipArchive::new(source).map_err(|_| "备份文件格式不正确".to_string())?;
     let (manifest, entries) = inspect_backup_archive(&mut archive)?;
 
@@ -659,7 +872,7 @@ fn import_selected_asset(
     let decoded = decode_image(source, kind)?;
     let pet_id = request.pet_id.as_str();
     let mut warnings = Vec::new();
-    if !decoded.had_alpha && kind != "reference" {
+    if !decoded.had_alpha && matches!(kind, "identity" | "action") {
         warnings
             .push("源图没有透明通道，已按透明色键规则处理；建议使用透明 PNG 或 WebP。".to_string());
     }
@@ -669,7 +882,7 @@ fn import_selected_asset(
 
     let (asset_path, action_id) = match kind {
         "identity" => {
-            let path = format!("family/{pet_id}/identity-base.png");
+            let path = format!("family/{pet_id}/identity-{}.png", Uuid::new_v4().simple());
             save_png(store, &path, &decoded.image)?;
             update_identity_asset(store, pet_id, &path)?;
             (path, String::new())
@@ -684,14 +897,15 @@ fn import_selected_asset(
             let action_id = normalize_action_id(request.action_id.as_deref().unwrap_or_default())?;
             let expected_frames = basic_action_frames(&action_id);
             let frame_count = validate_action_strip(&decoded.image, expected_frames)?;
+            warnings.extend(crate::materials_tools::imported_action_quality_warnings(store, request, &decoded.image, frame_count));
             // 已有宠物仅覆盖指定动作，绝不重建或降级原完整图集。
             let existing_pet = store.pet_entry(pet_id)?.status == "ready";
             let path = if expected_frames.is_some() && !existing_pet {
                 basic_action_path(pet_id, &action_id).expect("basic action path is defined")
             } else {
                 format!(
-                    "family/{pet_id}/extensions/{}.png",
-                    safe_file_component(&action_id)
+                    "family/{pet_id}/extensions/{}-{}.png",
+                    safe_file_component(&action_id), Uuid::new_v4().simple()
                 )
             };
             save_png(store, &path, &decoded.image)?;
@@ -723,6 +937,12 @@ fn import_selected_asset(
             );
             save_png(store, &path, &decoded.image)?;
             append_story_image(store, pet_id, story_id, &path)?;
+            (path, String::new())
+        }
+        "story_draft" | "story_background" => {
+            let directory = if kind == "story_background" { "story-backgrounds" } else { "story-assets" };
+            let path = format!("pet-state/{pet_id}/{directory}/{}.png", Uuid::new_v4().simple());
+            save_png(store, &path, &decoded.image)?;
             (path, String::new())
         }
         "chat_background" => {
@@ -781,7 +1001,7 @@ fn decode_image(path: &Path, kind: &str) -> Result<DecodedImage, String> {
     let had_alpha = image.color().has_alpha();
     let mut rgba = image.to_rgba8();
     // 已有透明通道的素材可能包含正常的青色细节，不应再套用旧色键规则。
-    let cyan_key_removed = if had_alpha {
+    let cyan_key_removed = if had_alpha || !matches!(kind, "identity" | "action") {
         false
     } else {
         remove_cyan_key(&mut rgba)
@@ -900,6 +1120,9 @@ fn update_basic_action_asset(
         if !actions.iter().any(|item| item.as_str() == Some(action_id)) {
             actions.push(Value::String(action_id.to_string()));
         }
+        if let Some(exclusions) = pet.get_mut("draft_action_exclusions").and_then(Value::as_array_mut) {
+            exclusions.retain(|id| id.as_str() != Some(action_id));
+        }
         pet.insert(
             "action_pack_level".to_string(),
             Value::String("basic".to_string()),
@@ -916,6 +1139,11 @@ fn update_extension_action_asset(
     asset_path: &str,
     frame_count: usize,
 ) -> Result<(), String> {
+    let display_label = if label.trim().is_empty() {
+        crate::runtime::action_label_for_pet(&store.pet_entry(pet_id)?, action_id)
+    } else {
+        label.to_string()
+    };
     update_family_pet(store, pet_id, |pet| {
         let actions = pet
             .entry("supported_actions".to_string())
@@ -930,12 +1158,21 @@ fn update_extension_action_asset(
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
             .ok_or_else(|| "扩展动作数据格式不正确".to_string())?;
+        let durations = extension_assets.iter()
+            .find(|asset| asset.get("id").and_then(Value::as_str) == Some(action_id))
+            .and_then(|asset| asset.get("durations").and_then(Value::as_array))
+            .filter(|values| values.len() == frame_count && values.iter().all(|value| value.as_u64().is_some_and(|duration| duration > 0)))
+            .map(|values| values.iter().filter_map(Value::as_u64).collect::<Vec<_>>())
+            .unwrap_or_else(|| {
+                let standard = atlas_action(action_id).map(|(_, durations)| durations).unwrap_or_default();
+                (0..frame_count).map(|index| standard.get(index).copied().unwrap_or(180)).collect()
+            });
         let payload = json!({
             "id": action_id,
-            "label": if label.is_empty() { action_label(action_id) } else { label.to_string() },
+            "label": display_label,
             "strip": asset_path,
             "frames": frame_count,
-            "durations": vec![180_u64; frame_count]
+            "durations": durations
         });
         if let Some(existing) = extension_assets
             .iter_mut()
@@ -951,8 +1188,10 @@ fn update_extension_action_asset(
 
 fn try_finalize_basic_atlas(store: &RuntimeStore, pet_id: &str) -> Result<bool, String> {
     let root = store.root();
+    let pet = store.pet_entry(pet_id)?;
     if !BASIC_ACTIONS.iter().all(|(action_id, _)| {
-        basic_action_path(pet_id, action_id)
+        !(pet.status == "draft" && pet.draft_action_exclusions.iter().any(|id| id.as_str() == *action_id))
+            && basic_action_path(pet_id, action_id)
             .map(|path| root.join(path).is_file())
             .unwrap_or(false)
     }) {
@@ -1090,7 +1329,7 @@ fn stories_relative(pet_id: &str) -> String {
     format!("pet-state/{pet_id}/pet-stories.json")
 }
 
-fn basic_action_path(pet_id: &str, action_id: &str) -> Option<String> {
+pub(crate) fn basic_action_path(pet_id: &str, action_id: &str) -> Option<String> {
     basic_action_frames(action_id).map(|_| format!("family/{pet_id}/basic-actions/{action_id}.png"))
 }
 
@@ -1142,18 +1381,6 @@ fn save_png(store: &RuntimeStore, relative: &str, image: &RgbaImage) -> Result<(
     let replace_result = store.replace_runtime_file(relative, &temporary);
     let _ = fs::remove_file(temporary);
     replace_result.map_err(|_| "无法保存已检查的图片".to_string())
-}
-
-fn action_label(action_id: &str) -> String {
-    match action_id {
-        "idle" => "待机",
-        "running-right" => "向右跑",
-        "running-left" => "向左跑",
-        "waving" => "挥爪",
-        "jumping" => "跳一下",
-        _ => "自定义动作",
-    }
-    .to_string()
 }
 
 fn backup_path(store: &RuntimeStore, id: &str) -> Result<PathBuf, String> {
@@ -1233,6 +1460,14 @@ fn personal_backup_paths(
 ) -> Result<Vec<String>, String> {
     let mut paths = BTreeSet::new();
     paths.extend(backup_asset_paths(store, include_stories, include_chats)?);
+    let settings = store.settings_value()?;
+    if let Some(background) = settings.get("panel_background").and_then(Value::as_str).filter(|value| !value.is_empty()) {
+        if !is_panel_background_path(background) || store.runtime_asset(background).is_err() {
+            return Err("工作台背景图片不可读取，请重新选择后再备份".into());
+        }
+        crate::appearance::image_bytes(&store.root().join(background)).map_err(|_| "工作台背景图片不可读取，请重新选择后再备份")?;
+        paths.insert(background.to_string());
+    }
     for pet in store.family()?.pets {
         if include_chats {
             paths.insert(format!("pet-state/{}/chat-memory.json", pet.id));
@@ -1245,6 +1480,7 @@ fn personal_backup_paths(
         }
         if include_stories {
             paths.insert(format!("pet-state/{}/pet-stories.json", pet.id));
+            paths.insert(format!("pet-state/{}/story-editor-settings.json", pet.id));
         }
     }
     if include_reminders {
@@ -1344,6 +1580,14 @@ fn backup_asset_paths(
             }
         }
         if include_stories {
+            let editor_settings = format!("pet-state/{}/story-editor-settings.json", pet.id);
+            if let Ok(value) = store.read_value(&editor_settings) {
+                if let Some(background) = value.get("background_image").and_then(Value::as_str) {
+                    if is_asset_path(background) {
+                        paths.insert(background.to_string());
+                    }
+                }
+            }
             let stories = stories_value(store, &pet.id)?;
             if let Some(entries) = stories.get("entries").and_then(Value::as_array) {
                 for entry in entries {
@@ -1362,7 +1606,25 @@ fn backup_asset_paths(
             }
         }
     }
+    if paths.iter().any(|path| !is_restorable_path(path)) {
+        return Err("已登记素材的目录不支持备份恢复，请先重新导入该素材".to_string());
+    }
     Ok(paths.into_iter().collect())
+}
+
+// 新旧Tk/Vue图片目录共用白名单，导出、检查与恢复必须接受同一组路径。
+fn is_pet_state_asset_tail(tail: &str) -> bool {
+    ["story-assets/", "story-images/", "chat-background/", "chat-backgrounds/", "story-backgrounds/"]
+        .iter()
+        .any(|directory| tail.starts_with(directory))
+        && is_asset_path(tail)
+}
+
+fn is_panel_background_path(path: &str) -> bool {
+    let Some(name) = path.strip_prefix("panel-background/") else { return false; };
+    if name.contains('/') || name.contains('\\') || !is_asset_path(path) { return false; }
+    let Some(stem) = Path::new(name).file_stem().and_then(|value| value.to_str()) else { return false; };
+    Uuid::parse_str(stem).is_ok()
 }
 
 fn is_asset_path(value: &str) -> bool {
@@ -1424,19 +1686,19 @@ fn is_restorable_path(path: &str) -> bool {
     {
         return is_asset_path(path);
     }
-    if !path.starts_with("pet-state/") {
+    if path.starts_with("panel-background/") { return is_panel_background_path(path); }
+    let Some(relative) = path.strip_prefix("pet-state/") else {
+        return false;
+    };
+    let Some((pet_id, tail)) = relative.split_once('/') else {
+        return false;
+    };
+    if validate_pet_id(pet_id).is_err() {
         return false;
     }
-    if path.ends_with("/memory-summary.json")
-        || path.ends_with("/memory-learning.json")
-        || path.ends_with("/chat-memory.json")
-        || path.ends_with("/companion-state.json")
-        || path.ends_with("/chat-ui-settings.json")
-        || path.ends_with("/pet-stories.json")
-    {
-        return true;
-    }
-    (path.contains("/story-assets/") || path.contains("/chat-background/")) && is_asset_path(path)
+    matches!(tail, "memory-summary.json" | "memory-learning.json" | "chat-memory.json"
+        | "companion-state.json" | "chat-ui-settings.json" | "pet-stories.json"
+        | "story-editor-settings.json") || is_pet_state_asset_tail(tail)
 }
 
 fn validate_staged_restore(staging: &Path, entries: &[String]) -> Result<(), String> {
@@ -1444,6 +1706,10 @@ fn validate_staged_restore(staging: &Path, entries: &[String]) -> Result<(), Str
     let settings: Value = read_json_file(staging.join(SETTINGS_FILE))?;
     if !settings.is_object() {
         return Err("备份中的核心数据格式不正确".to_string());
+    }
+    if let Some(background) = settings.get("panel_background").and_then(Value::as_str).filter(|value| !value.is_empty()) {
+        if !is_panel_background_path(background) { return Err("备份中的工作台背景路径不正确".into()); }
+        validate_backup_asset(staging, background)?;
     }
     let parsed_family: PetFamilyFile =
         serde_json::from_value(family).map_err(|_| "备份中的宠物清单格式不正确".to_string())?;
@@ -1476,6 +1742,7 @@ fn validate_staged_restore(staging: &Path, entries: &[String]) -> Result<(), Str
     }
 
     for name in entries {
+        if is_panel_background_path(name) { validate_backup_asset(staging, name)?; continue; }
         if matches!(name.as_str(), TODOS_FILE | REMINDER_HISTORY_FILE) {
             validate_backup_json(staging, name)?;
             continue;
@@ -1493,7 +1760,7 @@ fn validate_staged_restore(staging: &Path, entries: &[String]) -> Result<(), Str
             "chat-memory.json" | "memory-summary.json" | "memory-learning.json" | "companion-state.json" => {
                 validate_backup_json(staging, name)?;
             }
-            "chat-ui-settings.json" => {
+            "chat-ui-settings.json" | "story-editor-settings.json" => {
                 let value = validate_backup_json(staging, name)?;
                 if let Some(path) = value.get("background_image").and_then(Value::as_str) {
                     validate_backup_asset(staging, path)?;
@@ -1503,7 +1770,7 @@ fn validate_staged_restore(staging: &Path, entries: &[String]) -> Result<(), Str
                 let value = validate_backup_json(staging, name)?;
                 validate_story_image_references(staging, &value)?;
             }
-            _ if tail.starts_with("story-assets/") || tail.starts_with("chat-background/") => {
+            _ if is_pet_state_asset_tail(tail) => {
                 validate_backup_asset(staging, name)?;
             }
             _ => return Err("备份中的宠物状态文件不允许恢复".to_string()),
@@ -1652,9 +1919,11 @@ pub(crate) fn default_clean_settings() -> Value {
 }
 
 pub fn story_summary_from_value(store: &RuntimeStore, value: &Value) -> StorySummary {
-    let image_assets = value
-        .get("image_refs")
-        .and_then(Value::as_array)
+    let registered_images = value.get("image_refs").and_then(Value::as_array);
+    let thumbnail_asset = registered_images.and_then(|images| images.first())
+        .and_then(Value::as_str).and_then(|path| store.existing_asset_relative(path));
+    let image_count = registered_images.into_iter().flatten().filter(|image| image.is_string()).count();
+    let image_assets = registered_images
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
@@ -1691,7 +1960,8 @@ pub fn story_summary_from_value(store: &RuntimeStore, value: &Value) -> StorySum
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
-        image_count: image_assets.len(),
+        image_count,
+        thumbnail_asset,
         image_assets,
         created_at: value
             .get("created_at")
@@ -1707,6 +1977,132 @@ pub fn story_summary_from_value(store: &RuntimeStore, value: &Value) -> StorySum
             .get("pinned")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+    }
+}
+
+#[cfg(test)]
+mod tk_material_compat_tests {
+    use super::*;
+    use crate::models::PetProfileInput;
+
+    fn fixture() -> RuntimeStore {
+        let store = RuntimeStore::temp_test("material-compat");
+        fs::create_dir_all(store.root().join("family/qa-pet/basic")).unwrap();
+        store.write_value(FAMILY_FILE, &json!({"current_pet_id":"qa-pet","pets":[{
+            "id":"qa-pet","display_name":"虚构资料样本","status":"draft","notes":"旧说明样本","unknown_marker":"应保留",
+            "supported_actions":["idle","running-right","running-left","waving","jumping"],"extension_assets":[]
+        }]})).unwrap();
+        store.write_value(SETTINGS_FILE, &json!({})).unwrap();
+        store
+    }
+
+    #[test]
+    fn tk_material_notes_fallback_is_read_only_and_explicit_description_wins() {
+        let store = fixture();
+        let before = fs::read(store.root().join(FAMILY_FILE)).unwrap();
+        let pet = store.pet_entry("qa-pet").unwrap();
+        assert_eq!(store.pet_summary(&pet).description, "旧说明样本");
+        assert_eq!(fs::read(store.root().join(FAMILY_FILE)).unwrap(), before);
+        for (description, expected) in [(Value::Null, "旧说明样本"), (json!(""), ""), (json!("新版说明"), "新版说明")] {
+            update_family_pet(&store, "qa-pet", |pet| { pet.insert("description".into(), description); Ok(()) }).unwrap();
+            assert_eq!(store.pet_summary(&store.pet_entry("qa-pet").unwrap()).description, expected);
+        }
+        let updated = store.update_pet_profile(PetProfileInput { pet_id:"qa-pet".into(), display_name:"虚构资料样本".into(), species:"猫".into(), description:String::new(), category_group:String::new(), category:String::new(), category_subtype:String::new(), category_detail:String::new() }).unwrap();
+        assert_eq!(updated.description, "");
+        let saved = store.read_value(FAMILY_FILE).unwrap();
+        assert_eq!(saved["pets"][0]["notes"], "旧说明样本");
+        assert_eq!(saved["pets"][0]["unknown_marker"], "应保留");
+        assert_eq!(store.pet_summary(&store.pet_entry("qa-pet").unwrap()).description, "");
+    }
+
+    #[test]
+    fn story_thumbnail_keeps_first_registered_reference_and_does_not_expose_bad_paths() {
+        let store = fixture();
+        let valid = "pet-state/qa-pet/story-assets/valid.png";
+        fs::create_dir_all(store.root().join("pet-state/qa-pet/story-assets")).unwrap();
+        fs::write(store.root().join(valid), b"registered path test fixture").unwrap();
+        let missing = "pet-state/qa-pet/story-assets/missing.png";
+        for first in [json!(missing), Value::Null, json!("C:\\private\\photo.png"), json!("../private.png")] {
+            let value = json!({"image_refs":[first, valid]});
+            let original = value.clone();
+            let summary = story_summary_from_value(&store, &value);
+            assert_eq!(summary.thumbnail_asset, None);
+            assert_eq!(summary.image_assets, vec![valid]);
+            assert_eq!(summary.image_count, if value["image_refs"][0].is_string() { 2 } else { 1 });
+            let response = serde_json::to_string(&summary).unwrap();
+            assert!(!response.contains("private") && !response.contains("missing.png"));
+            assert_eq!(value, original);
+        }
+        let good = story_summary_from_value(&store, &json!({"image_refs":[valid, missing]}));
+        assert_eq!(good.thumbnail_asset.as_deref(), Some(valid));
+        assert_eq!(good.image_count, 2);
+        let empty = story_summary_from_value(&store, &json!({"image_refs":[]}));
+        assert_eq!(empty.thumbnail_asset, None);
+        assert_eq!(empty.image_count, 0);
+    }
+
+    #[test]
+    fn tk_material_legacy_identity_fallback_is_registered_and_read_only() {
+        let store = fixture();
+        let valid = "family/qa-pet/Canonical/portrait.png";
+        fs::create_dir_all(store.root().join("family/qa-pet/Canonical")).unwrap();
+        fs::write(store.root().join(valid), b"asset path test fixture").unwrap();
+        fs::write(store.root().join("family/qa-pet/identity.txt"), b"not an image").unwrap();
+        let outside = store.root().parent().unwrap().join(format!("identity-{}.png", Uuid::new_v4()));
+        fs::write(&outside, b"outside test fixture").unwrap();
+        update_family_pet(&store, "qa-pet", |pet| {
+            pet.insert("reference_images".into(), json!([outside.to_string_lossy(), "../identity-outside.png", "family/qa-pet/identity-missing.png", "family/qa-pet/identity.txt", valid.replace('/', "\\")])); Ok(())
+        }).unwrap();
+        let before = fs::read(store.root().join(FAMILY_FILE)).unwrap();
+        assert_eq!(store.pet_entry("qa-pet").unwrap().identity_image, valid);
+        assert_eq!(fs::read(store.root().join(FAMILY_FILE)).unwrap(), before);
+        for (identity, expected) in [(Value::Null, valid), (json!(""), ""), (json!("family/qa-pet/explicit.png"), "family/qa-pet/explicit.png")] {
+            update_family_pet(&store, "qa-pet", |pet| { pet.insert("identity_image".into(), identity); Ok(()) }).unwrap();
+            assert_eq!(store.pet_entry("qa-pet").unwrap().identity_image, expected);
+        }
+    }
+
+    #[test]
+    fn tk_material_extension_preserves_valid_timing_and_uses_known_defaults() {
+        let store = fixture();
+        update_extension_action_asset(&store, "qa-pet", "sleeping", "睡觉", "family/qa-pet/sleeping.png", 3).unwrap();
+        assert_eq!(store.pet_entry("qa-pet").unwrap().extension_assets[0].durations, vec![420,480,460]);
+        update_family_pet(&store, "qa-pet", |pet| { pet["extension_assets"][0]["durations"] = json!([777,888,999]); Ok(()) }).unwrap();
+        update_extension_action_asset(&store, "qa-pet", "sleeping", "睡觉", "family/qa-pet/sleeping-new.png", 3).unwrap();
+        assert_eq!(store.pet_entry("qa-pet").unwrap().extension_assets[0].durations, vec![777,888,999]);
+        update_extension_action_asset(&store, "qa-pet", "sleeping", "睡觉", "family/qa-pet/sleeping-new.png", 2).unwrap();
+        assert_eq!(store.pet_entry("qa-pet").unwrap().extension_assets[0].durations, vec![420,480]);
+        update_family_pet(&store, "qa-pet", |pet| { pet["extension_assets"][0]["durations"] = json!([0,99]); Ok(()) }).unwrap();
+        update_extension_action_asset(&store, "qa-pet", "sleeping", "睡觉", "family/qa-pet/sleeping-new.png", 2).unwrap();
+        assert_eq!(store.pet_entry("qa-pet").unwrap().extension_assets[0].durations, vec![420,480]);
+        update_extension_action_asset(&store, "qa-pet", "custom:qa", "自定义测试", "family/qa-pet/custom.png", 2).unwrap();
+        assert_eq!(store.pet_entry("qa-pet").unwrap().extension_assets[1].durations, vec![180,180]);
+    }
+
+    #[test]
+    fn tk_material_draft_exclusion_blocks_old_files_until_explicit_reimport() {
+        let store = fixture();
+        for (action_id, frames) in BASIC_ACTIONS {
+            let path = store.root().join(basic_action_path("qa-pet", action_id).unwrap());
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            // 仅为解码/状态流的像素测试夹具，不作为宠物外观验收。
+            RgbaImage::from_pixel((CELL_WIDTH * frames) as u32, CELL_HEIGHT as u32, image::Rgba([1,2,3,255])).save(path).unwrap();
+        }
+        assert_eq!(pet_setup_status(&store, "qa-pet").unwrap().basic_action_count, 5);
+        update_family_pet(&store, "qa-pet", |pet| { pet.insert("draft_action_exclusions".into(), json!(["idle","custom:keep"])); Ok(()) }).unwrap();
+        let idle_path = store.root().join(basic_action_path("qa-pet", "idle").unwrap());
+        let original = fs::read(&idle_path).unwrap();
+        assert_eq!(pet_setup_status(&store, "qa-pet").unwrap().basic_action_count, 4);
+        assert!(!try_finalize_basic_atlas(&store, "qa-pet").unwrap());
+        assert!(!store.root().join("family/qa-pet/spritesheet.png").exists());
+        assert_eq!(fs::read(&idle_path).unwrap(), original);
+        update_basic_action_asset(&store, "qa-pet", "idle").unwrap();
+        assert_eq!(store.pet_entry("qa-pet").unwrap().draft_action_exclusions, vec!["custom:keep"]);
+        assert_eq!(pet_setup_status(&store, "qa-pet").unwrap().basic_action_count, 5);
+        assert!(try_finalize_basic_atlas(&store, "qa-pet").unwrap());
+        update_family_pet(&store, "qa-pet", |pet| { pet.insert("draft_action_exclusions".into(), json!(["idle"])); Ok(()) }).unwrap();
+        assert_eq!(pet_setup_status(&store, "qa-pet").unwrap().basic_action_count, 5);
+        assert_eq!(fs::read(&idle_path).unwrap(), original);
     }
 }
 
@@ -1800,6 +2196,55 @@ mod material_tests {
     }
 
     #[test]
+    fn story_photo_keeps_cyan_and_optional_title_or_body_preserves_manual_summary() {
+        let store = isolated_store();
+        let photo = store.root().join("cyan-photo.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([0, 255, 255])).save(&photo).unwrap();
+        for kind in ["reference", "story", "story_draft", "story_background", "chat_background"] {
+            let decoded = decode_image(&photo, kind).unwrap();
+            assert_eq!(decoded.image.get_pixel(0, 0).0, [0, 255, 255, 255]);
+            assert!(!decoded.cyan_key_removed);
+        }
+        assert_eq!(decode_image(&photo, "identity").unwrap().image.get_pixel(0, 0).0[3], 0);
+        let draft_image = "pet-state/pet-a/story-assets/unsaved.png";
+        let draft_background = "pet-state/pet-a/story-backgrounds/unsaved.png";
+        for path in [draft_image, draft_background] {
+            let target = store.root().join(path);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(&photo, target).unwrap();
+            assert!(store.runtime_asset(path).unwrap().data_url.starts_with("data:image/png"));
+        }
+        let legacy_background = "pet-state/pet-a/story-backgrounds/legacy.webp";
+        image::RgbImage::from_pixel(2, 2, image::Rgb([0, 255, 255]))
+            .save(store.root().join(legacy_background)).unwrap();
+        store.write_value("pet-state/pet-a/story-editor-settings.json",
+            &json!({"background_image": legacy_background})).unwrap();
+        assert!(store.runtime_asset(legacy_background).unwrap().data_url.starts_with("data:image/webp"));
+        assert!(store.runtime_asset("pet-state/unknown/story-assets/unsaved.png").is_err());
+        let make_input = |title: &str, content: &str| crate::models::StoryInput {
+            pet_id: "pet-a".into(), story_id: None, story_type: Some("diary".into()),
+            title: title.into(), content: content.into(), summary: None, role_prompt: None,
+            pinned: Some(false), image_assets: Some(vec!["family/pet-a/reference.png".into()]),
+        };
+        assert!(crate::features::upsert_story(&store, make_input("", "")).is_err());
+        let title_only = crate::features::upsert_story(&store, make_input("只有标题", "")).unwrap();
+        assert_eq!(title_only.title, "只有标题");
+        assert!(title_only.content.is_empty());
+        let path = "pet-state/pet-a/pet-stories.json";
+        let mut root = store.read_value(path).unwrap();
+        root["prompt_summary"] = json!("手写摘要不可覆盖"); root["summary_source"] = json!("manual");
+        store.write_value(path, &root).unwrap();
+        let body_only = crate::features::upsert_story(&store, make_input("", "只有正文")).unwrap();
+        assert_eq!(body_only.content, "只有正文");
+        assert_eq!(store.read_value(path).unwrap()["prompt_summary"], "手写摘要不可覆盖");
+        let mut other = make_input("跨宠图片", "不应保存");
+        other.image_assets = Some(vec!["pet-state/pet-b/story-assets/not-owned.png".into()]);
+        let before = fs::read(store.root().join(path)).unwrap();
+        assert!(crate::features::upsert_story(&store, other).is_err());
+        assert_eq!(fs::read(store.root().join(path)).unwrap(), before);
+    }
+
+    #[test]
     fn personal_backup_round_trip_restores_memory_assets_stories_todos_and_rejects_invalid_memory() {
         let store = isolated_store();
         let memory_path = "pet-state/pet-a/memory-learning.json";
@@ -1817,11 +2262,30 @@ mod material_tests {
             "learned_phrases": ["你好"], "reply_count": 1
         })).unwrap();
         store.write_value("pet-state/pet-a/memory-summary.json", &json!({ "preferences": ["散步"] })).unwrap();
+        let legacy_chat_image = "pet-state/pet-a/chat-backgrounds/old.png";
+        let legacy_story_image = "pet-state/pet-a/story-images/old.png";
+        let story_background = "pet-state/pet-a/story-backgrounds/old.png";
+        let current_chat_image = "pet-state/pet-a/chat-background/current.png";
+        let current_story_image = "pet-state/pet-a/story-assets/shared.png";
+        for path in [legacy_chat_image, legacy_story_image, story_background, current_chat_image, current_story_image] {
+            let destination = store.root().join(path);
+            fs::create_dir_all(destination.parent().unwrap()).unwrap();
+            fs::copy(store.root().join("family/pet-a/reference.png"), destination).unwrap();
+        }
+        store.write_value("pet-state/pet-a/chat-ui-settings.json", &json!({"background_image": legacy_chat_image})).unwrap();
+        store.write_value("pet-state/pet-b/chat-ui-settings.json", &json!({"background_image": current_chat_image})).unwrap();
+        store.write_value("pet-state/pet-a/story-editor-settings.json", &json!({"background_image": story_background, "background_opacity": 0.16})).unwrap();
         let story_path = "pet-state/pet-a/pet-stories.json";
         store.write_value(story_path, &json!({ "version": 1, "entries": [{
             "id": "story-tea", "title": "喝茶的一天", "content": "一起安静读书。",
-            "image_refs": ["family/pet-a/reference.png"]
+            "image_refs": ["family/pet-a/reference.png", legacy_story_image, current_story_image]
         }] })).unwrap();
+        store.write_value("pet-state/pet-b/pet-stories.json", &json!({"entries": [{"id": "shared", "image_refs": [current_story_image]}]})).unwrap();
+        let without_optional = personal_backup_paths(&store, false, false, false, false).unwrap();
+        assert!(!without_optional.iter().any(|path| path.contains("/chat-background") || path.contains("/story-") || path.ends_with("story-editor-settings.json")));
+        assert!(!is_restorable_path("pet-state/pet-a/unknown/photo.png"));
+        assert!(!is_restorable_path("pet-state/pet-a/story-images/../../outside.png"));
+        assert!(!is_restorable_path("pet-state/pet-a/nested/chat-memory.json"));
         store.write_value(TODOS_FILE, &json!({ "version": 1, "items": [{
             "id": "todo-reading", "title": "读一页书", "status": "open"
         }] })).unwrap();
@@ -1835,6 +2299,9 @@ mod material_tests {
             "pet-state/pet-a/memory-summary.json", story_path, TODOS_FILE, REMINDER_HISTORY_FILE,
             "pet-state/pet-a/companion-state.json", "family/pet-a/atlas.png",
             "family/pet-a/override.png", "family/pet-a/reference.png",
+            legacy_chat_image, legacy_story_image, story_background, current_chat_image, current_story_image,
+            "pet-state/pet-a/chat-ui-settings.json", "pet-state/pet-b/chat-ui-settings.json",
+            "pet-state/pet-a/story-editor-settings.json", "pet-state/pet-b/pet-stories.json",
         ];
         let before: Vec<_> = expected_paths.iter().map(|path| (*path, fs::read(store.root().join(path)).unwrap())).collect();
         let backup = create_personal_backup(&store, BackupRequest {
@@ -1855,12 +2322,17 @@ mod material_tests {
             pet_id: "pet-a".into(), memory_id: "confirmed-tea".into(), expected_revision: 7,
             category: crate::memory::MemoryCategory::Preference, text: "临时修改".into(), enabled: false,
         }).unwrap();
-        store.write_value(story_path, &json!({ "version": 1, "entries": [] })).unwrap();
+        delete_story(&store, "pet-a", "story-tea").unwrap();
+        for path in [legacy_story_image, current_story_image] {
+            assert!(store.root().join(path).is_file(), "删除故事不应删除图片");
+        }
+        assert_eq!(stories_value(&store, "pet-b").unwrap()["entries"][0]["image_refs"][0], current_story_image);
         store.write_value(TODOS_FILE, &json!({ "version": 1, "items": [] })).unwrap();
         RgbaImage::from_pixel(2, 2, image::Rgba([2, 3, 4, 255]))
             .save(store.root().join("family/pet-a/reference.png")).unwrap();
 
-        let restored = restore_personal_backup(&store, &backup_path).unwrap();
+        let (_, _, fingerprint) = inspect_personal_backup_path(&backup_path).unwrap();
+        let restored = restore_personal_backup(&store, &backup_path, Some(&fingerprint)).unwrap();
         assert_eq!(restored.restored_files, archive_entry_count);
         for (path, bytes) in &before { assert_eq!(fs::read(store.root().join(path)).unwrap(), *bytes, "恢复内容不同: {path}"); }
         let reloaded = RuntimeStore::for_test(store.root().to_path_buf());
@@ -1893,7 +2365,7 @@ mod material_tests {
             Ok(())
         }).unwrap();
         let invalid_path = store.root().join(BACKUP_DIR).join(format!("{invalid_id}.zip"));
-        let error = restore_personal_backup(&store, &invalid_path).unwrap_err();
+        let error = restore_personal_backup(&store, &invalid_path, None).unwrap_err();
         assert!(error.contains("陪伴记忆文件格式不正确"));
         for (path, bytes) in &before { assert_eq!(fs::read(store.root().join(path)).unwrap(), *bytes, "拒绝非法备份后发生修改: {path}"); }
         assert!(backup_path.is_file());
