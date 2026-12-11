@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+fn null_string_default<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CommandError {
     pub code: String,
@@ -104,7 +108,7 @@ pub struct PetEntryFile {
     pub status: String,
     #[serde(default)]
     pub spritesheet: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_string_default")]
     pub identity_image: String,
     #[serde(default)]
     pub action_pack_level: String,
@@ -112,6 +116,8 @@ pub struct PetEntryFile {
     pub reference_images: Vec<String>,
     #[serde(default)]
     pub supported_actions: Vec<String>,
+    #[serde(default)]
+    pub draft_action_exclusions: Vec<String>,
     #[serde(default)]
     pub extension_assets: Vec<ExtensionAssetFile>,
 }
@@ -169,6 +175,12 @@ pub struct PetSummary {
     pub spritesheet_available: bool,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SettingsOrder {
+    pub groups: Vec<String>,
+    pub items: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsSummary {
     pub scale: f64,
@@ -189,6 +201,9 @@ pub struct SettingsSummary {
     pub roam_interval: f64,
     pub roam_speed: f64,
     pub roam_distance: f64,
+    pub roam_units_version: u32,
+    pub roam_distance_unit: String,
+    pub roam_units_notice: String,
     pub roam_allow_center: bool,
     pub roam_current_monitor_only: bool,
     pub multi_monitor_roam: bool,
@@ -199,7 +214,19 @@ pub struct SettingsSummary {
     pub idle_action_interval: f64,
     pub panel_theme: String,
     pub panel_navigation: String,
+    pub panel_minimal: bool,
+    pub panel_font: String,
+    pub panel_font_scale: f64,
+    pub panel_corner: f64,
+    pub panel_border: String,
+    pub panel_background: String,
+    pub panel_background_opacity: f64,
+    pub settings_order: SettingsOrder,
     pub panel_advanced: bool,
+    pub panel_pinned: bool,
+    pub default_image_dir: String,
+    pub default_upload_dir: String,
+    pub default_export_dir: String,
     pub quick_menu_actions: Vec<String>,
     pub position_x: Option<i32>,
     pub position_y: Option<i32>,
@@ -227,6 +254,8 @@ pub struct SettingsPatch {
     pub roam_interval: Option<f64>,
     pub roam_speed: Option<f64>,
     pub roam_distance: Option<f64>,
+    pub roam_units_version: Option<u32>,
+    pub roam_distance_unit: Option<String>,
     pub roam_allow_center: Option<bool>,
     pub roam_current_monitor_only: Option<bool>,
     pub multi_monitor_roam: Option<bool>,
@@ -237,7 +266,19 @@ pub struct SettingsPatch {
     pub idle_action_interval: Option<f64>,
     pub panel_theme: Option<String>,
     pub panel_navigation: Option<String>,
+    pub panel_minimal: Option<bool>,
+    pub panel_font: Option<String>,
+    pub panel_font_scale: Option<f64>,
+    pub panel_corner: Option<f64>,
+    pub panel_border: Option<String>,
+    pub panel_background: Option<String>,
+    pub panel_background_opacity: Option<f64>,
+    pub settings_order: Option<SettingsOrder>,
     pub panel_advanced: Option<bool>,
+    pub panel_pinned: Option<bool>,
+    pub default_image_dir: Option<String>,
+    pub default_upload_dir: Option<String>,
+    pub default_export_dir: Option<String>,
     pub quick_menu_actions: Option<Vec<String>>,
     pub ai_enabled: Option<bool>,
     pub ai_fallback_enabled: Option<bool>,
@@ -392,6 +433,7 @@ pub struct ChatSendResult {
 pub struct ChatSendRequest {
     pub text: String,
     pub client_request_id: String,
+    pub expected_pet_id: String,
     #[serde(default)]
     pub retry_of: Option<String>,
 }
@@ -417,7 +459,7 @@ pub struct TodoSummary {
     pub remind_count: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TodoInput {
     pub title: String,
     pub note: Option<String>,
@@ -452,6 +494,7 @@ pub struct ReminderHistoryEvent {
     pub priority: String,
     pub due_at: String,
     pub repeat: String,
+    pub snooze_minutes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -473,6 +516,7 @@ pub struct ProviderSummary {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProviderUpdateInput {
     pub provider_id: String,
+    pub api_format: Option<String>,
     pub base_url: Option<String>,
     pub model: Option<String>,
     pub enabled: Option<bool>,
@@ -484,6 +528,7 @@ pub struct ProviderUpdateInput {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProviderDraftTestInput {
     pub provider_id: String,
+    pub api_format: Option<String>,
     pub base_url: String,
     pub model: String,
     pub api_key: Option<String>,
@@ -560,6 +605,7 @@ pub struct StorySummary {
     pub summary: String,
     pub role_prompt: String,
     pub image_count: usize,
+    pub thumbnail_asset: Option<String>,
     pub image_assets: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -576,6 +622,7 @@ pub struct StoryInput {
     pub summary: Option<String>,
     pub role_prompt: Option<String>,
     pub pinned: Option<bool>,
+    pub image_assets: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -704,11 +751,25 @@ pub struct QuickMenuModel {
     pub companion: CompanionSummary,
     pub sections: Vec<QuickMenuSection>,
     pub hidden_extension_count: usize,
+    pub hidden_extension_items: Vec<QuickMenuItem>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DueReminderBatch {
-    pub items: Vec<TodoSummary>,
+    pub items: Vec<DueReminderNotice>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DueReminderNotice {
+    pub notice_id: String,
+    pub todo: TodoSummary,
+    pub acknowledged: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReminderFocusTarget {
+    pub notice_id: String,
+    pub todo_id: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -1,5 +1,6 @@
 export type PanelTheme = "dawn" | "clear" | "garden" | "night";
 export type PanelNavigation = "top" | "left" | "bottom";
+export type SettingsOrder = { groups: string[]; items: string[] };
 
 export interface PetSummary {
   id: string;
@@ -40,6 +41,9 @@ export interface SettingsSummary {
   roam_interval: number;
   roam_speed: number;
   roam_distance: number;
+  roam_units_version: number;
+  roam_distance_unit: "screen_fraction" | "px" | "unknown";
+  roam_units_notice: string;
   roam_allow_center: boolean;
   roam_current_monitor_only: boolean;
   multi_monitor_roam: boolean;
@@ -50,7 +54,19 @@ export interface SettingsSummary {
   idle_action_interval: number;
   panel_theme: PanelTheme;
   panel_navigation: PanelNavigation;
+  panel_minimal: boolean;
+  panel_font: "default" | "system" | "serif";
+  panel_font_scale: number;
+  panel_corner: number;
+  panel_border: "clear" | "soft" | "none";
+  panel_background: string;
+  panel_background_opacity: number;
+  settings_order: SettingsOrder;
   panel_advanced: boolean;
+  panel_pinned: boolean;
+  default_image_dir: string;
+  default_upload_dir: string;
+  default_export_dir: string;
   quick_menu_actions: string[];
   position_x: number | null;
   position_y: number | null;
@@ -58,7 +74,7 @@ export interface SettingsSummary {
   ai_fallback_enabled: boolean;
 }
 
-export type SettingsPatch = Partial<Omit<SettingsSummary, "position_x" | "position_y">>;
+export type SettingsPatch = Partial<Omit<SettingsSummary, "position_x" | "position_y" | "roam_units_notice">>;
 
 export interface RuntimeChecks {
   settings_loaded: boolean;
@@ -245,6 +261,7 @@ export interface ChatSendResult {
 export interface ChatSendRequest {
   text: string;
   client_request_id: string;
+  expected_pet_id: string;
   retry_of?: string;
 }
 
@@ -257,6 +274,7 @@ export interface ReminderHistoryEvent {
   priority: string;
   due_at: string;
   repeat: string;
+  snooze_minutes: number | null;
 }
 
 export interface ProviderSummary {
@@ -276,6 +294,7 @@ export interface ProviderSummary {
 
 export interface ProviderUpdateInput {
   provider_id: string;
+  api_format?: "chat_completions" | "responses";
   base_url?: string;
   model?: string;
   enabled?: boolean;
@@ -286,6 +305,7 @@ export interface ProviderUpdateInput {
 
 export interface ProviderDraftTestInput {
   provider_id: string;
+  api_format?: "chat_completions" | "responses";
   base_url: string;
   model: string;
   api_key?: string;
@@ -307,6 +327,7 @@ export interface StorySummary {
   summary: string;
   role_prompt: string;
   image_count: number;
+  thumbnail_asset: string | null;
   image_assets: string[];
   created_at: string;
   updated_at: string;
@@ -322,11 +343,12 @@ export interface StoryInput {
   summary?: string;
   role_prompt?: string;
   pinned?: boolean;
+  image_assets?: string[];
 }
 
 export interface AssetImportRequest {
   pet_id: string;
-  kind: "identity" | "reference" | "action" | "story" | "chat_background";
+  kind: "identity" | "reference" | "action" | "story" | "story_draft" | "story_background" | "chat_background";
   action_id?: string;
   action_label?: string;
   story_id?: string;
@@ -477,11 +499,25 @@ export interface QuickMenuModel {
   companion: CompanionSummary;
   sections: QuickMenuSection[];
   hidden_extension_count: number;
+  hidden_extension_items: QuickMenuItem[];
 }
 
 export interface DueReminderBatch {
-  items: TodoSummary[];
+  items: DueReminderNotice[];
 }
+
+export interface DueReminderNotice {
+  notice_id: string;
+  todo: TodoSummary;
+  acknowledged: boolean;
+}
+
+export interface ReminderFocusTarget {
+  notice_id: string;
+  todo_id: string;
+}
+
+export type ReminderResolution = "complete" | "snooze_10" | "snooze_15" | "snooze_30" | "snooze_60" | "snooze_1440";
 
 export interface WindowState {
   pet_visible: boolean;

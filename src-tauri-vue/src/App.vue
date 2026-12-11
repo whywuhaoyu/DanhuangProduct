@@ -7,12 +7,15 @@ import ChatWindow from "./apps/ChatWindow.vue";
 import ReminderWindow from "./apps/ReminderWindow.vue";
 import ButterflyWindow from "./apps/ButterflyWindow.vue";
 import FeedbackHost from "./components/FeedbackHost.vue";
+import { useSafeExit } from "./composables/safeExit";
 
 const params = new URLSearchParams(window.location.search);
 const windowMode = params.get("window") ?? "panel";
 
 document.documentElement.dataset.window = windowMode;
 document.body.dataset.window = windowMode;
+// 气泡与蝴蝶窗口没有用户草稿；仍需冻结并应答退出握手。
+if (windowMode === "speech" || windowMode === "butterfly") useSafeExit(() => true, () => {});
 </script>
 
 <template>

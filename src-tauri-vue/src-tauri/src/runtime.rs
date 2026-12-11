@@ -1,7 +1,7 @@
 use crate::models::{
     ActionSpec, AiStatusSummary, CompanionSummary, ExtensionAssetFile, PetEntryFile, PetFamilyFile,
     PetManifest, PetProfileInput, PetSummary, ReminderStats, RuntimeAsset, RuntimeChecks,
-    RuntimeSummary, SettingsPatch, SettingsSummary,
+    RuntimeSummary, SettingsOrder, SettingsPatch, SettingsSummary,
 };
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
@@ -22,21 +22,48 @@ const FAMILY_FILE: &str = "pet-family.json";
 const SETTINGS_FILE: &str = "desktop-pet-settings.json";
 const MAX_ASSET_BYTES: u64 = 15 * 1024 * 1024;
 static INITIALIZE_RUNTIME_LOCK: Mutex<()> = Mutex::new(());
+static MATERIAL_PRESETS: OnceLock<Value> = OnceLock::new();
 
 pub const CELL_WIDTH: usize = 192;
 pub const CELL_HEIGHT: usize = 208;
 pub const ATLAS_COLUMNS: usize = 8;
 
+#[cfg(test)]
+#[derive(Debug)]
+struct TestDirGuard(PathBuf);
+
+#[cfg(test)]
+impl Drop for TestDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RuntimeStore {
     root: PathBuf,
     source_label: String,
+    #[cfg(test)]
+    _temp_guard: Option<std::sync::Arc<TestDirGuard>>,
 }
 
 impl RuntimeStore {
     #[cfg(test)]
     pub(crate) fn for_test(root: PathBuf) -> Self {
-        Self { root, source_label: "隔离测试目录".to_string() }
+        Self { root, source_label: "隔离测试目录".to_string(), _temp_guard: None }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn temp_test(label: &str) -> Self {
+        let root = std::env::temp_dir()
+            .join("danhuang-unit-tests")
+            .join(format!("{label}-{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).expect("应能创建系统临时隔离测试目录");
+        Self {
+            root: root.clone(),
+            source_label: "隔离测试目录".to_string(),
+            _temp_guard: Some(std::sync::Arc::new(TestDirGuard(root))),
+        }
     }
 
     pub fn locate(app: &AppHandle) -> Result<Self, String> {
@@ -46,6 +73,8 @@ impl RuntimeStore {
                 return Ok(Self {
                     root: path,
                     source_label: "自定义运行目录".to_string(),
+                    #[cfg(test)]
+                    _temp_guard: None,
                 });
             }
             return Err("指定的运行目录缺少必要文件，请检查 DANHUANG_RUNTIME_DIR。".to_string());
@@ -57,6 +86,8 @@ impl RuntimeStore {
                 return Ok(Self {
                     root: path,
                     source_label: "本机应用数据".to_string(),
+                    #[cfg(test)]
+                    _temp_guard: None,
                 });
             }
         }
@@ -76,12 +107,16 @@ impl RuntimeStore {
                         return Ok(Self {
                             root: direct,
                             source_label: "项目运行镜像".to_string(),
+                            #[cfg(test)]
+                            _temp_guard: None,
                         });
                     }
                     if is_runtime_root(path) {
                         return Ok(Self {
                             root: path.to_path_buf(),
                             source_label: "当前运行目录".to_string(),
+                            #[cfg(test)]
+                            _temp_guard: None,
                         });
                     }
                     cursor = path.parent();
@@ -101,6 +136,8 @@ impl RuntimeStore {
             return Ok(Self {
                 root,
                 source_label: "本机应用数据".to_string(),
+                #[cfg(test)]
+                _temp_guard: None,
             });
         }
         if root.exists() {
@@ -119,6 +156,8 @@ impl RuntimeStore {
         Ok(Self {
             root,
             source_label: "本机应用数据".to_string(),
+            #[cfg(test)]
+            _temp_guard: None,
         })
     }
 
@@ -164,7 +203,35 @@ impl RuntimeStore {
     }
 
     pub fn family(&self) -> Result<PetFamilyFile, String> {
-        self.read_json(FAMILY_FILE)
+        let mut family = self.read_value(FAMILY_FILE)?;
+        if let Some(pets) = family.get_mut("pets").and_then(Value::as_array_mut) {
+            for pet in pets {
+                if pet.get("description").is_none_or(Value::is_null) {
+                    if let Some(notes) = pet.get("notes").and_then(Value::as_str).map(str::to_owned) {
+                        if let Some(object) = pet.as_object_mut() {
+                            object.insert("description".to_string(), Value::String(notes));
+                        }
+                    }
+                }
+                // Tk 早期主图只登记在参考图中；显式空串是用户解除，不能再自动复活。
+                if pet.get("identity_image").is_none_or(Value::is_null) {
+                    let identity = pet.get("reference_images").and_then(Value::as_array)
+                        .into_iter().flatten().filter_map(Value::as_str)
+                        .filter_map(|path| normalized_relative_path(path).ok())
+                        .find(|path| {
+                            let reference = path.to_ascii_lowercase();
+                            let image = matches!(Path::new(path).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif");
+                            if !image || !(reference.contains("identity") || reference.contains("canonical")) { return false; }
+                            let Ok(root) = self.root.canonicalize() else { return false; };
+                            root.join(path).canonicalize().is_ok_and(|target| target.starts_with(&root) && target.is_file())
+                        }).unwrap_or_default();
+                    if let Some(object) = pet.as_object_mut() {
+                        object.insert("identity_image".to_string(), Value::String(identity));
+                    }
+                }
+            }
+        }
+        serde_json::from_value(family).map_err(|_| "宠物清单格式不正确".to_string())
     }
 
     pub fn settings_value(&self) -> Result<Value, String> {
@@ -234,6 +301,7 @@ impl RuntimeStore {
 
     pub fn settings_summary(&self) -> Result<SettingsSummary, String> {
         let settings = self.settings_value()?;
+        let roam = read_roam_units(&settings);
         Ok(SettingsSummary {
             scale: number_value(&settings, "scale", 0.46).clamp(0.2, 1.5),
             opacity: number_value(&settings, "opacity", 1.0).clamp(0.2, 1.0),
@@ -247,7 +315,7 @@ impl RuntimeStore {
             bubble_text: color_value(&settings, "bubble_text", "#473629"),
             bubble_duration: number_value(&settings, "bubble_duration", 5.0).clamp(1.5, 20.0),
             talk_enabled: bool_value(&settings, "talk_enabled", true),
-            talk_interval: number_value(&settings, "talk_interval", 180.0).clamp(20.0, 3600.0),
+            talk_interval: number_value(&settings, "talk_interval", 180.0).clamp(15.0, 3600.0),
             talk_after_interaction_delay: number_value(
                 &settings,
                 "talk_after_interaction_delay",
@@ -256,24 +324,43 @@ impl RuntimeStore {
             .clamp(0.0, 120.0),
             roam_enabled: bool_value(&settings, "roam_enabled", true),
             roam_interval: number_value(&settings, "roam_interval", 22.0).clamp(3.0, 600.0),
-            roam_speed: number_value(&settings, "roam_speed", 2.4).clamp(0.5, 12.0),
-            roam_distance: number_value(&settings, "roam_distance", 180.0).clamp(30.0, 1200.0),
+            roam_speed: roam.speed,
+            roam_distance: roam.distance,
+            roam_units_version: if roam.unit == "unknown" { 0 } else { 2 },
+            roam_distance_unit: roam.unit.into(),
+            roam_units_notice: roam.notice.into(),
             roam_allow_center: bool_value(&settings, "roam_allow_center", false),
             roam_current_monitor_only: bool_value(&settings, "roam_current_monitor_only", false),
             multi_monitor_roam: bool_value(&settings, "multi_monitor_roam", true),
             primary_monitor_edge_only: bool_value(&settings, "primary_monitor_edge_only", true),
             secondary_monitor_full_roam: bool_value(&settings, "secondary_monitor_full_roam", true),
             drag_sensitivity: number_value(&settings, "drag_sensitivity", 0.9).clamp(0.2, 2.0),
-            inertia: number_value(&settings, "inertia", 0.72).clamp(0.0, 0.96),
+            inertia: number_value(&settings, "inertia", 0.72).clamp(0.0, 1.0),
             idle_action_interval: number_value(&settings, "idle_action_interval", 45.0)
-                .clamp(5.0, 1200.0),
+                .clamp(3.0, 1200.0),
             panel_theme: string_value(&settings, "panel_theme", "clear"),
             panel_navigation: match string_value(&settings, "panel_navigation", "top").as_str() {
                 "left" => "left".to_string(),
                 "bottom" => "bottom".to_string(),
                 _ => "top".to_string(),
             },
+            panel_minimal: bool_value(&settings, "panel_minimal", false),
+            panel_font: match string_value(&settings, "panel_font", "default").as_str() {
+                "system" => "system", "serif" => "serif", _ => "default",
+            }.to_string(),
+            panel_font_scale: number_value(&settings, "panel_font_scale", 1.0).clamp(0.8, 1.4),
+            panel_corner: number_value(&settings, "panel_corner", -1.0).clamp(-1.0, 32.0),
+            panel_border: match string_value(&settings, "panel_border", "soft").as_str() {
+                "clear" => "clear", "none" => "none", _ => "soft",
+            }.to_string(),
+            panel_background: string_value(&settings, "panel_background", ""),
+            panel_background_opacity: number_value(&settings, "panel_background_opacity", 0.24).clamp(0.0, 1.0),
+            settings_order: settings.get("settings_order").and_then(|value| serde_json::from_value(value.clone()).ok()).filter(valid_settings_order).unwrap_or_default(),
             panel_advanced: bool_value(&settings, "panel_advanced", false),
+            panel_pinned: bool_value(&settings, "panel_pinned", false),
+            default_image_dir: string_value(&settings, "default_image_dir", ""),
+            default_upload_dir: string_value(&settings, "default_upload_dir", ""),
+            default_export_dir: string_value(&settings, "default_export_dir", ""),
             quick_menu_actions: string_array(&settings, "quick_menu_actions"),
             position_x: integer_value(&settings, "position_x"),
             position_y: integer_value(&settings, "position_y"),
@@ -351,12 +438,28 @@ impl RuntimeStore {
         let mut seen = HashSet::new();
         let mut actions = Vec::new();
         let revertible_actions = self.revertible_basic_actions(&pet);
+        // Tk 只拒绝存在质量问题的登记追逐覆盖，原图集帧仍保留，且不改动登记素材。
+        let chase_fallback = crate::materials_tools::chase_extension_requires_fallback(self, &pet);
+        let mut playback_pet = pet.clone();
+        if chase_fallback {
+            playback_pet.extension_assets.retain(|asset| asset.id != "chase-butterfly");
+        }
 
         for action_id in &pet.supported_actions {
             if !seen.insert(action_id.clone()) {
                 continue;
             }
-            let mut action = action_spec(&pet, action_id, &quick_actions);
+            let mut action = action_spec(&playback_pet, action_id, &quick_actions);
+            if chase_fallback && action_id == "chase-butterfly"
+                && !self.has_original_action(&pet, action_id).unwrap_or(false) {
+                action = action_spec(&playback_pet, "running-right", &quick_actions);
+                action.id = action_id.clone();
+                action.label = action_label_for_pet(&pet, action_id);
+                action.in_quick_menu = quick_actions.contains(action_id.as_str());
+                action.base_action = false;
+                action.playable &= pet.supported_actions.iter().any(|id| id == "running-right")
+                    && (action.source == "extension" || self.has_original_action(&pet, "running-right").unwrap_or(false));
+            }
             action.can_revert_override = revertible_actions.iter().any(|id| id == action_id);
             actions.push(action);
         }
@@ -367,7 +470,7 @@ impl RuntimeStore {
         {
             actions.push(ActionSpec {
                 id: "running".to_string(),
-                label: action_label("running"),
+                label: action_label_for_pet(&pet, "running"),
                 source: "movement".to_string(),
                 asset_path: pet.spritesheet.clone(),
                 row: None,
@@ -409,6 +512,13 @@ impl RuntimeStore {
             return Err("原图集缺少完整动作帧，当前覆盖已保留".to_string());
         }
         Ok(())
+    }
+
+    pub(crate) fn has_original_action(&self, pet: &PetEntryFile, action_id: &str) -> Result<bool, String> {
+        if pet.spritesheet.trim().is_empty() { return Ok(false); }
+        if atlas_action(action_id).is_none() { return Ok(false); }
+        // 已知动作要核对真实原图集；无法读取时保留覆盖，不能当成“没有原动作”。
+        Ok(atlas_contains_action(&self.decode_basic_atlas(pet)?, action_id))
     }
 
     fn revertible_basic_actions(&self, pet: &PetEntryFile) -> Vec<String> {
@@ -454,7 +564,7 @@ impl RuntimeStore {
     pub fn runtime_asset(&self, asset_path: &str) -> Result<RuntimeAsset, String> {
         let normalized = normalized_relative_path(asset_path)?;
         let allowed = self.allowed_assets()?;
-        if !allowed.contains(&normalized) {
+        if !allowed.contains(&normalized) && !self.is_owned_story_asset(&normalized)? {
             return Err("该资源不在当前宠物清单的预览白名单内".to_string());
         }
 
@@ -486,7 +596,7 @@ impl RuntimeStore {
 
     pub fn existing_asset_relative(&self, asset_path: &str) -> Option<String> {
         let normalized = normalized_relative_path(asset_path).ok()?;
-        if !self.allowed_assets().ok()?.contains(&normalized) {
+        if !self.allowed_assets().ok()?.contains(&normalized) && !self.is_owned_story_asset(&normalized).ok()? {
             return None;
         }
         let root = self.root.canonicalize().ok()?;
@@ -498,8 +608,21 @@ impl RuntimeStore {
         }
     }
 
+    // 尚未保存的写作图片也需要预览；只允许已登记宠物的专用图片目录。
+    // 文件读取仍经过 canonicalize 和运行目录边界检查，不暴露任意本机路径。
+    fn is_owned_story_asset(&self, relative: &str) -> Result<bool, String> {
+        let parts = relative.split('/').collect::<Vec<_>>();
+        if parts.len() != 4 || parts[0] != "pet-state"
+            || !matches!(parts[2], "story-assets" | "story-backgrounds")
+            || !parts[3].to_ascii_lowercase().ends_with(".png") {
+            return Ok(false);
+        }
+        Ok(self.family()?.pets.iter().any(|pet| pet.id == parts[1]))
+    }
+
     pub fn update_settings(&self, patch: SettingsPatch) -> Result<SettingsSummary, String> {
         let mut settings = self.settings_value()?;
+        let previous_roam = read_roam_units(&settings);
         let object = settings
             .as_object_mut()
             .ok_or_else(|| "设置文件格式不正确".to_string())?;
@@ -518,14 +641,14 @@ impl RuntimeStore {
             object,
             "bubble_style",
             patch.bubble_style,
-            &["thought", "rounded", "comic", "minimal", "pixel", "cloud"],
+            &["soft", "rounded", "cloud", "thought", "note", "caption", "comic", "minimal", "pixel"],
         )?;
         set_color(object, "bubble_fill", patch.bubble_fill)?;
         set_color(object, "bubble_outline", patch.bubble_outline)?;
         set_color(object, "bubble_text", patch.bubble_text)?;
         set_number(object, "bubble_duration", patch.bubble_duration, 1.5, 20.0);
         set_bool(object, "talk_enabled", patch.talk_enabled);
-        set_number(object, "talk_interval", patch.talk_interval, 20.0, 3600.0);
+        set_number(object, "talk_interval", patch.talk_interval, 15.0, 3600.0);
         set_number(
             object,
             "talk_after_interaction_delay",
@@ -535,8 +658,19 @@ impl RuntimeStore {
         );
         set_bool(object, "roam_enabled", patch.roam_enabled);
         set_number(object, "roam_interval", patch.roam_interval, 3.0, 600.0);
-        set_number(object, "roam_speed", patch.roam_speed, 0.5, 12.0);
-        set_number(object, "roam_distance", patch.roam_distance, 30.0, 1200.0);
+        if patch.roam_speed.is_some() || patch.roam_distance.is_some() || patch.roam_distance_unit.is_some() || patch.roam_units_version.is_some() {
+            let version = patch.roam_units_version.ok_or("请在巡游设置中确认速度和距离单位后保存")?;
+            let unit = patch.roam_distance_unit.as_deref().unwrap_or(previous_roam.unit);
+            let speed = patch.roam_speed.unwrap_or(previous_roam.speed);
+            let distance = patch.roam_distance.unwrap_or(previous_roam.distance);
+            if version != 2 || !valid_roam_units(speed, distance, unit) {
+                return Err("巡游单位或数值不正确，请重新选择速度和距离后保存".into());
+            }
+            object.insert("roam_speed".into(), json!(speed));
+            object.insert("roam_distance".into(), json!(distance));
+            object.insert("roam_distance_unit".into(), json!(unit));
+            object.insert("roam_units_version".into(), json!(2));
+        }
         set_bool(object, "roam_allow_center", patch.roam_allow_center);
         set_bool(
             object,
@@ -555,12 +689,12 @@ impl RuntimeStore {
             patch.secondary_monitor_full_roam,
         );
         set_number(object, "drag_sensitivity", patch.drag_sensitivity, 0.2, 2.0);
-        set_number(object, "inertia", patch.inertia, 0.0, 0.96);
+        set_number(object, "inertia", patch.inertia, 0.0, 1.0);
         set_number(
             object,
             "idle_action_interval",
             patch.idle_action_interval,
-            5.0,
+            3.0,
             1200.0,
         );
         set_choice(
@@ -570,12 +704,53 @@ impl RuntimeStore {
             &["dawn", "clear", "garden", "night"],
         )?;
         set_bool(object, "panel_advanced", patch.panel_advanced);
+        set_bool(object, "panel_pinned", patch.panel_pinned);
+        for (key, value) in [
+            ("default_image_dir", patch.default_image_dir),
+            ("default_upload_dir", patch.default_upload_dir),
+            ("default_export_dir", patch.default_export_dir),
+        ] {
+            if let Some(value) = value {
+                let value = value.trim();
+                if value.len() > 4096 || value.chars().any(char::is_control) {
+                    return Err("目录路径不正确，请重新选择".to_string());
+                }
+                if !value.is_empty() && (!Path::new(value).is_dir() || fs::read_dir(value).is_err()) {
+                    return Err("所填目录不可用，请重新选择或留空使用默认位置".to_string());
+                }
+                object.insert(key.to_string(), Value::String(value.to_string()));
+            }
+        }
         set_choice(
             object,
             "panel_navigation",
             patch.panel_navigation,
             &["top", "left", "bottom"],
         )?;
+        set_bool(object, "panel_minimal", patch.panel_minimal);
+        set_choice(object, "panel_font", patch.panel_font, &["default", "system", "serif"])?;
+        set_number(object, "panel_font_scale", patch.panel_font_scale, 0.8, 1.4);
+        set_number(object, "panel_corner", patch.panel_corner, -1.0, 32.0);
+        set_choice(object, "panel_border", patch.panel_border, &["clear", "soft", "none"])?;
+        set_number(object, "panel_background_opacity", patch.panel_background_opacity, 0.0, 1.0);
+        if let Some(background) = patch.panel_background {
+            if !background.is_empty() {
+                let normalized = normalized_relative_path(&background)?;
+                if !normalized.starts_with("panel-background/") || normalized.split('/').count() != 2 {
+                    return Err("背景图片路径不正确，请重新选择".into());
+                }
+                let root = self.root.canonicalize().map_err(|_| "运行目录不可用")?;
+                let file = root.join(&normalized).canonicalize().map_err(|_| "背景图片不可用，请重新选择")?;
+                if !file.starts_with(&root) || !file.is_file() { return Err("背景图片不在运行目录中".into()); }
+                if fs::metadata(&file).map_err(|_| "背景图片不可读取")?.len() > MAX_ASSET_BYTES { return Err("工作台背景图片不能超过 15 MB".into()); }
+                crate::appearance::image_bytes(&file)?;
+            }
+            object.insert("panel_background".into(), Value::String(background));
+        }
+        if let Some(order) = patch.settings_order {
+            if !valid_settings_order(&order) { return Err("设置目录顺序不正确，请重新调整".into()); }
+            object.insert("settings_order".into(), serde_json::to_value(order).map_err(|_| "设置目录顺序无法保存")?);
+        }
         set_bool(object, "ai_enabled", patch.ai_enabled);
         set_bool(object, "ai_fallback_enabled", patch.ai_fallback_enabled);
         if let Some(actions) = patch.quick_menu_actions {
@@ -584,10 +759,10 @@ impl RuntimeStore {
             if supported.contains("running-left") && supported.contains("running-right") {
                 supported.insert("running".to_string());
             }
+            let mut seen = HashSet::new();
             let filtered: Vec<Value> = actions
                 .into_iter()
-                .filter(|action| supported.contains(action))
-                .take(20)
+                .filter(|action| supported.contains(action) && !["waving", "running", "jumping", "waiting"].contains(&action.as_str()) && seen.insert(action.clone()))
                 .map(Value::String)
                 .collect();
             object.insert("quick_menu_actions".to_string(), Value::Array(filtered));
@@ -698,10 +873,12 @@ impl RuntimeStore {
         validate_pet_id(pet_id)?;
         let path = format!("pet-state/{pet_id}/companion-state.json");
         let mut value = self.companion_value(pet_id)?;
+        apply_daily_companion_bonus(&mut value);
         let object = value
             .as_object_mut()
             .ok_or_else(|| "陪伴状态格式不正确".to_string())?;
         let (counter, xp_gain) = match kind {
+            "chat" => ("talks", 4_u64),
             "talk" => ("talks", 1_u64),
             "roam" => ("roams", 1_u64),
             "manual_action" => ("manual_actions", 2_u64),
@@ -709,16 +886,18 @@ impl RuntimeStore {
         };
         let current_counter = object.get(counter).and_then(value_as_u64).unwrap_or(0);
         let current_xp = object.get("xp").and_then(value_as_u64).unwrap_or(0);
-        object.insert(counter.to_string(), json!(current_counter + 1));
-        object.insert("xp".to_string(), json!(current_xp + xp_gain));
+        object.insert(counter.to_string(), json!(current_counter.saturating_add(1)));
+        if kind == "chat" {
+            let interactions = object.get("interactions").and_then(value_as_u64).unwrap_or(0);
+            object.insert("interactions".to_string(), json!(interactions.saturating_add(1)));
+        }
+        let updated_xp = current_xp.saturating_add(xp_gain);
+        object.insert("xp".to_string(), json!(updated_xp));
         object.insert(
             "level".to_string(),
-            json!(level_for_xp(current_xp + xp_gain).0),
+            json!(level_for_xp(updated_xp).0),
         );
-        object.insert(
-            "last_active_date".to_string(),
-            Value::String(Local::now().format("%Y-%m-%d").to_string()),
-        );
+        // 日期由每日奖励逻辑统一维护，避免时钟倒退覆盖最后陪伴日后重复领奖。
         object.insert("last_saved_at".to_string(), Value::String(now_text()));
         write_json_file(&self.root.join(path), &value)?;
         Ok(companion_summary_from_value(&value))
@@ -728,6 +907,7 @@ impl RuntimeStore {
         validate_pet_id(pet_id)?;
         let path = format!("pet-state/{pet_id}/companion-state.json");
         let mut value = self.companion_value(pet_id)?;
+        apply_daily_companion_bonus(&mut value);
         let object = value
             .as_object_mut()
             .ok_or_else(|| "陪伴状态格式不正确".to_string())?;
@@ -735,7 +915,7 @@ impl RuntimeStore {
             .get("total_seconds")
             .and_then(value_as_u64)
             .unwrap_or(0);
-        object.insert("total_seconds".to_string(), json!(total + seconds));
+        object.insert("total_seconds".to_string(), json!(total.saturating_add(seconds)));
         object.insert("last_saved_at".to_string(), Value::String(now_text()));
         write_json_file(&self.root.join(path), &value)
     }
@@ -761,6 +941,11 @@ impl RuntimeStore {
     fn allowed_assets(&self) -> Result<HashSet<String>, String> {
         let family = self.family()?;
         let mut allowed = HashSet::new();
+        if let Ok(settings) = self.settings_value() {
+            if let Ok(path) = normalized_relative_path(&string_value(&settings, "panel_background", "")) {
+                if path.starts_with("panel-background/") && path.split('/').count() == 2 { allowed.insert(path); }
+            }
+        }
         for pet in family.pets {
             for candidate in [pet.identity_image, pet.spritesheet] {
                 if let Ok(path) = normalized_relative_path(&candidate) {
@@ -786,6 +971,12 @@ impl RuntimeStore {
                 }
             }
             let stories = format!("pet-state/{}/pet-stories.json", pet.id);
+            let editor = format!("pet-state/{}/story-editor-settings.json", pet.id);
+            if let Ok(value) = self.read_value(&editor) {
+                if let Ok(path) = normalized_relative_path(&string_value(&value, "background_image", "")) {
+                    allowed.insert(path);
+                }
+            }
             if let Ok(value) = self.read_value(&stories) {
                 if let Some(entries) = value.get("entries").and_then(Value::as_array) {
                     for entry in entries {
@@ -799,6 +990,28 @@ impl RuntimeStore {
             }
         }
         Ok(allowed)
+    }
+}
+
+fn valid_settings_order(order: &SettingsOrder) -> bool {
+    fn valid(values: &[String], allowed: &[&str]) -> bool {
+        let mut seen = HashSet::new();
+        values.iter().all(|value| allowed.contains(&value.as_str()) && seen.insert(value))
+    }
+    valid(&order.groups, &["display", "pet", "ai", "data"]) && valid(&order.items,
+        &["settings", "appearance", "appearance-navigation", "appearance-font", "appearance-corners", "appearance-border", "appearance-background", "appearance-pet-size", "appearance-bubble", "behavior", "patrol", "ai-text", "ai-image", "ai-free", "security"])
+}
+
+#[cfg(test)]
+mod settings_order_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_partial_order_and_rejects_unknown_or_duplicate_ids() {
+        assert!(valid_settings_order(&SettingsOrder { groups: vec!["ai".into(), "display".into()], items: vec!["ai-image".into(), "ai-text".into()] }));
+        assert!(valid_settings_order(&SettingsOrder::default()));
+        assert!(!valid_settings_order(&SettingsOrder { groups: vec!["ai".into(), "ai".into()], items: vec![] }));
+        assert!(!valid_settings_order(&SettingsOrder { groups: vec![], items: vec!["unknown".into()] }));
     }
 }
 
@@ -834,12 +1047,12 @@ fn write_json_file(path: &Path, value: &Value) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
     fs::rename(temp, target)
 }
 
 #[cfg(windows)]
-fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn replace_file(temp: &Path, target: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
 
@@ -946,7 +1159,7 @@ fn action_spec(pet: &PetEntryFile, action_id: &str, quick_actions: &HashSet<&str
         return ActionSpec {
             id: action_id.to_string(),
             label: if asset.label.trim().is_empty() {
-                action_label(action_id)
+                action_label_for_pet(pet, action_id)
             } else {
                 asset.label.clone()
             },
@@ -965,7 +1178,7 @@ fn action_spec(pet: &PetEntryFile, action_id: &str, quick_actions: &HashSet<&str
     if let Some((row, durations)) = atlas_action(action_id) {
         return ActionSpec {
             id: action_id.to_string(),
-            label: action_label(action_id),
+            label: action_label_for_pet(pet, action_id),
             source: "atlas".to_string(),
             asset_path: pet.spritesheet.clone(),
             row: Some(row),
@@ -980,7 +1193,7 @@ fn action_spec(pet: &PetEntryFile, action_id: &str, quick_actions: &HashSet<&str
 
     ActionSpec {
         id: action_id.to_string(),
-        label: action_label(action_id),
+        label: action_label_for_pet(pet, action_id),
         source: "unknown".to_string(),
         asset_path: String::new(),
         row: None,
@@ -1023,7 +1236,7 @@ fn normalized_durations(asset: &ExtensionAssetFile, frame_count: usize) -> Vec<u
     durations
 }
 
-fn atlas_action(action_id: &str) -> Option<(usize, Vec<u64>)> {
+pub(crate) fn atlas_action(action_id: &str) -> Option<(usize, Vec<u64>)> {
     let result = match action_id {
         "idle" => (0, vec![260, 150, 150, 170, 170, 320]),
         "running-right" => (1, vec![58, 54, 50, 54, 58, 50, 54, 68]),
@@ -1047,6 +1260,37 @@ fn atlas_action(action_id: &str) -> Option<(usize, Vec<u64>)> {
         _ => return None,
     };
     Some(result)
+}
+
+/// 与素材工具共用形态目录；只读取分类，不改变已登记素材和固定槽位。
+pub(crate) fn material_preset_for_pet(pet: &PetEntryFile) -> &'static Value {
+    let data = MATERIAL_PRESETS.get_or_init(|| serde_json::from_str(include_str!("../../src/features/panel/petMaterialPresets.json")).unwrap_or(Value::Null));
+    let presets = &data["presets"];
+    for id in [&pet.category_subtype, &pet.category] {
+        if let Some(preset) = presets.get(id.as_str()) { return preset; }
+        if let Some(preset) = data["aliases"].get(id.as_str()).and_then(Value::as_str).and_then(|alias| presets.get(alias)) { return preset; }
+    }
+    let description = pet.description.as_deref().unwrap_or("");
+    let text = format!("{} {} {} {} {}", pet.display_name, pet.species, pet.category, pet.category_detail, description).to_lowercase();
+    if let Some(rules) = data["inferenceRules"].as_array() {
+        for rule in rules {
+            let Some(id) = rule.get(0).and_then(Value::as_str) else { continue; };
+            let matches = rule.get(1).and_then(Value::as_array).is_some_and(|words| words.iter().filter_map(Value::as_str).any(|word| text.contains(&word.to_lowercase())));
+            if matches {
+                if let Some(preset) = presets.get(id).or_else(|| data["aliases"].get(id).and_then(Value::as_str).and_then(|alias| presets.get(alias))) { return preset; }
+            }
+        }
+    }
+    &presets["other"]
+}
+
+pub(crate) fn action_label_for_pet(pet: &PetEntryFile, action_id: &str) -> String {
+    let index = match action_id { "idle" => Some(0), "running-right" => Some(1), "running-left" => Some(2), "waving" => Some(3), "jumping" => Some(4), _ => None };
+    if let Some(label) = index.and_then(|index| material_preset_for_pet(pet)["base_labels"].get(index)).and_then(Value::as_str).filter(|label| !label.trim().is_empty()) { return label.to_string(); }
+    if action_id == "running" {
+        return match material_preset_for_pet(pet)["movement"].as_str() { Some(movement) if movement.contains("漂") => "漂动一小段", Some(movement) if movement.contains("走") => "走一小段", _ => "移动一小段" }.to_string();
+    }
+    action_label(action_id)
 }
 
 pub fn action_label(action_id: &str) -> String {
@@ -1077,6 +1321,64 @@ pub fn action_label(action_id: &str) -> String {
         value => value,
     }
     .to_string()
+}
+
+#[cfg(test)]
+mod material_action_label_tests {
+    use super::*;
+
+    fn pet(subtype: &str) -> PetEntryFile {
+        serde_json::from_value(json!({"id":"qa-label-only","category_subtype":subtype})).unwrap()
+    }
+
+    #[test]
+    fn material_labels_follow_human_bird_and_floating_bodies_without_changing_slots() {
+        assert_eq!(action_label_for_pet(&pet("q_character"), "waving"), "招手");
+        assert_eq!(action_label_for_pet(&pet("q_character"), "running-right"), "向右走");
+        assert_eq!(action_label_for_pet(&pet("small_flying_bird"), "waving"), "拍翅");
+        assert_eq!(action_label_for_pet(&pet("ghost"), "running-left"), "向左漂动");
+        assert_eq!(action_label_for_pet(&pet("ghost"), "jumping"), "上浮一下");
+        for (id, row, frames) in [("idle",0,6),("running-right",1,8),("running-left",2,8),("waving",3,4),("jumping",4,5)] {
+            let (actual_row, durations) = atlas_action(id).unwrap();
+            assert_eq!((actual_row, durations.len()), (row, frames));
+        }
+    }
+
+    #[test]
+    fn material_labels_preserve_saved_extension_names_and_infer_unclassified_pet() {
+        let custom: PetEntryFile = serde_json::from_value(json!({"id":"qa-label-only","category_subtype":"q_character","extension_assets":[{"id":"waving","label":"向主人问好","strip":"qa.png","frames":4}]})).unwrap();
+        assert_eq!(action_spec(&custom, "waving", &HashSet::new()).label, "向主人问好");
+        let ghost: PetEntryFile = serde_json::from_value(json!({"id":"qa-label-only","description":"一只白色幽灵"})).unwrap();
+        assert_eq!(action_label_for_pet(&ghost, "waving"), "挥手");
+    }
+}
+
+fn apply_daily_companion_bonus(value: &mut Value) {
+    let today = Local::now().date_naive();
+    let today_text = today.to_string();
+    let Some(object) = value.as_object_mut() else { return; };
+    let already_awarded = object.get("daily_bonus_dates").and_then(Value::as_array)
+        .is_some_and(|dates| dates.iter().any(|date| date.as_str() == Some(&today_text)));
+    if already_awarded { return; }
+    let last_date = object.get("last_active_date").and_then(Value::as_str)
+        .and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
+    // 系统日期倒退不再次发放奖励，也不重置连续陪伴。
+    if last_date.is_some_and(|date| date > today) { return; }
+    let streak = if last_date == today.pred_opt() {
+        object.get("streak_days").and_then(Value::as_u64).unwrap_or(0).saturating_add(1)
+    } else if last_date == Some(today) {
+        object.get("streak_days").and_then(Value::as_u64).unwrap_or(1).max(1)
+    } else { 1 };
+    let bonus = 10 + match streak { 3 => 10, 7 => 25, _ => 0 };
+    let xp = object.get("xp").and_then(Value::as_u64).unwrap_or(0).saturating_add(bonus);
+    object.insert("xp".to_string(), json!(xp));
+    object.insert("level".to_string(), json!(level_for_xp(xp).0));
+    object.insert("streak_days".to_string(), json!(streak));
+    object.insert("last_active_date".to_string(), json!(today_text));
+    let mut dates = object.get("daily_bonus_dates").and_then(Value::as_array).cloned().unwrap_or_default();
+    dates.push(json!(today_text));
+    if dates.len() > 30 { dates.drain(..dates.len() - 30); }
+    object.insert("daily_bonus_dates".to_string(), json!(dates));
 }
 
 fn default_companion_value() -> Value {
@@ -1146,11 +1448,25 @@ fn level_for_xp(xp: u64) -> (u64, String, u64, u64) {
             break;
         }
     }
-    let next = LEVELS
+    let mut next = LEVELS
         .iter()
         .find(|level| level.0 > current.0)
         .map(|level| level.2)
         .unwrap_or(current.2);
+    if current.0 == 10 {
+        const PERMANENT_NAMES: &[&str] = &[
+            "一直陪着", "熟悉脚步", "守着灯光", "回家的路", "小窝常在", "晚风同行", "不离不散", "永远家人", "安稳守候", "岁月同行",
+            "靠近一点", "灯下小窝", "回忆发光", "每晚都在", "尾巴轻摇", "家门常开", "心里有位", "温柔长住", "一起长久", "不会走远",
+        ];
+        let mut step = 350_u64;
+        for level in 11..=9999 {
+            next = current.2.saturating_add(step);
+            if xp < next { break; }
+            current = (level, PERMANENT_NAMES[((level - 11) as usize) % PERMANENT_NAMES.len()], next);
+            step = ((step as f64 * 1.08) as u64 + 20).min(2400);
+        }
+        if current.0 == 9999 { next = current.2; }
+    }
     (current.0, current.1.to_string(), current.2, next)
 }
 
@@ -1202,6 +1518,107 @@ fn is_hex_color(value: &str) -> bool {
             .chars()
             .skip(1)
             .all(|character| character.is_ascii_hexdigit())
+}
+
+struct RoamUnitValues {
+    speed: f64,
+    distance: f64,
+    unit: &'static str,
+    notice: &'static str,
+}
+
+fn valid_roam_units(speed: f64, distance: f64, unit: &str) -> bool {
+    speed.is_finite() && distance.is_finite() && (45.0..=1400.0).contains(&speed)
+        && match unit {
+            "screen_fraction" => (0.20..=0.95).contains(&distance),
+            "px" => (30.0..=1200.0).contains(&distance),
+            _ => false,
+        }
+}
+
+// 只解释旧配置，不在读取时回写；保存巡游设置时才写入明确的 v2 单位。
+fn read_roam_units(value: &Value) -> RoamUnitValues {
+    let speed = value.get("roam_speed").and_then(Value::as_f64);
+    let distance = value.get("roam_distance").and_then(Value::as_f64);
+    if value.get("roam_speed").is_none() && value.get("roam_distance").is_none() && value.get("roam_units_version").is_none() && value.get("roam_distance_unit").is_none() {
+        return RoamUnitValues { speed: 115.0, distance: 0.55, unit: "screen_fraction", notice: "" };
+    }
+    let raw_speed = speed.unwrap_or(115.0);
+    let raw_distance = distance.unwrap_or(0.55);
+    if value.get("roam_units_version").and_then(Value::as_u64) == Some(2) {
+        let unit = value.get("roam_distance_unit").and_then(Value::as_str).unwrap_or("");
+        if speed.is_some() && distance.is_some() && valid_roam_units(raw_speed, raw_distance, unit) {
+            return RoamUnitValues { speed: raw_speed, distance: raw_distance,
+                unit: if unit == "px" { "px" } else { "screen_fraction" }, notice: "" };
+        }
+    } else if value.get("roam_units_version").is_none() && value.get("roam_distance_unit").is_none() && speed.is_some() && distance.is_some() {
+        if (45.0..=260.0).contains(&raw_speed) && (0.20..=0.95).contains(&raw_distance) {
+            return RoamUnitValues { speed: raw_speed, distance: raw_distance, unit: "screen_fraction",
+                notice: "已识别旧 Tk 设置：速度为像素/秒，距离为屏幕宽度比例；保存后记录明确单位。" };
+        }
+        if (0.5..=12.0).contains(&raw_speed) && (30.0..=1200.0).contains(&raw_distance) {
+            return RoamUnitValues { speed: raw_speed * 3.0 / 0.028, distance: raw_distance, unit: "px",
+                notice: "已识别旧 Vue 设置：按每 28 毫秒移动速度值 × 3 换算为像素/秒，原像素距离保留；保存后记录明确单位。" };
+        }
+    }
+    RoamUnitValues { speed: raw_speed, distance: raw_distance, unit: "unknown",
+        notice: "旧巡游设置的单位无法确认，原值已保留。请重新选择速度和距离并保存；确认前不会开始巡游。" }
+}
+
+#[cfg(test)]
+mod roam_unit_migration_tests {
+    use super::*;
+    #[test]
+    fn patrol_individual_changes_and_unknown_units_are_checked() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/roam-unit-patch-tests").join(Uuid::new_v4().simple().to_string());
+        fs::create_dir_all(&root).unwrap();
+        let store = RuntimeStore::for_test(root);
+        store.write_value(SETTINGS_FILE, &json!({"roam_speed":115,"roam_distance":0.55,"roam_units_version":2,"roam_distance_unit":"screen_fraction"})).unwrap();
+        let update = |speed, distance, version, unit: &str| SettingsPatch {
+            roam_speed: Some(speed), roam_distance: Some(distance), roam_units_version: Some(version),
+            roam_distance_unit: Some(unit.into()), ..SettingsPatch::default()
+        };
+        let result = store.update_settings(update(120.0, 0.55, 2, "screen_fraction")).unwrap();
+        assert_eq!((result.roam_speed, result.roam_distance), (120.0, 0.55));
+        let result = store.update_settings(update(120.0, 0.6, 2, "screen_fraction")).unwrap();
+        assert_eq!((result.roam_speed, result.roam_distance), (120.0, 0.6));
+        let old = json!({"roam_speed":15,"roam_distance":7000});
+        store.write_value(SETTINGS_FILE, &old).unwrap();
+        assert!(store.update_settings(update(15.0, 7000.0, 0, "unknown")).is_err());
+        assert_eq!(store.settings_value().unwrap(), old);
+    }
+    #[test]
+    fn tk_values_keep_screen_fraction_and_speed() {
+        let old = json!({"roam_speed":115,"roam_distance":0.55});
+        let value = read_roam_units(&old);
+        assert_eq!((value.speed, value.distance, value.unit), (115.0, 0.55, "screen_fraction"));
+        assert!(old.get("roam_units_version").is_none());
+    }
+    #[test]
+    fn vue_values_convert_once_and_keep_pixel_distance() {
+        let value = read_roam_units(&json!({"roam_speed":2.4,"roam_distance":180}));
+        assert!((value.speed - 257.1428571428571).abs() < 0.00001);
+        assert_eq!((value.distance, value.unit), (180.0, "px"));
+        let saved = read_roam_units(&json!({"roam_speed":value.speed,"roam_distance":value.distance,"roam_units_version":2,"roam_distance_unit":value.unit}));
+        assert_eq!(saved.speed, value.speed);
+        assert!(saved.notice.is_empty());
+    }
+    #[test]
+    fn unknown_units_do_not_clamp_or_guess() {
+        for data in [json!({"roam_speed":15,"roam_distance":7000}), json!({"roam_speed":115,"roam_distance":0.55,"roam_units_version":3}), json!({"roam_speed":115,"roam_distance":0.55,"roam_distance_unit":"unknown-format"})] {
+            let value = read_roam_units(&data);
+            assert_eq!(value.unit, "unknown");
+            assert_eq!(value.speed, data["roam_speed"].as_f64().unwrap());
+            assert_eq!(value.distance, data["roam_distance"].as_f64().unwrap());
+            assert!(!value.notice.is_empty());
+        }
+    }
+    #[test]
+    fn missing_half_of_legacy_pair_is_not_assumed_tk() {
+        assert_eq!(read_roam_units(&json!({"roam_speed":115})).unit, "unknown");
+        assert_eq!(read_roam_units(&json!({"roam_speed":"bad","roam_distance":null})).unit, "unknown");
+        assert_eq!(read_roam_units(&json!({})).unit, "screen_fraction");
+    }
 }
 
 fn number_value(value: &Value, key: &str, default: f64) -> f64 {
@@ -1289,23 +1706,81 @@ pub fn validate_pet_id(pet_id: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+mod long_term_companion_tests {
+    use super::*;
+
+    #[test]
+    fn growth_continues_after_ten_with_tk_thresholds_and_titles() {
+        assert_eq!(level_for_xp(1499), (9, "一直都在".into(), 1150, 1500));
+        assert_eq!(level_for_xp(1500), (10, "家人".into(), 1500, 1850));
+        assert_eq!(level_for_xp(1849).0, 10);
+        assert_eq!(level_for_xp(1850), (11, "一直陪着".into(), 1850, 2248));
+        assert_eq!(level_for_xp(2248), (12, "熟悉脚步".into(), 2248, 2697));
+        let last = level_for_xp(u64::MAX);
+        assert_eq!(last.0, 9999);
+        assert_eq!(last.2, last.3);
+    }
+
+    #[test]
+    fn successful_chat_records_one_interaction_and_four_xp_without_changing_other_pet() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/companion-growth-tests").join(Uuid::new_v4().simple().to_string());
+        fs::create_dir_all(&root).unwrap();
+        let store = RuntimeStore::for_test(root);
+        let today = Local::now().date_naive().to_string();
+        let seed = json!({"xp":1848,"level":10,"last_active_date":today,"daily_bonus_dates":[today],"interactions":3,"talks":4});
+        store.write_value("pet-state/pet-a/companion-state.json", &seed).unwrap();
+        store.write_value("pet-state/pet-b/companion-state.json", &seed).unwrap();
+        let before = fs::read(store.root().join("pet-state/pet-b/companion-state.json")).unwrap();
+        let updated = store.record_interaction("pet-a", "chat").unwrap();
+        assert_eq!(updated.xp, 1852);
+        assert_eq!(updated.level, 11);
+        assert_eq!(updated.interactions, 4);
+        assert_eq!(updated.talks, 5);
+        assert_eq!(fs::read(store.root().join("pet-state/pet-b/companion-state.json")).unwrap(), before);
+    }
+}
+
+#[cfg(test)]
+mod tk_settings_compat_tests {
+    use super::*;
+
+    #[test]
+    fn tk_lower_intervals_and_full_inertia_survive_read_save_and_reload() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/tk-settings-compat-tests")
+            .join(Uuid::new_v4().simple().to_string());
+        fs::create_dir_all(&root).unwrap();
+        let store = RuntimeStore::for_test(root);
+        for idle in [3.0, 4.0] {
+            let seed = json!({"talk_interval":15.0,"idle_action_interval":idle,"inertia":1.0,
+                "panel_theme":"garden","scale":0.8,"roam_speed":115.0,"roam_distance":0.55});
+            store.write_value(SETTINGS_FILE, &seed).unwrap();
+            let bytes = fs::read(store.root().join(SETTINGS_FILE)).unwrap();
+            let read = store.settings_summary().unwrap();
+            assert_eq!((read.talk_interval, read.idle_action_interval, read.inertia), (15.0, idle, 1.0));
+            assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), bytes);
+            store.update_settings(SettingsPatch { talk_interval: Some(15.0), idle_action_interval: Some(idle),
+                inertia: Some(1.0), ..SettingsPatch::default() }).unwrap();
+            let reloaded = RuntimeStore::for_test(store.root().to_path_buf());
+            assert_eq!(reloaded.settings_value().unwrap(), seed);
+            let read = reloaded.settings_summary().unwrap();
+            assert_eq!((read.talk_interval, read.idle_action_interval, read.inertia), (15.0, idle, 1.0));
+        }
+        let bounded = store.update_settings(SettingsPatch { talk_interval: Some(1.0), idle_action_interval: Some(1.0),
+            inertia: Some(2.0), ..SettingsPatch::default() }).unwrap();
+        assert_eq!((bounded.talk_interval, bounded.idle_action_interval, bounded.inertia), (15.0, 3.0, 1.0));
+    }
+}
+
+#[cfg(test)]
 mod navigation_v4_tests {
     use super::*;
 
     fn navigation_v4_store(settings: Value) -> RuntimeStore {
-        let project_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .and_then(Path::parent)
-            .expect("测试必须位于产品工程目录内");
-        let root = project_root
-            .join("data-dev/qa-desktop-v4-20261023/navigation-tests")
-            .join(Uuid::new_v4().simple().to_string());
-        fs::create_dir_all(&root).expect("应能创建隔离导航测试目录");
-        let store = RuntimeStore::for_test(root);
+        let store = RuntimeStore::temp_test("navigation-v4");
         store
             .write_value(SETTINGS_FILE, &settings)
             .expect("应能写入虚构测试设置");
-        eprintln!("navigation_v4 fixture retained: {}", store.root().display());
         store
     }
 
@@ -1320,6 +1795,24 @@ mod navigation_v4_tests {
             assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), before);
             assert!(store.settings_value().unwrap().get("panel_navigation").is_none());
         }
+    }
+
+    #[test]
+    fn panel_border_defaults_and_persists_without_overwriting_other_settings() {
+        let store = navigation_v4_store(json!({"panel_theme": "garden", "fixture_marker": "keep"}));
+        let before = fs::read(store.root().join(SETTINGS_FILE)).unwrap();
+        assert_eq!(store.settings_summary().unwrap().panel_border, "soft");
+        assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), before);
+        for value in ["clear", "soft", "none"] {
+            store.update_settings(SettingsPatch { panel_border: Some(value.into()), ..SettingsPatch::default() }).unwrap();
+            let reloaded = RuntimeStore::for_test(store.root().to_path_buf());
+            assert_eq!(reloaded.settings_summary().unwrap().panel_border, value);
+            assert_eq!(reloaded.settings_summary().unwrap().panel_theme, "garden");
+            assert_eq!(reloaded.settings_value().unwrap()["fixture_marker"], json!("keep"));
+        }
+        let before_invalid = fs::read(store.root().join(SETTINGS_FILE)).unwrap();
+        assert!(store.update_settings(SettingsPatch { panel_border: Some("invalid".into()), ..SettingsPatch::default() }).is_err());
+        assert_eq!(fs::read(store.root().join(SETTINGS_FILE)).unwrap(), before_invalid);
     }
 
     #[test]
@@ -1344,6 +1837,21 @@ mod navigation_v4_tests {
             let summary = reloaded.settings_summary().unwrap();
             assert_eq!(summary.panel_navigation, position);
             assert_eq!(summary.panel_theme, "garden");
+        }
+    }
+
+    #[test]
+    fn minimal_mode_defaults_off_and_persists_without_changing_other_settings() {
+        let store = navigation_v4_store(json!({"panel_theme":"garden", "talk_enabled":false, "fixture_marker":"keep"}));
+        assert!(!store.settings_summary().unwrap().panel_minimal);
+        for enabled in [true, false, true] {
+            store.update_settings(SettingsPatch { panel_minimal: Some(enabled), ..SettingsPatch::default() }).unwrap();
+            let reread = RuntimeStore::for_test(store.root().to_path_buf());
+            let summary = reread.settings_summary().unwrap();
+            assert_eq!(summary.panel_minimal, enabled);
+            assert_eq!(summary.panel_theme, "garden");
+            assert!(!summary.talk_enabled);
+            assert_eq!(reread.settings_value().unwrap()["fixture_marker"], json!("keep"));
         }
     }
 

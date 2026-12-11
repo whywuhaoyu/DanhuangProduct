@@ -26,6 +26,9 @@ import type {
   ProviderTestResult,
   ProviderUpdateInput,
   QuickMenuModel,
+  DueReminderNotice,
+  ReminderFocusTarget,
+  ReminderResolution,
   ReminderHistoryEvent,
   ResearchResult,
   RuntimeAsset,
@@ -124,8 +127,11 @@ const settings: SettingsSummary = {
   talk_after_interaction_delay: 20,
   roam_enabled: true,
   roam_interval: 22,
-  roam_speed: 2.4,
-  roam_distance: 180,
+  roam_speed: 115,
+  roam_distance: 0.55,
+  roam_units_version: 2,
+  roam_distance_unit: "screen_fraction",
+  roam_units_notice: "",
   roam_allow_center: false,
   roam_current_monitor_only: false,
   multi_monitor_roam: true,
@@ -135,8 +141,20 @@ const settings: SettingsSummary = {
   inertia: 0.72,
   idle_action_interval: 45,
   panel_theme: "clear",
+  panel_font: "default",
+  panel_font_scale: 1,
+  panel_corner: -1,
+  panel_border: "soft",
+  panel_background: "",
+  panel_background_opacity: 0.24,
+  settings_order: { groups: [], items: [] },
   panel_navigation: "top",
+  panel_minimal: false,
   panel_advanced: false,
+  panel_pinned: false,
+  default_image_dir: "",
+  default_upload_dir: "",
+  default_export_dir: "",
   quick_menu_actions: ["waving", "jumping", "sleeping", "rolling"],
   position_x: null,
   position_y: null,
@@ -239,6 +257,7 @@ const stories: StorySummary[] = [
     summary: "胖久重新回到桌边，安静等待主人忙完。",
     role_prompt: "提到这段故事时保持安静、温柔，不添加未发生的细节。",
     image_count: 0,
+    thumbnail_asset: null,
     image_assets: [],
     created_at: "2026-08-20T20:10:00",
     updated_at: "2026-08-20T20:10:00",
@@ -318,6 +337,7 @@ function mockManifest(petId?: string): PetManifest {
       action("idle", "待机", 0),
       action("running-right", "向右跑", 1, 8),
       action("running-left", "向左跑", 2, 8),
+      action("running", "跑动", 1, 8),
       action("waving", "挥爪", 3, 4),
       action("jumping", "跳一下", 4, 5),
       action("waiting", "等一下", 6),
@@ -342,13 +362,19 @@ export const runtimeApi = {
     if (!isTauri()) throw new Error("浏览器设计预览不读取本机宠物图片");
     return invoke("get_runtime_asset", { assetPath });
   },
-  async updateSettings(patch: SettingsPatch): Promise<SettingsSummary> {
-    if (isTauri()) return invoke("update_runtime_settings", { patch });
+  async updateSettings(patch: SettingsPatch, expected?: SettingsPatch): Promise<SettingsSummary> {
+    if (isTauri()) return invoke("update_runtime_settings", { patch, expected });
+    if (expected && Object.entries(patch).some(([key, value]) => value !== undefined && JSON.stringify(settings[key as keyof SettingsSummary]) !== JSON.stringify(expected[key as keyof SettingsPatch]))) {
+      throw { code: "settings_conflict", message: "设置已在其他窗口更改，当前修改仍保留；确认后可保存你的修改。", retryable: true };
+    }
     Object.assign(settings, patch);
     return { ...settings };
   },
   async savePetPosition(x: number, y: number): Promise<void> {
     if (isTauri()) await invoke("save_pet_position", { x, y });
+  },
+  async placeDraggedPet(x: number, y: number, width: number, height: number): Promise<boolean> {
+    return invoke("place_dragged_pet", { x, y, width, height });
   },
   async switchPet(petId: string): Promise<PetManifest> {
     if (isTauri()) return invoke("switch_pet", { petId });
@@ -369,48 +395,39 @@ export const runtimeApi = {
     });
     return pet;
   },
-  async recordInteraction(kind: string): Promise<CompanionSummary> {
-    if (isTauri()) return invoke("record_pet_interaction", { kind });
+  async recordInteraction(kind: string, petId?: string): Promise<CompanionSummary> {
+    if (isTauri()) return invoke("record_pet_interaction", { kind, petId });
     companion.interactions += 1;
     if (kind === "talk") companion.talks += 1;
     if (kind === "roam") companion.roams += 1;
     if (kind === "manual_action") companion.manual_actions += 1;
     return companion;
   },
-  async playAction(actionId: string): Promise<void> {
-    if (isTauri()) await invoke("play_pet_action", { actionId });
+  async playAction(actionId: string, petId?: string): Promise<void> {
+    if (isTauri()) await invoke("play_pet_action", { actionId, petId });
   },
   async speak(text: string): Promise<void> {
     if (isTauri()) await invoke("speak_pet_phrase", { text });
   },
   async getQuickMenu(): Promise<QuickMenuModel> {
     if (isTauri()) return invoke("get_quick_menu_model");
+    const item = (id: string, label: string, command: string, page = "", action_id = "") => ({ id, label, command, page, action_id, enabled: true, variant: "default" });
+    const fixed = ["waving", "running", "jumping", "waiting"];
+    const manifest = mockManifest();
+    const extras = manifest.actions.filter(action => action.playable && settings.quick_menu_actions.includes(action.id) && !fixed.includes(action.id))
+      .map(action => item("action-" + action.id, action.label, "action", "", action.id));
     return {
-      pet: currentPet(),
-      companion,
-      hidden_extension_count: 0,
+      pet: currentPet(), companion, hidden_extension_count: Math.max(0, extras.length - 4), hidden_extension_items: extras.slice(4),
       sections: [
-        {
-          id: "common",
-          label: "常用",
-          items: [
-            { id: "chat", label: "说说话", command: "chat", action_id: "", page: "", enabled: true, variant: "default" },
-            { id: "reminders", label: "提醒与待办", command: "page", action_id: "", page: "reminders", enabled: true, variant: "default" },
-          ],
-        },
-        {
-          id: "actions",
-          label: "互动",
-          items: mockManifest().actions.slice(3, 7).map((action) => ({
-            id: action.id,
-            label: action.label,
-            command: "action",
-            action_id: action.id,
-            page: "",
-            enabled: true,
-            variant: "default",
-          })),
-        },
+        { id: "common", label: "常用", items: [
+          item("chat", "说说话", "chat"), item("panel", "控制面板", "panel"), item("reminders", "提醒与待办", "page", "reminders"),
+          item("ai", "AI 设置", "page", "ai"), item("pets", "切换宠物", "pets"), item("touch", "摸摸", "touch"),
+        ] },
+        { id: "actions", label: "基础动作", items: fixed.map(id => {
+          const action = manifest.actions.find(action => action.id === id);
+          return { ...item("action-" + id, action?.label ?? id, "action", "", id), enabled: !!action?.playable };
+        }) },
+        { id: "favorites", label: "扩展动作", items: extras.slice(0, 4) },
       ],
     };
   },
@@ -473,9 +490,25 @@ export const runtimeApi = {
       ? invoke("list_todos", { includeDeleted })
       : todos.filter((todo) => includeDeleted || !todo.deleted_at);
   },
-  async getDueReminders(): Promise<TodoSummary[]> {
+  async previewReminder(text: string): Promise<TodoInput> {
+    if (isTauri()) return invoke("preview_reminder", { text });
+    throw new Error("自然语言解析需要在桌面程序中使用；当前预览可手动填写提醒。");
+  },
+  async getDueReminders(): Promise<DueReminderNotice[]> {
     if (isTauri()) return invoke("get_due_reminders");
     return [];
+  },
+  async ackReminderPresented(noticeId: string): Promise<DueReminderNotice> {
+    if (isTauri()) return invoke("ack_reminder_presented", { noticeId });
+    throw new Error("展示确认需要在桌面提醒窗口中使用。");
+  },
+  async openReminderDetails(noticeId: string): Promise<ReminderFocusTarget> {
+    if (isTauri()) return invoke("open_reminder_details", { noticeId });
+    throw new Error("提醒定位需要在桌面程序中使用。");
+  },
+  async confirmReminderDetailsOpened(noticeId: string): Promise<void> {
+    if (isTauri()) return invoke("confirm_reminder_details_opened", { noticeId });
+    throw new Error("提醒定位确认需要在桌面程序中使用。");
   },
   async createTodo(input: TodoInput): Promise<TodoSummary> {
     if (isTauri()) return invoke("create_todo", { input });
@@ -523,8 +556,8 @@ export const runtimeApi = {
     todo.deleted_at = "";
     return todo;
   },
-  async resolveDueReminder(todoId: string, action: "complete" | "snooze_10" | "snooze_30" | "snooze_60"): Promise<TodoSummary> {
-    if (isTauri()) return invoke("resolve_due_reminder", { todoId, action });
+  async resolveDueReminder(todoId: string, noticeId: string, action: ReminderResolution): Promise<TodoSummary> {
+    if (isTauri()) return invoke("resolve_due_reminder", { todoId, noticeId, action });
     const todo = todos.find((item) => item.id === todoId)!;
     if (action === "complete") {
       todo.status = "done";
@@ -533,8 +566,6 @@ export const runtimeApi = {
       const minutes = Number(action.slice(7)) || 10;
       todo.snooze_until = new Date(Date.now() + minutes * 60_000).toISOString().slice(0, 16);
     }
-    todo.remind_count += 1;
-    todo.last_reminded_at = nowText();
     return todo;
   },
   async getReminderHistory(limit = 80): Promise<ReminderHistoryEvent[]> {
@@ -607,7 +638,7 @@ export const runtimeApi = {
     const story = stories.find((item) => item.id === input.story_id) ?? {
       id: crypto.randomUUID(), story_type: input.story_type ?? "story", title: input.title, content: input.content,
       summary: input.summary ?? "", role_prompt: input.role_prompt ?? "",
-      image_count: 0, image_assets: [], created_at: nowText(), updated_at: nowText(), pinned: input.pinned ?? false,
+      image_count: 0, thumbnail_asset: null, image_assets: [], created_at: nowText(), updated_at: nowText(), pinned: input.pinned ?? false,
     };
     Object.assign(story, { title: input.title, content: input.content, summary: input.summary ?? "", role_prompt: input.role_prompt ?? "", story_type: input.story_type ?? "story", pinned: input.pinned ?? false, updated_at: nowText() });
     if (!stories.includes(story)) stories.unshift(story);
@@ -712,6 +743,13 @@ export const runtimeApi = {
     if (isTauri()) return invoke("restore_personal_backup", { token });
     throw new Error("浏览器设计预览不能恢复本机备份。");
   },
+  async confirmPersonalBackupRestore(token: string, step: 1 | 2): Promise<void> {
+    if (isTauri()) return invoke("confirm_personal_backup_restore", { token, step });
+    throw new Error("浏览器设计预览不能确认本机备份恢复。");
+  },
+  async cancelPersonalBackupRestore(token: string): Promise<void> {
+    if (isTauri()) await invoke("cancel_personal_backup_restore", { token });
+  },
   async revealBackupFolder(): Promise<void> {
     if (isTauri()) {
       await invoke("reveal_backup_folder");
@@ -736,11 +774,15 @@ export const runtimeApi = {
   async getWindowState(): Promise<WindowState> {
     return isTauri() ? invoke("get_window_state") : { ...windowState };
   },
-  async showPetSpeech(text: string): Promise<void> {
-    if (isTauri()) await invoke("show_pet_speech", { text });
+  // 主动话术携带宠物标识；气泡实际展示后才确认并累计陪伴计数。
+  async showPetSpeech(text: string, autoPetId?: string, manualPetId?: string, targetPetId?: string): Promise<void> {
+    if (isTauri()) await invoke("show_pet_speech", { text, autoPetId, manualPetId, targetPetId });
   },
-  async placeSpeechBubble(width: number, height: number): Promise<void> {
-    if (isTauri()) await invoke("place_speech_bubble", { width, height });
+  async confirmAutoTalk(requestId: string): Promise<void> {
+    if (isTauri()) await invoke("confirm_auto_talk", { requestId });
+  },
+  async placeSpeechBubble(width: number, height: number, petId?: string, requestId?: string): Promise<void> {
+    if (isTauri()) await invoke("place_speech_bubble", { width, height, petId, requestId });
   },
   async setPetWindowRegions(regions: Array<{ x: number; y: number; width: number; height: number }>): Promise<void> {
     if (isTauri()) await invoke("set_pet_window_regions", { regions });

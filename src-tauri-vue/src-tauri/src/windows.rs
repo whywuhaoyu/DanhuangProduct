@@ -94,6 +94,113 @@ pub fn set_pet_window_regions(
     Ok(())
 }
 
+#[cfg(windows)]
+pub async fn place_dragged_pet(
+    window: tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    let width = i32::try_from(width).map_err(|_| "桌宠窗口宽度无效")?;
+    let height = i32::try_from(height).map_err(|_| "桌宠窗口高度无效")?;
+    if width == 0 || height == 0 || x.checked_add(width).is_none() || y.checked_add(height).is_none() {
+        return Err("桌宠窗口拖动范围无效".to_string());
+    }
+    let (result, mut response) = tauri::async_runtime::channel(1);
+    let pet = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let placement = pet
+                .hwnd()
+                .map_err(|_| "桌宠窗口不可用".to_string())
+                .and_then(|hwnd| win_drag::place(hwnd.0 as _, x, y, width, height));
+            let _ = result.try_send(placement);
+        })
+        .map_err(|_| "无法提交桌宠窗口位置".to_string())?;
+    response.recv().await.ok_or_else(|| "桌宠窗口未完成定位".to_string())?
+}
+
+#[cfg(windows)]
+mod win_drag {
+    use std::cell::Cell;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, WINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        WM_DPICHANGED, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
+    };
+
+    const SUBCLASS_ID: usize = 1;
+
+    #[derive(Clone, Copy)]
+    struct Placement {
+        hwnd: HWND,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        during_dpi_change: bool,
+    }
+
+    thread_local! {
+        static ACTIVE_PLACEMENT: Cell<Option<Placement>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn place(hwnd: HWND, x: i32, y: i32, width: i32, height: i32) -> Result<(), String> {
+        unsafe {
+            if SetWindowSubclass(hwnd, Some(preserve_drag_rect), SUBCLASS_ID, 0) == 0 {
+                return Err("无法准备桌宠窗口的跨屏定位".to_string());
+            }
+
+            let placement = Placement { hwnd, x, y, width, height, during_dpi_change: false };
+            let previous = ACTIVE_PLACEMENT.replace(Some(placement));
+            let moved = SetWindowPos(hwnd, null_mut(), x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+            ACTIVE_PLACEMENT.set(previous);
+            RemoveWindowSubclass(hwnd, Some(preserve_drag_rect), SUBCLASS_ID);
+            if moved == 0 {
+                return Err("无法更新桌宠窗口的拖动位置".to_string());
+            }
+            Ok(())
+        }
+    }
+
+    unsafe extern "system" fn preserve_drag_rect(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        subclass_id: usize,
+        _context: usize,
+    ) -> LRESULT {
+        let placement = ACTIVE_PLACEMENT.get().filter(|placement| placement.hwnd == hwnd);
+        if let Some(mut placement) = placement {
+            if message == WM_DPICHANGED {
+                // 让 Tao 正常通知新的 DPI，只修正其在这次 DPI 回调内提交的窗口矩形。
+                placement.during_dpi_change = true;
+                let previous = ACTIVE_PLACEMENT.replace(Some(placement));
+                let result = DefSubclassProc(hwnd, message, wparam, lparam);
+                ACTIVE_PLACEMENT.set(previous);
+                return result;
+            }
+            if message == WM_WINDOWPOSCHANGING && placement.during_dpi_change && lparam != 0 {
+                let rect = &mut *(lparam as *mut WINDOWPOS);
+                if rect.flags & (SWP_NOMOVE | SWP_NOSIZE) == 0 {
+                    rect.x = placement.x;
+                    rect.y = placement.y;
+                    rect.cx = placement.width;
+                    rect.cy = placement.height;
+                }
+            }
+        }
+        if message == WM_NCDESTROY {
+            RemoveWindowSubclass(hwnd, Some(preserve_drag_rect), subclass_id);
+        }
+        DefSubclassProc(hwnd, message, wparam, lparam)
+    }
+}
+
 pub fn window_state(app: &AppHandle) -> WindowState {
     WindowState {
         pet_visible: is_visible(app, "pet"),
@@ -272,7 +379,7 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             "hide-pet" => {
                 let _ = hide_window(app, "pet");
             }
-            "quit" => app.exit(0),
+            "quit" => crate::lifecycle::quit_from_tray(app),
             _ => {}
         });
     if let Some(icon) = icon {
