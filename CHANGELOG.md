@@ -1,5 +1,40 @@
 # Changelog
 
+本文档记录蛋黄桌宠（DanhuangProduct）的重要版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+
+## [0.1.5] - 2026-12-11
+
+### Added
+- 补齐开源社区治理套件：`LICENSE`（GPL-3.0-only）、`CONTRIBUTING.md`、`SECURITY.md`、`.gitattributes`、`.gitmessage`、Issue/PR 模板与 GitHub Actions CI/Release 工作流。
+- 接入内置成品新手桌宠「小蛋黄」、单实例唤醒与安全退出保护、多屏拖拽与透明气泡定制、全局外观自定义与极简聊天窗、本机 Ollama 探测指引、便携分享包导出与数据备份预览。
+- 字体体系同时集成 SIL OFL 1.1 开源精简子集 `Noto Sans SC`（`.woff2`）与纯 Windows 系统字体栈，并更新 `THIRD_PARTY_FONTS.md` 与随附许可文本。
+
+### Changed
+- 脱敏 `personal-build.cjs` 与 `ollama_setup.rs` 中的本机路径硬编码，支持环境变量配置与通用标准回退。
+- 全量 Rust 单元测试改为系统临时目录 + 自动清理，零污染本地 `data-dev/` 目录。
+- 重塑面向用户的根 `README.md` 与精简开发者指南 `src-tauri-vue/README.md`，清除无效链接与历史交接账。
+
+### Removed
+- 移出 18.00 MiB 未随附完整许可的旧字体文件、历史设计过程稿、未接线死代码及旧原型目录（均已通过归档标签与仓库外独立目录完整保留）。
+
+## [0.1.4] - 2026-11-03
+
+- 扩展 AI 自动保存、模型探测与角色资料管理；完善独立提醒窗、严格时间解析、到期确认及多宠物故事手记与记忆工作区。
+
+## [0.1.2] - 2026-10-23
+
+- 落地桌面统一设计 v4 视觉外壳，支持清透 / 晨光 / 绿意 / 夜间 4 套配色与顶 / 左 / 底 3 种导航布局切换。
+
+## [0.1.1] - 2026-10-22
+
+- 补齐按宠物隔离的 AI 记忆提炼、人工候选审核、编辑停用与独立 JSON 导出，支持参考图解除引用与基础动作恢复。
+
+## [0.1.0] - 2026-08-28
+
+- 启动并确立 Vue 3 + Tauri 2 + Rust 桌面产品主线，完成透明桌宠窗口、主面板、聊天、待办提醒与多宠物基础管理。
+
+---
+
 ## 0.11.45-tk-pet-category-action-prompts - 2026-07-03
 
 - Tk 分类预设新增动作画像：`identity_focus`、`motion_rules`、`avoid_rules`、`quality_rules`，用于统一 UI 摘要和 AI 生图提示词。

@@ -386,5 +386,761 @@
         "review": "独立控件规范页，详见global-design-final报告"
       }
     ]
+  },
+  "updatedAt": "2026-10-31T10:49:23.018Z",
+  "globalPagesExtension": {
+    "date": "2026-10-29",
+    "productVersion": "0.1.5",
+    "projectId": "3438689560410121307",
+    "designSystem": "assets/16451854327271899143",
+    "status": "ImplementedCandidatePendingFinalNativeMatrixAndVisualAcceptance",
+    "confirmationBoundary": "顶层 frozen/confirmedByUser 仅保留原三样板确认记录；本轮扩展已获用户开发要求，不代表七份新设计已经用户视觉验收。",
+    "inputContract": "全局页面-20261029/中文设计输入契约.md",
+    "implementationContract": "全局页面-20261029/实施契约.md",
+    "reference": {
+      "StudyDesk": "本机已提交版本的桌面分区、紧凑表单与局部滚动",
+      "ToolDesk": "本机字体与单层控件；不替换已确认 v4 主题和导航"
+    },
+    "geometry": {
+      "windowSizes": [
+        [
+          920,
+          640
+        ],
+        [
+          620,
+          520
+        ]
+      ],
+      "titlebarHeight": 56,
+      "pageHeadingHeight": 64,
+      "footerHeight": 56,
+      "controlHeight": 38,
+      "controlRadius": 10,
+      "sectionRadius": 18,
+      "bodyFont": "14/22",
+      "titleFont": "22/30",
+      "themes": [
+        "clear",
+        "night",
+        "dawn",
+        "garden"
+      ],
+      "narrowWindow": "内容纵向重排，不整体缩放文字；生成工作区窄窗操作栏按内容换行。"
+    },
+    "screens": [
+      {
+        "key": "reminders",
+        "label": "提醒",
+        "screen_id": "b69542e037144be5aee2853bd3923838",
+        "name": "projects/3438689560410121307/screens/b69542e037144be5aee2853bd3923838",
+        "html": "全局页面-20261029/提醒-修订稿.html",
+        "sha256": "7d0422f2c2da0af306a56bfcc4381381e014aebcdf112f29db24ffc47567d64f",
+        "implementation": [
+          "src-tauri-vue/src/features/reminders/ReminderManager.vue",
+          "src-tauri-vue/src/features/reminders/today.css"
+        ]
+      },
+      {
+        "key": "identity-actions",
+        "label": "宠物资料与动作",
+        "screen_id": "317deaf4741a41aeb182347a66211df1",
+        "name": "projects/3438689560410121307/screens/317deaf4741a41aeb182347a66211df1",
+        "html": "全局页面-20261029/宠物资料与动作-修订稿.html",
+        "sha256": "f462502d67e5a423d29f2cb343fd7ddf7a2c7ea60b1d423c7acd410533b5391f",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/IdentityPage.vue",
+          "src-tauri-vue/src/features/panel/pet-manager.css"
+        ]
+      },
+      {
+        "key": "archives",
+        "label": "回忆",
+        "screen_id": "4776a81a524640f79d8c58ebc64c9ef1",
+        "name": "projects/3438689560410121307/screens/4776a81a524640f79d8c58ebc64c9ef1",
+        "html": "全局页面-20261029/回忆-修订稿.html",
+        "sha256": "5799ce7f5649ebfabb46a8948cd4f9f7bf4456b4523e03d710e06f1ec3f70850",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/ArchivesPage.vue",
+          "src-tauri-vue/src/features/panel/recall.css",
+          "src-tauri-vue/src/features/panel/memory.css"
+        ]
+      },
+      {
+        "key": "operations",
+        "label": "互动",
+        "screen_id": "32120ab727874ff09c4ad12be9428b47",
+        "name": "projects/3438689560410121307/screens/32120ab727874ff09c4ad12be9428b47",
+        "html": "全局页面-20261029/互动-修订稿.html",
+        "sha256": "1bea42e6eddf53d6dbf3e04fec42f6776720aef8f4bc80bea116d7e04b9ae674",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/OperationsPage.vue",
+          "src-tauri-vue/src/features/panel/secondary-workspaces.css"
+        ]
+      },
+      {
+        "key": "pet-setup",
+        "label": "素材准备向导",
+        "screen_id": "b1bd6fd8e9c5465e86960804ceefc6c2",
+        "name": "projects/3438689560410121307/screens/b1bd6fd8e9c5465e86960804ceefc6c2",
+        "html": "全局页面-20261029/素材准备向导-修订稿.html",
+        "sha256": "8a6ca1772c3836e63a0bdbd855a07003f7f53008918c87cb4e72633814646ac2",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/PetSetupWizard.vue",
+          "src-tauri-vue/src/features/panel/pet-setup.css"
+        ]
+      },
+      {
+        "key": "stories",
+        "label": "故事手记",
+        "screen_id": "d2638a61b46343ed82135a0b8b194b05",
+        "name": "projects/3438689560410121307/screens/d2638a61b46343ed82135a0b8b194b05",
+        "html": "全局页面-20261029/故事手记-修订稿.html",
+        "sha256": "6cb2782ebb3a7f4fbbaf0ad25528463d7841ff210dfa472f3cb85ae743c49962",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/StoriesPage.vue",
+          "src-tauri-vue/src/features/panel/secondary-workspaces.css"
+        ]
+      },
+      {
+        "key": "generation",
+        "label": "生成素材工作区",
+        "screen_id": "205e39efde5444599509bd58b0ffb442",
+        "name": "projects/3438689560410121307/screens/205e39efde5444599509bd58b0ffb442",
+        "html": "全局页面-20261029/生成素材工作区-定稿.html",
+        "sha256": "0e80934c3e15299ba5c1d261306d5a34c91d23b66b8b06df2595383f2223e72c",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/ImageStudio.vue",
+          "src-tauri-vue/src/features/panel/image-studio.css"
+        ]
+      }
+    ],
+    "businessCorrections": [
+      "保留已确认四个主导航及顶部/左侧/底部设置，不采用设计示例中的六入口。",
+      "回忆保留对话、故事、陪伴记忆三个入口，候选审核位于记忆工作区内。",
+      "素材向导保持资料/主形象/参考图/基础动作/完成五步，不创建无真实数据支持的统计或批量匹配。",
+      "动作条仅 PNG/WebP、每格192×208；五基础动作保持既有帧数校验，其他动作1–8帧。",
+      "资料未保存时生成入口禁用并说明原因；本机ComfyUI接入不等于捆绑模型权重或推理引擎。",
+      "魔搭使用个人令牌、实名认证和账号魔粒额度，外发提示词与参考图前两次确认；真实云端生成未验。",
+      "原候选保留；人工审核、明确选择分格标准化或去青色后导入，图像处理成功不等于美术合格。"
+    ],
+    "verification": {
+      "uiReport": "../../../qa/global-ui-tk-20261029/native-ui-report.json",
+      "finalR3Matrix": "PendingAtDocumentationUpdate",
+      "localGenerationReport": "../../../qa/global-ui-tk-20261029/native-generation-report.json",
+      "localReferenceGenerationReport": "../../../qa/global-ui-tk-20261029/native-img2img-report.json",
+      "localGeneration": "本机真实推理、候选与专属QA草稿导入链路已有报告；不替换原宠物。",
+      "originalAssets": "../../../qa/global-ui-tk-20261029/original-asset-receipts.json",
+      "sourceImageUpload": "未向Stitch上传原宠物；生图验收未使用私人图片。",
+      "cloudGeneration": "NotVerified",
+      "visualAcceptance": "PendingUserReview",
+      "limits": [
+        "未将早期矩阵归为最终r3通过。",
+        "截图和几何检查不等于逐像素一致或整体视觉验收。",
+        "生成角色一致性与连续动作美术仍待人工验收。"
+      ]
+    }
+  },
+  "tkMigration20261030": {
+    "date": "2026-10-30",
+    "productVersion": "0.1.5",
+    "status": "ImplementedCandidateR2NativeUiMatrixPassedPendingCoreAndUserVisualAcceptance",
+    "projectId": "3438689560410121307",
+    "designSystem": "assets/16451854327271899143",
+    "confirmationBoundary": "顶层ConfirmedForThreeVueSamples/frozen/confirmedByUser及历史来源原样保留，仅代表原三样板确认；本节canonical指当前实现依据，不表示今日全部页面或新品牌已由用户视觉验收。",
+    "pathConvention": "html/screenshot相对本索引目录；implementation/sourceEvidence以项目根为起点。SHA256为本次本机实际文件摘要。",
+    "geometry": {
+      "windowSizes": [
+        [
+          920,
+          640
+        ],
+        [
+          620,
+          520
+        ]
+      ],
+      "mainNavigation": [
+        "陪伴",
+        "聊天",
+        "今天",
+        "回忆"
+      ],
+      "bodyFont": "14/22",
+      "pageTitle": "22/30",
+      "controlHeight": 38,
+      "controlRadius": 10,
+      "optionHeight": 38,
+      "optionRadius": 6,
+      "settingsInternalSidebar": 152,
+      "narrowSettings": "620宽分类下拉，保留4主导航",
+      "themes": [
+        "clear",
+        "dawn",
+        "garden",
+        "night"
+      ]
+    },
+    "canonicalScreens": [
+      {
+        "key": "common-controls",
+        "label": "普通输入与浮层控件",
+        "screen_id": "9ab1d28122a5418ba47993d0396f9a79",
+        "name": "projects/3438689560410121307/screens/9ab1d28122a5418ba47993d0396f9a79",
+        "html": "全局页面-20261029/控件复核-20261030/普通控件-Stitch修订稿.html",
+        "sha256": "76d31878048c687f8d0059fa6c7ba6a7f490850f446792717858cf950e423acf",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/forms-v4.css",
+          "src-tauri-vue/src/components/ModalDialog.vue",
+          "src-tauri-vue/src/components/DateTimePicker.vue",
+          "src-tauri-vue/src/components/AppSelect.vue"
+        ],
+        "sourceEvidence": "docs/开发记录/Tauri-Vue桌宠全量重构-开发记录.md#2026-10-30",
+        "html_resource": "projects/3438689560410121307/files/b3f058222ace4a458b2813415e4936bf",
+        "screenshot_resource": "projects/3438689560410121307/files/f069a4adfd7c48a5bb01b764b6e8977f",
+        "localOriginalScreenshot": "未在既有本地交接确认原始PNG路径；远端资源ID单列，浏览器渲染图不冒充原始截图"
+      },
+      {
+        "key": "story-editor",
+        "label": "故事手记完整编辑",
+        "screen_id": "bfea0f499fb9428e9aaf759b18790ff4",
+        "name": "projects/3438689560410121307/screens/bfea0f499fb9428e9aaf759b18790ff4",
+        "html": "全局页面-20261029/控件复核-20261030/故事手记完整迁移-Stitch修订稿3.html",
+        "sha256": "ebaea120f5927b009f05dc80097a9155fee08b9412a5148458330e31694d8a30",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/StoriesPage.vue",
+          "src-tauri-vue/src/features/panel/story-tools.css",
+          "src-tauri-vue/src-tauri/src/story_tools.rs"
+        ],
+        "sourceEvidence": "docs/开发记录/Tauri-Vue桌宠全量重构-开发记录.md#2026-10-30",
+        "html_resource": "projects/3438689560410121307/files/3af04a6a337d416d8d767e637895f8e1",
+        "screenshot_resource": "projects/3438689560410121307/files/ed6e276515884f0f9adc7c6f5bf6ac3d",
+        "localOriginalScreenshot": "未在既有本地交接确认原始PNG路径；远端资源ID单列，浏览器渲染图不冒充原始截图",
+        "notes": "保留记录、附件、背景、快捷键与本地/AI上下文，仍是完整工作区依据。Tk篇目首图/创建时间、标题/引用/插时间及段落统计的后续补充见story-tk-details项；不把静态原稿或浏览器检查算作原生验收。"
+      },
+      {
+        "key": "story-tk-details",
+        "label": "故事手记Tk篇目与纯文本工具细节",
+        "screen_id": "263fc854ec0440eaae0d53dec495f86e",
+        "name": "projects/3438689560410121307/screens/263fc854ec0440eaae0d53dec495f86e",
+        "html": "全局页面-20261029/控件复核-20261030/故事手记-Tk细节静态复核稿11.html",
+        "sha256": "5649f78a7d7d33266b7a6a558bc8334ba9f0aacd88451ccfa61df085c82d8d25",
+        "status": "CanonicalForStoryDetailsPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/StoriesPage.vue",
+          "src-tauri-vue/src/features/panel/StoryThumbnail.vue",
+          "src-tauri-vue/src/features/panel/story-tools.css",
+          "src-tauri-vue/src-tauri/src/content.rs",
+          "src-tauri-vue/src-tauri/src/models.rs",
+          "src-tauri-vue/src/types/runtime.ts",
+          "src-tauri-vue/src/api/runtime.ts"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/story-tk-stitch-sources-20261030.json",
+        "html_resource": "projects/3438689560410121307/files/73bff7a4b2364f9dad01ee57e5f2e5f4",
+        "screenshot_resource": "projects/3438689560410121307/files/8c5910a1513c49df9a23e583153e3bcd",
+        "screenshot": "全局页面-20261029/控件复核-20261030/故事手记-Tk细节静态复核稿11.png",
+        "screenshot_sha256": "ced004c99ea9e33f7e6d31035b6333a0217025a1a33175e36ff01562213bdef7",
+        "notes": "真实Stitch新生成静态稿，原HTML未手改。920/620的8个工具按钮均38/r10/14-22，元信息换行、无横溢；原稿不含模拟保存脚本。源码8组浏览器与首图Rust1项通过，主任务串行执行r4原生定向4/4通过，报告见sourceEvidence。稿4–10失败历史及bfea完整工作区保留；不替换品牌或其他页面契约。"
+      },
+      {
+        "key": "story-context",
+        "label": "故事摘要与角色提示词",
+        "screen_id": "e890506b1fa54d49a70848586f64865d",
+        "name": "projects/3438689560410121307/screens/e890506b1fa54d49a70848586f64865d",
+        "html": "全局页面-20261029/控件复核-20261030/故事摘要与角色-Stitch修订稿.html",
+        "sha256": "713f26b1508528c8530446e7ac604c5eb7fdf043dc9fc6b9bc98e7ba75435ed5",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/StoryContextDialog.vue",
+          "src-tauri-vue/src-tauri/src/story_tools.rs"
+        ],
+        "sourceEvidence": "qa/stitch-controls-20261030/story-browser-report.json",
+        "html_resource": "projects/3438689560410121307/files/0361241af23f4237a967a94b1fc7dd22",
+        "screenshot_resource": "projects/3438689560410121307/files/00e7343e1b3b4247bae3f41156cddfa3",
+        "localOriginalScreenshot": "未在既有本地交接确认原始PNG路径；远端资源ID单列，浏览器渲染图不冒充原始截图"
+      },
+      {
+        "key": "materials-profile",
+        "label": "宠物资料与动作-最终复核稿",
+        "screen_id": "57064ff09bfe458b9150b9fab99d4929",
+        "name": "projects/3438689560410121307/screens/57064ff09bfe458b9150b9fab99d4929",
+        "html": "全局页面-20261029/宠物资料与动作-最终复核稿.html",
+        "sha256": "5f58c5a8aadfcc92116f9471f38c0315df2f0a1f3bac6fcbba6b75830d47ae05",
+        "screenshot": "全局页面-20261029/宠物资料与动作-最终复核稿.png",
+        "screenshotSha256": "0460f3f30cc4819451dc40bc520e46cbb921fd0875061690404e331d94083163",
+        "html_resource": "projects/3438689560410121307/files/3d7eb6f6eebd455cb4eacc21f5f52347",
+        "screenshot_resource": "projects/3438689560410121307/files/9abd8fe0ff044cbbb5c27070816ed61f",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/IdentityPage.vue",
+          "src-tauri-vue/src/features/panel/PetCategoryFields.vue",
+          "src-tauri-vue/src/features/panel/pet-manager.css"
+        ],
+        "sourceEvidence": "docs/产品文档/蛋黄-桌面统一设计-v4/全局页面-20261029/材料与向导-设计源清单-20261030.json",
+        "notes": "profile顶部宠物列表由本节pet-picker替代；已规范化不代表角色身份/连续动作美术通过。"
+      },
+      {
+        "key": "materials-materials",
+        "label": "图片与提示词-控件全状态复核稿",
+        "screen_id": "e5f3d02fdabe4dc497df6e7eb7dbcabc",
+        "name": "projects/3438689560410121307/screens/e5f3d02fdabe4dc497df6e7eb7dbcabc",
+        "html": "全局页面-20261029/图片与提示词-控件全状态复核稿.html",
+        "sha256": "803fa7ce0d361d3f3f98bb45fd84ded5846312c827cff97a52060ae78d037834",
+        "screenshot": "全局页面-20261029/图片与提示词-控件全状态复核稿.png",
+        "screenshotSha256": "1e8609e5dd6087f35ee9f80d5ebc4cd0b174515d3b9f321b1a9edd1e26a3d044",
+        "html_resource": "projects/3438689560410121307/files/b9b51affe5284fa39b24324e4069cfd9",
+        "screenshot_resource": "projects/3438689560410121307/files/74d35752f3f14566b5804699be0a7f57",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/MaterialToolsDialog.vue",
+          "src-tauri-vue/src/features/panel/materialPrompts.ts",
+          "src-tauri-vue/src-tauri/src/materials_tools.rs"
+        ],
+        "sourceEvidence": "docs/产品文档/蛋黄-桌面统一设计-v4/全局页面-20261029/材料与向导-设计源清单-20261030.json",
+        "notes": "profile顶部宠物列表由本节pet-picker替代；已规范化不代表角色身份/连续动作美术通过。"
+      },
+      {
+        "key": "materials-normalize",
+        "label": "动作标准化与联系表-窄窗复核稿",
+        "screen_id": "721a505eae5f4bf7ab7b44b7a18923c3",
+        "name": "projects/3438689560410121307/screens/721a505eae5f4bf7ab7b44b7a18923c3",
+        "html": "全局页面-20261029/动作标准化与联系表-窄窗复核稿.html",
+        "sha256": "6f7230ff2ce35f4834ebe61cbb47732e013925172c4ecadec5fcef2bdef4edda",
+        "screenshot": "全局页面-20261029/动作标准化与联系表-窄窗复核稿.png",
+        "screenshotSha256": "f0aef84e59635c8c4f5aac1615e9943d61a2bbc0eb51a731e6165aa0070702bd",
+        "html_resource": "projects/3438689560410121307/files/7d85e632f841421ab4c190f31ad8adeb",
+        "screenshot_resource": "projects/3438689560410121307/files/4545e31bf6b546bda5dca57b29b0281f",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/ActionImportDialog.vue",
+          "src-tauri-vue/src-tauri/src/materials_tools.rs"
+        ],
+        "sourceEvidence": "docs/产品文档/蛋黄-桌面统一设计-v4/全局页面-20261029/材料与向导-设计源清单-20261030.json",
+        "notes": "profile顶部宠物列表由本节pet-picker替代；已规范化不代表角色身份/连续动作美术通过。"
+      },
+      {
+        "key": "materials-wizard",
+        "label": "五步素材向导-全规格定稿",
+        "screen_id": "09bde7a7fcd54b258b40e4746cbcfbf1",
+        "name": "projects/3438689560410121307/screens/09bde7a7fcd54b258b40e4746cbcfbf1",
+        "html": "全局页面-20261029/五步素材向导-全规格定稿.html",
+        "sha256": "cd75e7ce0d2bfd023b8ee33ddcc98891f614f2867d6d4f8c8838d7b917463732",
+        "screenshot": "全局页面-20261029/五步素材向导-全规格定稿.png",
+        "screenshotSha256": "4430ab9b2b4eeff4eea5b14ee1b495866e24453435ccadf58dc20af38fade7dc",
+        "html_resource": "projects/3438689560410121307/files/fa0f14d4612c4299bb571509da347495",
+        "screenshot_resource": "projects/3438689560410121307/files/1885065b3ced4c868dab2b5b88c3f2cc",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/PetSetupWizard.vue",
+          "src-tauri-vue/src/features/panel/pet-setup.css",
+          "src-tauri-vue/src-tauri/src/content.rs"
+        ],
+        "sourceEvidence": "docs/产品文档/蛋黄-桌面统一设计-v4/全局页面-20261029/材料与向导-设计源清单-20261030.json",
+        "notes": "profile顶部宠物列表由本节pet-picker替代；已规范化不代表角色身份/连续动作美术通过。"
+      },
+      {
+        "key": "pet-picker",
+        "label": "大量宠物搜索选择器",
+        "screen_id": "ccb5510970bb49aa99cdcea64d5c02f8",
+        "name": "projects/3438689560410121307/screens/ccb5510970bb49aa99cdcea64d5c02f8",
+        "html": "全局页面-20261029/控件复核-20261030/宠物选择器-Stitch复核稿4.html",
+        "sha256": "47031ee77f4e18190ae573fe037cd8c0cf931d2a20c8201a81e9424ddf594728",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/PetPicker.vue",
+          "src-tauri-vue/src/features/panel/pet-picker.css",
+          "src-tauri-vue/src/features/panel/IdentityPage.vue"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/pet-picker-delivery-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/62962158bb5b4ca6ad88638c4c41d313",
+        "screenshot_resource": "projects/3438689560410121307/files/8dce14d20c774ba08573111e453ac089",
+        "screenshot": "全局页面-20261029/控件复核-20261030/宠物选择器-Stitch复核稿4.png",
+        "screenshotSha256": "f60f789cf41492657c1dcb896c7619efe67b7850e1a57ce3945e997ddb71024f",
+        "notes": "仅选择查看，沿用原selectPet资料草稿确认；不直接切换桌面陪伴，不批量读取图集。"
+      },
+      {
+        "key": "reminders",
+        "label": "完整提醒与历史",
+        "screen_id": "a6e02bfd5eee46128156c83c01aa916e",
+        "name": "projects/3438689560410121307/screens/a6e02bfd5eee46128156c83c01aa916e",
+        "html": "全局页面-20261029/控件复核-20261030/提醒工作区-Stitch完整筛选复核稿6.html",
+        "sha256": "f474c523eafc0b988b9f6c31e236ac93f7be0c22f4444ae8fb7e9ff869615d09",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/reminders/ReminderManager.vue",
+          "src-tauri-vue/src/features/reminders/today.css",
+          "src-tauri-vue/src-tauri/src/features.rs"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/reminder-and-workspace-controls-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/bebbfddd45d34c0c882dddd6a3a0fcb5",
+        "screenshot_resource": "projects/3438689560410121307/files/c6e378b7b64b4005a47351c19db49271",
+        "screenshot": "../../../qa/global-ui-tk-20261029/stitch-control-review-20261030/提醒完整筛选-复核稿6.png",
+        "screenshotSha256": "b55bda57b397b8bbe8eeff3f99e887f13c68033ff313a9356174b0efe13b9887",
+        "notes": "提醒面板解析只填草稿；聊天明确提醒意图直接创建并复用严格解析。只有日期无时刻现在报错，旧交接默认09:00/聊天旧解析说明已被后续B16修正取代。"
+      },
+      {
+        "key": "ai-companion",
+        "label": "智能对话、主动陪伴与个体角色",
+        "screen_id": "beafd7bea025425dad72e360758ad55d",
+        "name": "projects/3438689560410121307/screens/beafd7bea025425dad72e360758ad55d",
+        "html": "全局页面-20261029/控件复核-20261030/AI与陪伴-Stitch复核稿6.html",
+        "sha256": "626e14e5aaa500ed6cf5ab097eb328a302e0bee65911ddf60bdddb62c58a0dad",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/AiPage.vue",
+          "src-tauri-vue/src/features/panel/PetRoleDialog.vue",
+          "src-tauri-vue/src/features/panel/ai-workspace.css",
+          "src-tauri-vue/src-tauri/src/ai_tools.rs"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/ai-companion-delivery-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/aae9d4ed5aee456fb6d737ba530dfbcb",
+        "screenshot_resource": "projects/3438689560410121307/files/156ec5e942184db6ae1bc529cdc1fb29",
+        "screenshot": "../../../qa/global-ui-tk-20261029/stitch-control-review-20261030/AI与陪伴-复核稿6.png",
+        "screenshotSha256": "8ac93d8e7ef1216ab2e83f90f8995baee3fa5e2a0f29b260ab923bd507f5f91a",
+        "notes": "切宠保留冻结角色草稿并禁保存；真实云聊天/余额/询问模型未验，不以示例余额作真实账户结果。"
+      },
+      {
+        "key": "chat-background",
+        "label": "聊天背景",
+        "screen_id": "99e27e2b2b1e472ca1c87bf0c3b5f173",
+        "name": "projects/3438689560410121307/screens/99e27e2b2b1e472ca1c87bf0c3b5f173",
+        "html": "全局页面-20261029/控件复核-20261030/聊天背景-复核稿-r5.html",
+        "sha256": "1c7acb910af4cf575014e26bdb3c1575339c38fefbd6f117d2d51cab4287a408",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/chat/ChatExperience.vue",
+          "src-tauri-vue/src-tauri/src/appearance.rs"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/外观迁移实施记录-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/23979c0445594aaba876697f40cad2ff",
+        "screenshot_resource": "projects/3438689560410121307/files/ce1c5ff0a557412387bbc9984e648a43",
+        "screenshot": "全局页面-20261029/控件复核-20261030/聊天背景-复核稿-r5-Stitch.png",
+        "screenshotSha256": "69374ef5bdf8c1dd27a6e45bbec3e955369b3c7bb6644f93572cb754f60cee22"
+      },
+      {
+        "key": "bubble-appearance",
+        "label": "气泡外观",
+        "screen_id": "3481b513bfae40ba9faa17623445eeb0",
+        "name": "projects/3438689560410121307/screens/3481b513bfae40ba9faa17623445eeb0",
+        "html": "全局页面-20261029/控件复核-20261030/气泡外观-复核稿-r7.html",
+        "sha256": "34db2c4b01f6f0cb687bd9c11c1b0c5f4b60a149612cc0f39030001e2e5827f6",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/SettingsPage.vue",
+          "src-tauri-vue/src/apps/SpeechWindow.vue",
+          "src-tauri-vue/src/features/pet/bubbleAppearance.ts"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/外观迁移实施记录-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/d1baa0dc041f4ad18781744a37b294f3",
+        "screenshot_resource": "projects/3438689560410121307/files/0e21b2e67cad4be7b43205a23f911164",
+        "screenshot": "全局页面-20261029/控件复核-20261030/气泡外观-复核稿-r7-Stitch.png",
+        "screenshotSha256": "c0e743fca2a3eb22b5eec9822b347bdcbbfa5049793c840a71325c48355f36a3"
+      },
+      {
+        "key": "general-directories",
+        "label": "常规与三个默认目录",
+        "screen_id": "38b9c3faef1044b990f00ac84403ed60",
+        "name": "projects/3438689560410121307/screens/38b9c3faef1044b990f00ac84403ed60",
+        "html": "全局页面-20261029/控件复核-20261030/常规目录-复核稿-r5.html",
+        "sha256": "545a7841af133243dafbcd9fbb57faf325c19cc8b86fad98659e1abb1a05c3b7",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/SettingsPage.vue",
+          "src-tauri-vue/src/features/panel/settings-v4.css",
+          "src-tauri-vue/src-tauri/src/appearance.rs"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/外观迁移实施记录-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/5ace7746106a49479e5344f2acddaab8",
+        "screenshot_resource": "projects/3438689560410121307/files/765abfb8e4dd4364a1caf9c1dd4ce386",
+        "screenshot": "全局页面-20261029/控件复核-20261030/常规目录-复核稿-r5-Stitch.png",
+        "screenshotSha256": "8dd932bdae90f5cb4b9616183c535c0e6d943bf60baf782c9d3cce5a62d544e5"
+      },
+      {
+        "key": "story-background",
+        "label": "写作背景浮层",
+        "screen_id": "ff8f91fd2a7045eaad464a40eccf52c9",
+        "name": "projects/3438689560410121307/screens/ff8f91fd2a7045eaad464a40eccf52c9",
+        "html": "全局页面-20261029/控件复核-20261030/写作背景-复核稿-r2.html",
+        "sha256": "8a9e4b5639349ff4684d4cd09d2912a33273f88a4c1a64ce762af33e4febe488",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/StoryBackgroundDialog.vue",
+          "src-tauri-vue/src-tauri/src/story_tools.rs"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/外观迁移实施记录-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/fe04afd3ad354a74a9fe34e45cc26bbb",
+        "screenshot_resource": "projects/3438689560410121307/files/800c26fa83904bc79487d4e968f1c839",
+        "screenshot": "全局页面-20261029/控件复核-20261030/写作背景-复核稿-r2-Stitch.png",
+        "screenshotSha256": "cd11e195f92010d6683ca5b469ec51f5d6aa8370266254e4a24a17a40dc67875"
+      },
+      {
+        "key": "interaction-motion",
+        "label": "互动与真实桌面运动",
+        "screen_id": "6e5f509b00a9497f9ab16dd5ae9e85ba",
+        "name": "projects/3438689560410121307/screens/6e5f509b00a9497f9ab16dd5ae9e85ba",
+        "html": "全局页面-20261029/控件复核-20261030/互动运动-全量迁移-r2.html",
+        "sha256": "2cddfad3e30d715f2c3eedb303384a20a3d973232da18ee2ce81c0755db4f6f8",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/OperationsPage.vue",
+          "src-tauri-vue/src/apps/PetWindow.vue",
+          "src-tauri-vue/src/apps/ButterflyWindow.vue"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/快捷菜单与运动迁移-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/1e68cf564c684d509e55005b1d5b532b",
+        "screenshot_resource": "projects/3438689560410121307/files/5f4a4c4e6374402880cd06a97694550b",
+        "screenshot": "全局页面-20261029/控件复核-20261030/互动运动-全量迁移-r2-Stitch.png",
+        "screenshotSha256": "93205860f06baa5b05e79380b350b138c0ec42badc29699febd7a925d6890453"
+      },
+      {
+        "key": "quick-menu",
+        "label": "桌宠快捷菜单",
+        "screen_id": "f218085c42a54d72b95f051b1cbd54f2",
+        "name": "projects/3438689560410121307/screens/f218085c42a54d72b95f051b1cbd54f2",
+        "html": "全局页面-20261029/控件复核-20261030/快捷菜单-全量迁移-r2.html",
+        "sha256": "9f6911086b9bc533cb6732ad2081f1cf79dceb5cdf4442c23bbed8b275a49c4c",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/apps/QuickMenuWindow.vue",
+          "src-tauri-vue/src/apps/quick-menu.css"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/快捷菜单与运动迁移-20261030.md",
+        "html_resource": "projects/3438689560410121307/files/9414a8e4cc2a4bd7803c38482b1e3c79",
+        "screenshot_resource": "projects/3438689560410121307/files/d264a0c7c1b0499eb4e82b763b68f0a0",
+        "screenshot": "全局页面-20261029/控件复核-20261030/快捷菜单-全量迁移-r2-Stitch.png",
+        "screenshotSha256": "525e78fa7e74faf2098faf21cf62d6977bd264df7b9e94e76aa6690029c32129"
+      },
+      {
+        "key": "data-main",
+        "label": "隐私与数据主页面",
+        "screen_id": "4b36067398e145d3840bfb09888569e2",
+        "name": "projects/3438689560410121307/screens/4b36067398e145d3840bfb09888569e2",
+        "html": "全局页面-20261029/控件复核-20261030/隐私与数据-最终控件复核稿.html",
+        "sha256": "a550298f4d5e862440bf4a63871a66c3ea35b4b4de9692f7dba63b98c8f7c159",
+        "status": "CanonicalMainLayoutOnly",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/DataManagementPanel.vue",
+          "src-tauri-vue/src/features/panel/data-management.css",
+          "src-tauri-vue/src-tauri/src/data_tools.rs",
+          "src-tauri-vue/src-tauri/src/content.rs"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/data-stitch-sources-20261030.json",
+        "html_resource": "projects/3438689560410121307/files/d774fc70a946490a9341f64876202286",
+        "screenshot_resource": "projects/3438689560410121307/files/96f44c3861b945d59097316bb244c5cd",
+        "screenshot": "全局页面-20261029/控件复核-20261030/隐私与数据-最终控件复核稿.png",
+        "screenshotSha256": "b48d6d1c208bb6a3736ee2ae8c71cd2d81115eb4db8859a43cc0c553068f3882",
+        "notes": "页面标题、主分区及重置正文正确；隐藏旧确认样式/文案未合格。仅主页面布局参照，确认浮层由30ac替代。"
+      },
+      {
+        "key": "data-confirmation",
+        "label": "数据操作最终确认浮层",
+        "screen_id": "30ac75505594404baec5f2aae77e3530",
+        "name": "projects/3438689560410121307/screens/30ac75505594404baec5f2aae77e3530",
+        "html": "全局页面-20261029/控件复核-20261030/隐私与数据-最终确认控件定稿.html",
+        "sha256": "8724707c9400f0e649bda0dc34eebbad90770e622af21ca2853ff12d50035b09",
+        "status": "CanonicalConfirmationOnlyPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/DataManagementPanel.vue",
+          "src-tauri-vue/src/features/panel/data-management.css",
+          "src-tauri-vue/src-tauri/src/data_tools.rs",
+          "src-tauri-vue/src-tauri/src/content.rs"
+        ],
+        "sourceEvidence": "qa/global-ui-tk-20261029/data-stitch-sources-20261030.json",
+        "html_resource": "projects/3438689560410121307/files/7895b6ee2f0e44ea80355097362d848b",
+        "screenshot_resource": "projects/3438689560410121307/files/6cec1043af064a55bdd556b6c1e23b3c",
+        "screenshot": "全局页面-20261029/控件复核-20261030/隐私与数据-最终确认控件定稿.png",
+        "screenshotSha256": "ceb625733a687adaca0230dcc850f4e80783add02ddb53b31850cbf61880a95b",
+        "notes": "原始HTML与PNG；两尺寸标题22/30、正文14/22、按钮38/r10且无脚本、无越界。背景只作浮层上下文。"
+      },
+      {
+        "key": "windows-share-package",
+        "label": "Windows 独立宠物便携包",
+        "screen_id": "af33002c69fb4121bef868b43c51874e",
+        "name": "projects/3438689560410121307/screens/af33002c69fb4121bef868b43c51874e",
+        "html": "全局页面-20261029/控件复核-20261030/Windows便携包-逐控件验真-Stitch定稿.html",
+        "sha256": "435e4ffa12883fd29f3850e8a4f23a1db006856e7015112f03c35841e8e7639e",
+        "status": "CanonicalForImplementationPendingUserVisualAcceptance",
+        "implementation": [
+          "src-tauri-vue/src/features/panel/SharePackageDialog.vue",
+          "src-tauri-vue/src/features/panel/share-package.css",
+          "src-tauri-vue/src/features/panel/DataManagementPanel.vue",
+          "src-tauri-vue/src/api/sharePackage.ts",
+          "src-tauri-vue/src-tauri/src/share_package.rs"
+        ],
+        "sourceEvidence": "qa/stitch-controls-20261030/share-package/implementation-contract.md",
+        "html_resource": "projects/3438689560410121307/files/c421b695027d458aa346159680cd46de",
+        "screenshot_resource": "projects/3438689560410121307/files/af6b54255a3c4b4e9c5f93e45800a87d",
+        "screenshot": "全局页面-20261029/控件复核-20261030/Windows便携包-逐控件验真-Stitch定稿.png",
+        "screenshotSha256": "ab7232146623c310fe1c66ef4e3084d3a014860690fe5bea7e71a633f3bf0aa0",
+        "validationEvidence": "qa/stitch-controls-20261030/share-package/native-r4-report.md",
+        "notes": "原始HTML与PNG无手改；920/620标题22/30、正文14/22、按钮38/r10，原稿实际交互复核与Vue24状态检查有独立记录。r4真实导出、取消、拒覆盖、隔离EXE接收核心流程及正常退出已验；原样cmd/ps1启动、干净机器、主图附带与全部扩展仍未验。既有18项canonical及263fc故事细节稿原样保留；历史失败稿88063/916167/9ab1e9继续保留。"
+      }
+    ],
+    "continuedScreens": [
+      {
+        "key": "archives",
+        "screen_id": "4776a81a524640f79d8c58ebc64c9ef1",
+        "source": "globalPagesExtension.screens",
+        "notes": "本轮修专属控件；实际对话记录/AI记忆/故事页签与原稿差异见交接，不冒称新增完全一致原稿。"
+      },
+      {
+        "key": "image-studio",
+        "screen_id": "ce5e0e81f7434f03a0e8e251c4e77fad",
+        "source": "globalPagesExtension.screens",
+        "notes": "本机/ModelScope与候选人工确认接线；没有内置权重或永久免费API。"
+      }
+    ],
+    "historyPolicy": {
+      "preserveAllExistingFiles": true,
+      "failedRawIsNotCanonical": true,
+      "records": [
+        "qa/global-ui-tk-20261029/data-stitch-sources-20261030.json",
+        "qa/global-ui-tk-20261029/pet-picker-delivery-20261030.md",
+        "qa/global-ui-tk-20261029/ai-companion-delivery-20261030.md",
+        "qa/global-ui-tk-20261029/reminder-and-workspace-controls-20261030.md",
+        "docs/产品文档/蛋黄-桌面统一设计-v4/全局页面-20261029/材料与向导-设计源清单-20261030.json"
+      ],
+      "notes": "不因文件名含最终/定稿而将失败稿认定通过。数据主页4b360仅页面布局，确认来源为30ac。选择器r1/r2缺脚本、AI/提醒中间稿与材料失败稿保留。"
+    },
+    "branding": {
+      "status": "PendingUserVisualAcceptance",
+      "direction": "通用桌面伙伴，黄色二次元风格、透明底，不绑定狗或其他特定物种；当前v10为中性小精灵与小星伙伴从透明桌面框探出。",
+      "source": "用户现场形象修订，经image_gen生成；不是Stitch截图中原始品牌资产。",
+      "rejectedOrSuperseded": "此前狗/蛋形品牌稿及用户反馈看不出桌宠的抽象A/B方案已否决或被取代，历史原稿保留assets/branding，不作为当前canonical。",
+      "assets": [
+        {
+          "path": "assets/branding/桌面伙伴通用品牌-v10.png",
+          "sha256": "3e739add13b51e275bffcf891f57c722b3f56d18048908d88c63e56029a130c0",
+          "bytes": 772375
+        },
+        {
+          "path": "assets/branding/桌面伙伴通用品牌-v10-1024.png",
+          "sha256": "5b0a25f3f5d125d485420d03a95e483ca2b74f6259f7dc1ec58ef584d18d8688",
+          "bytes": 526969
+        },
+        {
+          "path": "src-tauri-vue/public/brand/danhuang-app.png",
+          "sha256": "92224caa8bf9c9c2d806ffc50a127a46d9293dcbc6a3d94a6640d1ac004b27b8",
+          "bytes": 720212
+        }
+      ],
+      "implementation": [
+        "src-tauri-vue/src/components/PetBrandAvatar.vue",
+        "src-tauri-vue/src/components/StitchWindowBar.vue",
+        "src-tauri-vue/public/brand/danhuang-app.png"
+      ],
+      "headerGeometryAuthority": "头部与头像槽尺寸仍采用Stitch UI规范；头像取当前查看宠物真实已有动作帧/登记主图，缺图回退品牌，不将品牌当原宠素材验收。"
+    },
+    "verification": {
+      "staticAndBrowser": "各模块类型检查、定向Rust测试、浏览器示例与Stitch原HTML检查见对应交接，层级分开。",
+      "nativeR1": {
+        "historicalResultSource": "主任务保存的历史执行输出/截图及本轮文档整理开始时读取的中间报告：60/64；固定JSON已被r2更新，无独立r1 JSON可链接，不用r2报告冒充r1。",
+        "programSha256": "c021fae75f55b830714fca7318b0599b4a8f597075dbb2604046851ea135f378",
+        "matrixTotal": 64,
+        "matrixPassed": 60,
+        "failedEntries": "620宽四主题生成入口未展开导致QA脚本定位超时；脚本已修，不把r1追记为64/64。",
+        "visualAcceptance": "PendingUserReview"
+      },
+      "candidateR2": {
+        "manifest": "packages/danhuang-vue-0.1.5-controls-20261030-r2/package-manifest.json",
+        "exeSha256": "079870ed57c9b852702c35df9055aa7990fa9e55d09e6ac87a9c9521fb533cda",
+        "buildStatus": "Built",
+        "nativeStatus": "UiMatrix64Of64PassedCoreFlowsPending",
+        "sourceFreeze": "qa/stitch-controls-20261030/native-source-r2-before.json",
+        "sourceFiles": 145,
+        "installed": false,
+        "releaseReady": false,
+        "nativeUi": {
+          "report": "qa/stitch-controls-20261030/native-ui/2026-10-30T03-40-34-165Z/report.json",
+          "pid": 12264,
+          "programSha256": "079870ed57c9b852702c35df9055aa7990fa9e55d09e6ac87a9c9521fb533cda",
+          "matrixTotal": 64,
+          "matrixPassed": 64,
+          "pageErrors": 0,
+          "consoleErrors": 0,
+          "fatalErrors": 0,
+          "extraInteractions": 0,
+          "scope": "真实隔离Tauri/WebView2界面矩阵；未在该脚本执行额外交互。原五宠动作、数据与故事原生流程由主任务后续单独收口。",
+          "visualReview": "主任务已目视920清透/620夜间资料与620晨光故事截图；不等于用户全局视觉验收。"
+        },
+        "sourceFreezeNoDrift": "主任务核对145个源码/图标资源构建前后无漂移。"
+      },
+      "originalPets": "原5宠物16项资产复制SHA收据见qa/stitch-controls-20261030/original-asset-receipts.json；候选运行、美术与用户验收独立记录。",
+      "notVerified": [
+        "真实云聊天/主动AI/余额诊断/在线生图",
+        "生成宠物身份与连续动作美术",
+        "完整物理多屏与DPI",
+        "正式安装与公开发布",
+        "最新v10品牌用户视觉接受"
+      ]
+    },
+    "remainingScope": {
+      "audit": "qa/global-ui-tk-20261029/tk-migration-remaining-20261030.md",
+      "B22": "应用内Windows独立宠物分享包和macOS远端构建尚未接入；开发者项目构建不能代替用户入口。",
+      "generation": "连接已安装的本机ComfyUI/模型，或用户账号可用的ModelScope模型；不捆绑权重，不保证免费额度或永久免费。",
+      "additional": "材料自动美术判断、少数旧主图引用形态及旧设置范围等差异按原审计时点保留。故事D04/D06/D08后续已补齐源码与定向检查，见story-tk-details；原生验收单独记录。"
+    }
+  },
+  "tkCompletion20261031": {
+    "date": "2026-10-31",
+    "status": "CandidateNativeVerifiedPendingUserVisualValidation",
+    "projectId": "3438689560410121307",
+    "designSystem": "assets/16451854327271899143",
+    "scope": "提醒完整链、生成素材目标及整理导入、Mac本地构建准备；旧稿保留，不声称Tk所有功能均已验收",
+    "canonicalScreens": [
+      {
+        "key": "due-reminder",
+        "screen_id": "96a3e72652b54677adcb49f44329a6ff",
+        "html": "全局页面-20261029/控件复核-20261031/到期提醒-稿6.html",
+        "screenshot": "全局页面-20261029/控件复核-20261031/到期提醒-稿6.png",
+        "review": "原样HTML四主题两尺寸正常/错误16组合通过",
+        "evidence": "qa/tk-completion-20261031/design/due-r6/report.json"
+      },
+      {
+        "key": "reminder-snooze-menu",
+        "screen_id": "649719786f2d45b59c92eae2005119a5",
+        "html": "全局页面-20261029/控件复核-20261031/提醒工作区-延后与定位稿5.html",
+        "screenshot": "全局页面-20261029/控件复核-20261031/提醒工作区-延后与定位稿5.png",
+        "review": "原样HTML四主题两尺寸8组合通过；菜单视口边界、五项文本、真实周期、Esc和外点",
+        "evidence": "qa/tk-completion-20261031/design/today-r5/report.json",
+        "history": "稿3曾仅尺寸初检通过；目视620时发现第五项超出视口后修正为稿5，原尺寸初检不能代表可见性通过。稿4JS顺序错误未采用。"
+      },
+      {
+        "key": "macos-local-build-prep",
+        "screen_id": "23011ecc8aa54b268af7872f29fd92dd",
+        "html": "全局页面-20261029/控件复核-20261031/Mac本地构建准备-静态细节修订稿.html",
+        "screenshot": "全局页面-20261029/控件复核-20261031/Mac本地构建准备-静态细节修订稿.png",
+        "review": "原样HTML四主题两尺寸5状态40组合通过，含错误态8/8和正常态隐藏32/32",
+        "evidence": "qa/macos-build-prep-20261031/design-review-2026-10-31T05-45-00-772Z/report.json"
+      }
+    ],
+    "implementationBoundary": "正常控件38/r10/14-22，菜单行38/r6；复用既有顶层popover避免父容器裁剪。原HTML不本地改写。产品原生证据另存，Stitch样稿不等于原生通过。",
+    "userVisualAcceptance": "PendingUserValidation",
+    "nativeEvidence": "qa/tk-completion-20261031/final-validation-summary.json",
+    "singleCandidate": "packages/danhuang-vue-0.1.5-tk-completion-20261031-r1"
+  },
+  "multiframeReview20261103": {
+    "projectId": "3438689560410121307",
+    "screenId": "edbb392982fa4ef2b0715e30b467cec2",
+    "status": "CandidateValidatedWithLocalArtLimit",
+    "html": "多帧动作验收-20261103/逐帧审查-Stitch原稿.html",
+    "screenshot": "多帧动作验收-20261103/逐帧审查-Stitch原稿.png",
+    "mapping": "多帧动作验收-20261103/设计-实现对照.md",
+    "source": "多帧动作验收-20261103/Stitch屏幕来源.json",
+    "designReview": "qa/multiframe-ai-20261103/Stitch原稿-双视口渲染记录.json",
+    "boundary": "原稿920/620实际重排无横裁；SVG示意、固定计时、虚拟1:1与保存alert不作产品逻辑。实现使用真实任务参考、原图/候选、实际时序和原生导入保护，补齐全局字体/边框/圆角。",
+    "singleCandidate": "packages/danhuang-vue-0.1.5-tk-completion-20261031-r1",
+    "nativeEvidence": "qa/multiframe-ai-20261103/final-validation-summary.json",
+    "userValidation": "PendingUserValidation",
+    "currentSource": "r7源码/EXE/MSI/NSIS一致；本机流程通过但动作美术未通过；云端原创小栗35帧已登记，点头原生播放通过"
+  },
+  "uiBehaviorFeedback20261109": {
+    "status": "CandidateValidated",
+    "designBasis": "复用既有设置与聊天设计，局部修复，无新增页面或明显改版",
+    "nativeEvidence": "qa/ui-behavior-feedback-20261109/final-validation-summary.json",
+    "singleCandidate": "packages/danhuang-vue-0.1.5-tk-completion-20261031-r1",
+    "userVisualAcceptance": "PendingUserValidation"
   }
 }
