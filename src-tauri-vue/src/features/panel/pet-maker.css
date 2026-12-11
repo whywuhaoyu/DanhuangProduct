@@ -1,0 +1,92 @@
+/* Stitch AI制作527edbe8主体；模式控件按最终38/r10契约，业务只显示真实任务状态。 */
+.pet-maker-dialog.stitch-ui .modal-dialog.wide { position: relative; width: min(860px, 100%); height: min(560px, 100%); max-height: 100%; border-radius: 18px; overflow: hidden; }
+.pet-maker-dialog.stitch-ui .modal-dialog-header { box-sizing: border-box; position: relative; height: 64px; min-height: 64px; flex: none; padding: 6px 24px; gap: 12px; }
+.pet-maker-dialog.stitch-ui .modal-dialog-header > div { min-width: 0; }
+.pet-maker-dialog.stitch-ui .modal-dialog-header h2 { margin: 0; font: 700 22px/30px var(--v4-font); }
+.pet-maker-dialog.stitch-ui .modal-dialog-header p { margin: 0; font: 400 12px/18px var(--v4-font); color: var(--v4-muted); }
+.pet-maker-dialog.stitch-ui .modal-dialog-header .icon-button { width: 38px; height: 38px; min-height: 38px; padding: 0; border: 1px solid var(--v4-line); border-radius: 10px; flex: none; }
+.pet-maker-dialog.stitch-ui .modal-dialog-body { display: flex; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+.pet-maker-dialog.stitch-ui .modal-dialog-footer { box-sizing: border-box; flex: none; height: 56px; min-height: 56px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 24px; }
+.pet-maker-modes { position: absolute; top: 13px; right: 80px; display: flex; gap: 4px; align-items: center; z-index: 1; }
+.pet-maker-modes button, .pet-maker-button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; min-height: 38px; padding: 0 14px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font: 400 14px/22px var(--v4-font); white-space: nowrap; cursor: pointer; flex: none; }
+.pet-maker-modes button.active { background: var(--v4-surface); font-weight: 600; }
+.pet-maker-button.primary { background: var(--v4-primary); border-color: var(--v4-primary); color: var(--v4-on-primary); }
+.pet-maker-button.danger { color: var(--s-danger); }
+.pet-maker-button:hover:not(:disabled), .pet-maker-modes button:hover:not(:disabled) { background: var(--v4-hover); }
+.pet-maker-button.primary:hover:not(:disabled) { filter: brightness(.95); background: var(--v4-primary); }
+.pet-maker-button:disabled, .pet-maker-modes button:disabled { opacity: .5; cursor: default; }
+.pet-maker-scroll { display: flex; flex-direction: column; gap: 16px; flex: 1; min-width: 0; min-height: 0; padding: 20px 24px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-gutter: stable; color: var(--v4-text); font: 400 14px/22px var(--v4-font); }
+.pet-maker-scroll > * { flex-shrink: 0; }
+.pet-maker-scroll p { margin: 0; overflow-wrap: anywhere; }
+.pet-maker-scroll h3, .pet-maker-scroll h4 { margin: 0; font-size: 14px; line-height: 22px; font-weight: 600; }
+.pet-maker-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.pet-maker-field { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; font-size: 14px; line-height: 22px; }
+.pet-maker-field > span { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
+.pet-maker-field > span small { margin-left: auto; font-weight: 400; }
+.pet-maker-field b { color: var(--s-danger); font-weight: 500; }
+.pet-maker-field small, .pet-maker-info small, .pet-maker-history p { color: var(--v4-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.pet-maker-field input { width: 100%; height: 38px; min-height: 38px; }
+.pet-maker-field textarea { display: block; width: 100%; height: 210px; min-height: 160px; flex: none; resize: vertical; font: inherit; }
+.pet-maker-description textarea { height: 116px; min-height: 116px; }
+.pet-maker-info { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 10px 14px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-surface); }
+.pet-maker-info > div { min-width: 0; flex: 1; }
+.pet-maker-info strong { margin-right: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.pet-maker-info .app-select { flex: 0 1 190px; min-width: 150px; }
+.pet-maker-tag { display: inline-block; padding: 0 6px; border: 1px solid var(--v4-line); border-radius: 4px; background: var(--v4-control); color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.pet-maker-info p { color: var(--v4-muted); font-size: 12px; line-height: 18px; margin-top: 4px; }
+.pet-maker-services p { font-size: 14px; line-height: 22px; }
+.pet-maker-history { display: flex; align-items: flex-end; gap: 12px; }
+.pet-maker-history label { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 6px; }
+.pet-maker-history p { flex: 1; }
+.pet-maker-note { color: var(--v4-muted); font: 400 12px/18px var(--v4-font); overflow-wrap: anywhere; }
+.pet-maker-error { display: flex; align-items: flex-start; gap: 8px; color: var(--s-danger); font: 400 14px/22px var(--v4-font); overflow-wrap: anywhere; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--s-danger) 45%, var(--v4-line)); border-radius: 10px; }
+.pet-maker-error > svg { flex: none; margin-top: 3px; }
+.pet-maker-inline { border: 0; padding: 0; background: transparent; color: var(--v4-text); text-decoration: underline; font: inherit; cursor: pointer; }
+.pet-maker-advanced { flex: none; border-top: 1px solid var(--v4-line); padding-top: 12px; min-width: 0; }
+.pet-maker-advanced summary { color: var(--v4-text); font-size: 14px; line-height: 22px; cursor: pointer; }
+.pet-maker-advanced > p { margin-top: 8px; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.pet-maker-advanced .pet-maker-field { margin-top: 14px; }
+.pet-maker-task-summary { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.pet-maker-task-summary > div { min-width: 0; }
+.pet-maker-task-summary > span { flex: none; color: var(--v4-muted); }
+.pet-maker-task-summary p { color: var(--v4-muted); font-size: 12px; line-height: 18px; margin-top: 4px; }
+.pet-maker-steps { display: flex; flex-direction: column; gap: 0; list-style: none; margin: 0; padding: 0; }
+.pet-maker-steps li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--v4-line); color: var(--v4-muted); }
+.pet-maker-steps li.active, .pet-maker-steps li.complete { color: var(--v4-text); }
+.pet-maker-step-icon { width: 24px; height: 24px; display: grid; place-items: center; flex: none; border: 1px solid var(--v4-line); border-radius: 50%; }
+.pet-maker-steps li > div { min-width: 0; flex: 1; }
+.pet-maker-steps small { display: block; color: var(--s-danger); font-size: 12px; line-height: 18px; }
+.pet-maker-steps li > span:last-child { flex: none; font-size: 12px; }
+.pet-maker-candidates { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pet-maker-candidates > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pet-maker-candidate { padding: 14px; border: 1px solid var(--v4-line); border-radius: 10px; min-width: 0; }
+.pet-maker-candidate-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.pet-maker-candidate > .strip-review, .pet-maker-candidate > .pet-maker-candidate-copy { margin-top: 12px; }
+.pet-maker-review-row { display: flex; align-items: flex-start; gap: 16px; margin-top: 12px; }
+.pet-maker-checker { background-color: var(--v4-control); background-image: repeating-conic-gradient(var(--v4-line) 0% 25%, transparent 0% 50%); background-size: 12px 12px; }
+.pet-maker-loop { width: 120px; height: 128px; flex: none; display: flex; align-items: center; justify-content: center; border: 1px solid var(--v4-line); border-radius: 10px; overflow: hidden; }
+.pet-maker-loop img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: pixelated; }
+.pet-maker-candidate-copy { min-width: 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; display: flex; flex-direction: column; gap: 6px; }
+.pet-maker-warning { color: var(--s-danger); }
+.pet-maker-review-checks { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--v4-line); }
+.pet-maker-review-checks label { display: flex; align-items: flex-start; gap: 8px; }
+.pet-maker-review-checks input { width: 16px; height: 16px; margin: 3px 0 0; flex: none; accent-color: var(--v4-primary); }
+.pet-maker-footer-note { color: var(--v4-muted); font: 400 12px/18px var(--v4-font); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pet-maker-footer-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+@media (max-width: 760px) {
+ .pet-maker-dialog.stitch-ui .modal-dialog-header { padding-inline: 16px; }
+ .pet-maker-dialog.stitch-ui .modal-dialog-header p { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+ .pet-maker-modes { right: 66px; gap: 2px; }
+ .pet-maker-modes button { padding-inline: 10px; }
+ .pet-maker-scroll { padding: 16px; }
+ .pet-maker-dialog.stitch-ui .modal-dialog-footer { padding-inline: 16px; }
+ .pet-maker-form-row { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+ .pet-maker-info { align-items: flex-start; flex-wrap: wrap; }
+ .pet-maker-info > div { flex-basis: 100%; }
+ .pet-maker-info .app-select { min-width: 0; flex: 1; }
+ .pet-maker-history { flex-direction: column; align-items: stretch; }
+ .pet-maker-review-row { gap: 12px; }
+ .pet-maker-loop { width: 104px; height: 112px; }
+ .pet-maker-footer-note { max-width: 150px; }
+ .pet-maker-footer-actions { gap: 8px; }
+}

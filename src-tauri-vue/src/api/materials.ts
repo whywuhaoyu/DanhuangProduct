@@ -11,4 +11,8 @@ export const materialsApi = {
     if (!isTauri()) throw new Error("请在桌面软件中恢复原图集。");
     return invoke("revert_basic_action_override", { petId, actionId });
   },
+  async unlinkExtensionAction(petId: string, actionId: string): Promise<PetSetupStatus> {
+    if (!isTauri()) throw new Error("请在桌面软件中解除动作引用。");
+    return invoke("unlink_extension_action", { petId, actionId });
+  },
 };
