@@ -239,6 +239,8 @@ pub fn run() {
             commands::update_chat_appearance,
             commands::search_knowledge,
             commands::send_chat_message,
+            commands::send_chat_message_stream,
+            commands::cancel_chat_stream,
             commands::list_todos,
             commands::get_due_reminders,
             commands::create_todo,

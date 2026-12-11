@@ -17,7 +17,7 @@ use serde_json::json;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{Manager, AppHandle, Emitter, State};
 
@@ -74,6 +74,7 @@ pub struct AppState {
     pet_data_revisions: Mutex<HashMap<String, u64>>,
     // request_id、冻结宠物、是否受自动说话开关约束；手动摸摸也必须展示后确认。
     pending_auto_talk: Mutex<Option<(String, String, bool)>>,
+    chat_cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 struct RestoreGrant {
@@ -800,6 +801,118 @@ pub async fn send_chat_message(
     }
     emit_runtime_changed(&app);
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn send_chat_message_stream(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ChatSendRequest,
+) -> CommandResult<ChatSendResult> {
+    let runtime_store = store(&app)?;
+    let (prepared, snapshot) = {
+        let _guard = state.lock_io("聊天上下文读取锁不可用")?;
+        let prepared = match features::prepare_chat_message(&runtime_store, request)? {
+            features::PreparedChatRequest::Existing(result) => return Ok(*result),
+            features::PreparedChatRequest::Pending(context) => *context,
+        };
+        let snapshot = crate::ai_tools::RequestSnapshot::capture(&runtime_store, &state, &prepared.pet_id)?;
+        (prepared, snapshot)
+    };
+    {
+        let _guard = state.lock_io("聊天配置检查暂时不可用")?;
+        if !snapshot.is_current(&runtime_store, &state)? { return Err("宠物或服务配置已变化，本次发送已取消".into()); }
+    }
+    let req_id = prepared.client_request_id.clone();
+    let stream_pet_id = prepared.pet_id.clone();
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    if !req_id.is_empty() {
+        if let Ok(mut flags) = state.chat_cancel_flags.lock() {
+            flags.insert(req_id.clone(), cancel_flag.clone());
+        }
+    }
+    let emit_app = app.clone();
+    let emit_req = req_id.clone();
+    let emit_pet = stream_pet_id.clone();
+    let exec_result = features::execute_chat_message_stream(
+        prepared,
+        &runtime_store,
+        &state,
+        &snapshot,
+        Some(cancel_flag),
+        move |delta| {
+            let _ = emit_app.emit("chat-stream-delta", json!({
+                "request_id": emit_req,
+                "pet_id": emit_pet,
+                "delta": delta,
+                "done": false
+            }));
+        },
+    ).await;
+    if !req_id.is_empty() {
+        if let Ok(mut flags) = state.chat_cancel_flags.lock() {
+            flags.remove(&req_id);
+        }
+    }
+    let _ = app.emit("chat-stream-delta", json!({
+        "request_id": req_id,
+        "pet_id": stream_pet_id,
+        "delta": "",
+        "done": true
+    }));
+    let prepared = exec_result?;
+    let pet_id = prepared.pet_id.clone();
+    let user_message_id = prepared.user_message.id.clone();
+    let action_id = prepared.action_id.clone();
+    let mood = prepared.mood.clone();
+    let (result, extraction) = {
+        let _guard = state.lock_io("聊天记录写入锁不可用")?;
+        if !snapshot.is_current(&runtime_store, &state)? { return Err("宠物、聊天数据或服务配置已变化，本次结果已失效，请重新发送".into()); }
+        let level_before = runtime_store.companion_summary(&pet_id)?.level;
+        let result = features::persist_chat_message(&runtime_store, prepared)?;
+        if let Ok(after) = runtime_store.companion_summary(&pet_id) {
+            emit_level_up(&app, &pet_id, level_before, &after);
+        }
+        let extraction = if result.user_message.id == user_message_id {
+            memory::prepare(&runtime_store, &pet_id, false,
+                state.ai_config_revision.load(Ordering::SeqCst)).ok().flatten()
+        } else { None };
+        (result, extraction)
+    };
+    let _ = app.emit_to(
+        "pet",
+        "pet-speech",
+        json!({ "text": result.pet_message.content, "pet_id": pet_id, "action_id": action_id, "mood": mood }),
+    );
+    let _ = app.emit("chat-changed", ());
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    if let Some(extraction) = extraction {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let completed = memory::execute(extraction).await;
+            let state = app.state::<AppState>();
+            if let Ok(_guard) = state.lock_io("记忆整理写入锁不可用") {
+                let _ = memory::finish(&runtime_store, completed, state.ai_config_revision.load(Ordering::SeqCst));
+            }
+            let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+        });
+    }
+    if result.reminder_created.is_some() {
+        let _ = app.emit("reminders-changed", ());
+    }
+    emit_runtime_changed(&app);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn cancel_chat_stream(state: State<'_, AppState>, request_id: String) -> CommandResult<bool> {
+    if let Ok(flags) = state.chat_cancel_flags.lock() {
+        if let Some(flag) = flags.get(&request_id) {
+            flag.store(true, Ordering::SeqCst);
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[tauri::command]
@@ -1635,7 +1748,7 @@ mod reminder_queue_tests {
             todo: TodoSummary {
                 id: id.into(), title: format!("隔离队列 {id}"), note: String::new(), category: "生活".into(), priority: "普通".into(),
                 due_at: "2026-10-31T09:00".into(), repeat: "none".into(), status: "open".into(), pinned: false,
-                important_interval_minutes: 0, snooze_until: String::new(), created_at: String::new(), updated_at: String::new(),
+                important_interval_minutes: 0, remind_once: false, snooze_until: String::new(), created_at: String::new(), updated_at: String::new(),
                 completed_at: String::new(), deleted_at: String::new(), last_reminded_at: String::new(), remind_count: u64::from(!notice.is_empty()),
             }, eligible, presented_notice_id: notice.into(),
         }

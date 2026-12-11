@@ -91,9 +91,31 @@ const form = reactive<TodoInput>({
   due_at: "",
   repeat: "none",
   important_interval_minutes: 0,
+  remind_once: true,
   source_request_id: crypto.randomUUID(),
 });
-const editForm = reactive<TodoInput>({ title: "" });
+const editForm = reactive<TodoInput>({ title: "", remind_once: false });
+const nagOptions = [
+  { id: "once", label: "仅提醒一次（不打扰）" },
+  { id: "default", label: "每 5 分钟再次提醒" },
+  { id: "custom", label: "自定义间隔（分钟）" },
+];
+const createNagMode = computed({
+  get: () => form.remind_once ? "once" : Number(form.important_interval_minutes ?? 0) > 0 ? "custom" : "default",
+  set: (mode: string) => {
+    if (mode === "once") { form.remind_once = true; form.important_interval_minutes = 0; }
+    else if (mode === "default") { form.remind_once = false; form.important_interval_minutes = 0; }
+    else { form.remind_once = false; if (!Number(form.important_interval_minutes)) form.important_interval_minutes = 15; }
+  },
+});
+const editNagMode = computed({
+  get: () => editForm.remind_once ? "once" : Number(editForm.important_interval_minutes ?? 0) > 0 ? "custom" : "default",
+  set: (mode: string) => {
+    if (mode === "once") { editForm.remind_once = true; editForm.important_interval_minutes = 0; }
+    else if (mode === "default") { editForm.remind_once = false; editForm.important_interval_minutes = 0; }
+    else { editForm.remind_once = false; if (!Number(editForm.important_interval_minutes)) editForm.important_interval_minutes = 15; }
+  },
+});
 let unlisten: UnlistenFn | null = null;
 let minuteTimer: ReturnType<typeof setInterval> | undefined;
 let disposed = false;
@@ -102,7 +124,7 @@ let focusRevision = 0;
 
 // 草稿和正在处理的提醒不能随进程退出丢弃。
 const hasCreateDraft = computed(() => Boolean(form.title || form.note || form.due_at || parseText.value
-  || form.category !== "生活" || form.priority !== "普通" || form.repeat !== "none" || Number(form.important_interval_minutes ?? 0) !== 0));
+  || form.category !== "生活" || form.priority !== "普通" || form.repeat !== "none" || !form.remind_once || Number(form.important_interval_minutes ?? 0) !== 0));
 const hasExitWork = computed(() => Boolean(hasCreateDraft.value || creating.value || editing.value || deleting.value || discardEdit.value || saving.value || parsing.value || busyTodoId.value));
 defineExpose({ hasExitWork, hasCreateDraft, reviewDraft });
 
@@ -127,8 +149,7 @@ const visibleTodos = computed(() => {
 });
 const openCount = computed(() => todos.value.filter((todo) => todo.status === "open" && !todo.deleted_at).length);
 
-function dueDate(todo: TodoSummary) {
-  const value = todo.snooze_until || todo.due_at;
+function parseLocalDateTime(value: string): Date | null {
   if (!value) return null;
   const normalized = value.trim().replace(/\//g, "-").replace(" ", "T");
   // 无时区的本地日期不能交给 Date 的纯日期 UTC 分支，也不接受自动进位的坏日期。
@@ -143,6 +164,10 @@ function dueDate(todo: TodoSummary) {
   }
   const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function dueDate(todo: TodoSummary) {
+  return parseLocalDateTime(todo.snooze_until || todo.due_at);
 }
 
 const todayLabel = computed(() => new Date(now.value).toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" }));
@@ -251,6 +276,18 @@ watch(todos, () => {
 });
 
 function startCreate() { parseError.value = ""; parseMessage.value = ""; creating.value = true; }
+function closeCreate() {
+  if (saving.value || parsing.value) return;
+  if (hasCreateDraft.value) {
+    discardCreate.value = true;
+    return;
+  }
+  creating.value = false;
+}
+function keepCreateDraftAndClose() {
+  discardCreate.value = false;
+  creating.value = false;
+}
 function reviewDraft() {
   if (hasCreateDraft.value && !editing.value && !deleting.value && !saving.value && !parsing.value) startCreate();
 }
@@ -367,7 +404,7 @@ async function create() {
   error.value = "";
   createError.value = "";
   try {
-    form.important_interval_minutes = normalizeImportantInterval(form.important_interval_minutes);
+    form.important_interval_minutes = form.remind_once ? 0 : normalizeImportantInterval(form.important_interval_minutes);
     await runtimeApi.createTodo({
       title: form.title,
       note: form.note ?? "",
@@ -376,6 +413,7 @@ async function create() {
       category: form.category ?? "生活",
       repeat: form.repeat ?? "none",
       important_interval_minutes: Number(form.important_interval_minutes ?? 0),
+      remind_once: Boolean(form.remind_once),
       source_request_id: form.source_request_id,
     });
     resetForm();
@@ -397,6 +435,7 @@ function resetForm() {
   form.category = "生活";
   form.repeat = "none";
   form.important_interval_minutes = 0;
+  form.remind_once = true;
   form.source_request_id = crypto.randomUUID();
   parseText.value = ""; parseMessage.value = ""; parseError.value = "";
 }
@@ -417,10 +456,11 @@ async function withTodoBusy(todo: TodoSummary, action: () => Promise<void>, succ
 }
 
 function toggleStatus(todo: TodoSummary) {
+  const completingRecurring = todo.status === "open" && todo.repeat !== "none";
   void withTodoBusy(
     todo,
     () => runtimeApi.setTodoStatus(todo.id, todo.status === "open" ? "done" : "open").then(() => undefined),
-    todo.status === "open" ? "已标记为完成。" : "提醒已重新打开。",
+    completingRecurring ? "已完成本次，下一次重复提醒已自动排期。" : todo.status === "open" ? "已标记为完成。" : "提醒已重新打开。",
   );
 }
 
@@ -464,6 +504,7 @@ function startEdit(todo: TodoSummary) {
     due_at: todo.due_at,
     repeat: todo.repeat,
     important_interval_minutes: todo.important_interval_minutes,
+    remind_once: Boolean(todo.remind_once),
   });
   editBaseline.value = JSON.stringify(editForm);
 }
@@ -489,7 +530,7 @@ async function saveEdit() {
   error.value = "";
   editError.value = "";
   try {
-    editForm.important_interval_minutes = normalizeImportantInterval(editForm.important_interval_minutes);
+    editForm.important_interval_minutes = editForm.remind_once ? 0 : normalizeImportantInterval(editForm.important_interval_minutes);
     await runtimeApi.updateTodo({
       id: editing.value.id,
       title: editForm.title,
@@ -499,6 +540,7 @@ async function saveEdit() {
       due_at: editForm.due_at,
       repeat: editForm.repeat,
       important_interval_minutes: Number(editForm.important_interval_minutes ?? 0),
+      remind_once: Boolean(editForm.remind_once),
     });
     editing.value = null;
     await refresh();
@@ -529,8 +571,8 @@ async function confirmDelete() {
 
 function formatDue(value: string) {
   if (!value) return "未设置时间";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
+  const date = parseLocalDateTime(value);
+  return !date
     ? value.replace("T", " ")
     : date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
@@ -585,7 +627,7 @@ onBeforeUnmount(() => {
       <div><h1>{{ compact ? "今天" : "提醒" }}</h1><span>{{ todayLabel }}</span></div>
       <button class="today-create" type="button" :disabled="saving || parsing || !active" @click="startCreate"><Plus :size="16" />{{ hasCreateDraft ? "继续草稿" : compact ? "新增" : "新建提醒" }}</button>
     </header>
-    <ModalDialog :class="{ 'reminder-sheet': !compact }" v-if="active && creating" title="新建提醒" :busy="saving || parsing || discardCreate" :inert="discardCreate" @close="creating = false">
+    <ModalDialog :class="{ 'reminder-sheet': !compact }" v-if="active && creating" title="新建提醒" :busy="saving || parsing || discardCreate" :inert="discardCreate" @close="closeCreate">
     <template #title><span class="reminder-dialog-title"><BellRing :size="20" />新建提醒</span></template>
     <form :id="composerId" class="reminder-composer" @submit.prevent="create">
       <section class="reminder-parse"><label :for="`${composerId}-parse`">自然语言快速识别</label><div><input :id="`${composerId}-parse`" v-model="parseText" :disabled="saving || parsing || !active" maxlength="512" placeholder="例如：30分钟后喝水" @keydown="parseDraftKey($event, 'create')" /><button class="button ghost" type="button" :disabled="saving || parsing || !parseText.trim()" @click="parseDraft('create')">{{ parsing ? "解析中…" : "快速解析" }}</button></div><p :class="{ error: parseError }" :role="parseError ? 'alert' : 'status'">{{ parseError || parseMessage || '解析只填表，不自动保存。' }}</p></section>
@@ -597,19 +639,20 @@ onBeforeUnmount(() => {
         <label class="field grow-field"><span>备注说明（选填）</span><textarea v-model="form.note" :disabled="saving || parsing || !active" rows="3" maxlength="1200" placeholder="补充地点、联系人或要带的东西" /></label>
         <div class="field reminder-time-field">
           <span>提醒时间</span>
-          <DateTimePicker v-model="form.due_at" variant="stitch" :disabled="saving || parsing || !active" />
+          <DateTimePicker v-model="form.due_at" :disabled="saving || parsing || !active" />
         </div>
         <div class="field"><span>优先级</span><div class="reminder-priorities" role="group" aria-label="优先级"><button v-for="priority in priorities" :key="priority" type="button" :class="{ active: form.priority === priority, urgent: priority === '紧急' }" :aria-pressed="form.priority === priority" :disabled="saving || parsing || !active" @click="form.priority = priority">{{ priority }}</button></div></div>
       </div>
-      <label class="field"><span>所属分类</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="分类" v-model="form.category" :options="categories" /></label>
+      <div class="field"><span>所属分类</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="分类" v-model="form.category" :options="categories" /></div>
       <div class="reminder-detail-fields">
-        <label class="field"><span>重复周期</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="重复" v-model="form.repeat" :options="repeats" /></label>
-        <div class="field"><span>自定义再次提醒间隔（分钟）</span><NumberField v-model="form.important_interval_minutes" :min="0" :max="10080" :step="5" :disabled="saving || parsing || !active" label="自定义再次提醒间隔" @blur="form.important_interval_minutes = normalizeImportantInterval(form.important_interval_minutes)" /></div>
+        <div class="field"><span>重复周期</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="重复" v-model="form.repeat" :options="repeats" /></div>
+        <div class="field"><span>到点后再次提醒</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="再次提醒方式" v-model="createNagMode" :options="nagOptions" /></div>
       </div>
-      <p class="reminder-field-hint">未启用（设为0）时，每5分钟再次提醒，直到完成或延后。</p>
+      <div v-if="createNagMode === 'custom'" class="field"><span>自定义再次提醒间隔（分钟）</span><NumberField v-model="form.important_interval_minutes" :min="5" :max="10080" :step="5" :disabled="saving || parsing || !active" label="自定义再次提醒间隔" @blur="form.important_interval_minutes = normalizeImportantInterval(form.important_interval_minutes)" /></div>
+      <p class="reminder-field-hint">{{ createNagMode === 'once' ? '到点仅提醒一次，不反复弹窗打扰。' : createNagMode === 'default' ? '到点未处理时每 5 分钟再次提醒，直到完成或延后。' : `到点未处理时每 ${form.important_interval_minutes || 15} 分钟再次提醒。` }}</p>
       <p v-if="createError" class="inline-alert" role="alert">{{ createError }}</p>
     </form>
-    <template #footer><span class="reminder-draft-status">草稿仅保留在当前窗口，退出前请保存或放弃</span><button v-if="hasCreateDraft" class="button ghost" type="button" :disabled="saving || parsing || !active" @click="discardCreate = true">放弃草稿</button><button class="button ghost" type="button" :disabled="saving || parsing || !active" @click="creating = false">取消</button><button class="button primary" type="submit" :form="composerId" :disabled="saving || parsing || !active || !form.title?.trim()">{{ saving ? "保存中…" : "保存提醒" }}</button></template>
+    <template #footer><span class="reminder-draft-status">{{ hasCreateDraft ? '有未保存的草稿' : '填写后点击保存提醒' }}</span><button class="button ghost" type="button" :disabled="saving || parsing || !active" @click="closeCreate">取消</button><button class="button primary" type="submit" :form="composerId" :disabled="saving || parsing || !active || !form.title?.trim()">{{ saving ? "保存中…" : "保存提醒" }}</button></template>
     </ModalDialog>
 
     <div class="reminder-list-toolbar">
@@ -636,7 +679,7 @@ onBeforeUnmount(() => {
       <section v-for="group in todoGroups" :key="group.id" class="today-group" :class="{ 'is-overdue': group.id === 'overdue' }" :aria-label="group.label || undefined">
       <h2 class="today-group-title">{{ group.label }}<span>{{ group.items.length }} 项</span></h2>
       <article v-for="todo in group.items" :key="todo.id" :data-reminder-id="todo.id" tabindex="-1" class="todo-item" :class="{ completed: todo.status === 'done', important: ['重要', '紧急'].includes(todo.priority) }">
-        <button v-if="!todo.deleted_at" class="todo-check" type="button" :title="todo.status === 'open' ? '标记完成' : '重新打开'" :aria-label="`${todo.status === 'open' ? '标记完成' : '重新打开'}：${todo.title}`" :disabled="Boolean(busyTodoId)" @click="toggleStatus(todo)"><Check v-if="todo.status === 'done'" :size="15" /></button>
+        <button v-if="!todo.deleted_at" class="todo-check" type="button" :title="todo.status === 'open' ? (todo.repeat !== 'none' ? '完成本次' : '标记完成') : '重新打开'" :aria-label="`${todo.status === 'open' ? (todo.repeat !== 'none' ? '完成本次' : '标记完成') : '重新打开'}：${todo.title}`" :disabled="Boolean(busyTodoId)" @click="toggleStatus(todo)"><Check v-if="todo.status === 'done'" :size="15" /></button>
         <span v-else class="todo-check deleted"><Trash2 :size="14" /></span>
         <time v-if="!compact" class="today-time" :title="(todo.snooze_until || todo.due_at).replace('T', ' ')">{{ formatStitchDue(todo) }}<small v-if="group.id === 'overdue'">已逾期</small><small v-else-if="todo.deleted_at">已删除</small><small v-else-if="todo.status === 'done'">已完成</small></time>
         <div class="todo-content">
@@ -680,16 +723,17 @@ onBeforeUnmount(() => {
         <section class="reminder-parse"><label :for="`${editorId}-parse`">自然语言快速识别</label><div><input :id="`${editorId}-parse`" v-model="editParseText" :disabled="saving || parsing || !active" maxlength="512" placeholder="例如：明天下午三点复习" @keydown="parseDraftKey($event, 'edit')" /><button class="button ghost" type="button" :disabled="saving || parsing || !editParseText.trim()" @click="parseDraft('edit')">{{ parsing ? "解析中…" : "快速解析" }}</button></div><p :class="{ error: parseError }" :role="parseError ? 'alert' : 'status'">{{ parseError || parseMessage || '解析会更新提醒字段，核对后再保存。' }}</p></section>
         <label class="field"><span>提醒标题</span><input v-model="editForm.title" :disabled="saving || parsing || !active" maxlength="120" /></label>
         <label class="field"><span>备注说明（选填）</span><textarea v-model="editForm.note" :disabled="saving || parsing || !active" rows="3" maxlength="1200" /></label>
-        <div class="form-row"><div class="field"><span>时间</span><DateTimePicker variant="stitch" v-model="editForm.due_at" :disabled="saving || parsing || !active" /></div><div class="field"><span>优先级</span><div class="reminder-priorities" role="group" aria-label="优先级"><button v-for="priority in priorities" :key="priority" type="button" :class="{ active: editForm.priority === priority, urgent: priority === '紧急' }" :aria-pressed="editForm.priority === priority" :disabled="saving || parsing || !active" @click="editForm.priority = priority">{{ priority }}</button></div></div></div>
-        <label class="field"><span>所属分类</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="分类" v-model="editForm.category" :options="categories" /></label>
-        <div class="reminder-detail-fields"><label class="field"><span>重复周期</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="重复" v-model="editForm.repeat" :options="repeats" /></label><div class="field"><span>自定义再次提醒间隔（分钟）</span><NumberField v-model="editForm.important_interval_minutes" :min="0" :max="10080" :step="5" :disabled="saving || parsing || !active" label="自定义再次提醒间隔" @blur="editForm.important_interval_minutes = normalizeImportantInterval(editForm.important_interval_minutes)" /></div></div>
-        <p class="reminder-field-hint">未启用（设为0）时，每5分钟再次提醒，直到完成或延后。</p>
+        <div class="form-row"><div class="field"><span>时间</span><DateTimePicker v-model="editForm.due_at" :disabled="saving || parsing || !active" /></div><div class="field"><span>优先级</span><div class="reminder-priorities" role="group" aria-label="优先级"><button v-for="priority in priorities" :key="priority" type="button" :class="{ active: editForm.priority === priority, urgent: priority === '紧急' }" :aria-pressed="editForm.priority === priority" :disabled="saving || parsing || !active" @click="editForm.priority = priority">{{ priority }}</button></div></div></div>
+        <div class="field"><span>所属分类</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="分类" v-model="editForm.category" :options="categories" /></div>
+        <div class="reminder-detail-fields"><div class="field"><span>重复周期</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="重复" v-model="editForm.repeat" :options="repeats" /></div><div class="field"><span>到点后再次提醒</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="再次提醒方式" v-model="editNagMode" :options="nagOptions" /></div></div>
+        <div v-if="editNagMode === 'custom'" class="field"><span>自定义再次提醒间隔（分钟）</span><NumberField v-model="editForm.important_interval_minutes" :min="5" :max="10080" :step="5" :disabled="saving || parsing || !active" label="自定义再次提醒间隔" @blur="editForm.important_interval_minutes = normalizeImportantInterval(editForm.important_interval_minutes)" /></div>
+        <p class="reminder-field-hint">{{ editNagMode === 'once' ? '到点仅提醒一次，不反复弹窗打扰。' : editNagMode === 'default' ? '到点未处理时每 5 分钟再次提醒，直到完成或延后。' : `到点未处理时每 ${editForm.important_interval_minutes || 15} 分钟再次提醒。` }}</p>
         <p v-if="editError" class="inline-alert" role="alert">{{ editError }}</p>
       </form>
       <template #footer><button class="button ghost" type="button" :disabled="saving || parsing || !active" @click="closeEdit">取消</button><button class="button primary" type="submit" :form="editorId" :disabled="saving || parsing || !active || !editForm.title?.trim()">{{ saving ? "保存中…" : "保存修改" }}</button></template>
     </ModalDialog>
 
-    <ConfirmDialog v-if="active && creating && discardCreate" title="放弃这份提醒草稿？" description="这份草稿尚未保存，放弃后会清空输入；已保存的提醒不受影响。" confirm-label="放弃草稿" :busy="saving || parsing" @cancel="discardCreate = false" @confirm="confirmDiscardCreate" />
+    <ConfirmDialog v-if="active && creating && discardCreate" title="如何处理这份提醒草稿？" description="关闭前你可以选择放弃并清空输入，或保留草稿稍后继续编辑。" confirm-label="放弃并清空" cancel-label="保留草稿并关闭" :busy="saving || parsing" @cancel="keepCreateDraftAndClose" @confirm="confirmDiscardCreate" />
 
     <ConfirmDialog v-if="active && editing && discardEdit" title="放弃未保存的提醒修改？" description="关闭编辑后，这次修改不会保留；已保存的提醒不受影响。" confirm-label="放弃修改" :busy="saving" @cancel="discardEdit = false" @confirm="confirmDiscardEdit" />
 

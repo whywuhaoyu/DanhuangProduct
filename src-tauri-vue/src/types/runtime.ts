@@ -226,6 +226,7 @@ export interface TodoSummary {
   status: string;
   pinned: boolean;
   important_interval_minutes: number;
+  remind_once?: boolean;
   snooze_until: string;
   created_at: string;
   updated_at: string;
@@ -243,6 +244,7 @@ export interface TodoInput {
   due_at?: string;
   repeat?: string;
   important_interval_minutes?: number;
+  remind_once?: boolean;
   source_request_id?: string;
 }
 

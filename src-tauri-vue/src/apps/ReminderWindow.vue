@@ -149,14 +149,8 @@ async function resolveDue(action: ReminderResolution, hideWhenEmpty = true) {
 
 async function closeWindow() {
   if (busy.value || openingPanel.value) return;
-  if (dueTodo.value) {
-    await resolveDue("snooze_10");
-    return;
-  }
   try {
-    if (!(await refreshDue())) return;
-    if (dueTodo.value) await resolveDue("snooze_10");
-    else await runtimeApi.hideWindow("reminder");
+    await runtimeApi.hideWindow("reminder");
   } catch (reason) {
     error.value = toUserFacingError(reason, "提醒窗口暂时无法关闭，请重试。");
   }
@@ -256,9 +250,9 @@ onBeforeUnmount(() => {
         <span>{{ dueTodo ? "到时间了" : "提醒" }}</span>
       </div>
       <div class="reminder-system-buttons">
-        <button type="button" title="最小化" aria-label="最小化" :disabled="!native || windowBusy" @click="windowAction('minimize')"><svg width="11" height="1" viewBox="0 0 11 1" fill="currentColor" aria-hidden="true"><rect width="11" height="1" /></svg></button>
-        <button type="button" :title="maximized ? '还原' : '最大化'" :aria-label="maximized ? '还原' : '最大化'" :disabled="!native || windowBusy" @click="windowAction('maximize')"><Copy v-if="maximized" :size="11" :stroke-width="1" /><svg v-else width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" /></svg></button>
-        <button class="reminder-window-close" type="button" :title="dueTodo ? '关闭并延后10分钟' : '关闭并隐藏'" :aria-label="dueTodo ? '关闭并延后10分钟' : '关闭并隐藏'" :disabled="!native || windowBusy" @click="windowAction('close')"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="m1 1 8 8M9 1 1 9" /></svg></button>
+        <button type="button" title="最小化" aria-label="最小化" :disabled="!native" @click="windowAction('minimize')"><svg width="11" height="1" viewBox="0 0 11 1" fill="currentColor" aria-hidden="true"><rect width="11" height="1" /></svg></button>
+        <button type="button" :title="maximized ? '还原' : '最大化'" :aria-label="maximized ? '还原' : '最大化'" :disabled="!native" @click="windowAction('maximize')"><Copy v-if="maximized" :size="11" :stroke-width="1" /><svg v-else width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" /></svg></button>
+        <button class="reminder-window-close" type="button" title="关闭并隐藏" aria-label="关闭并隐藏" :disabled="!native || Boolean(busy)" @click="windowAction('close')"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="m1 1 8 8M9 1 1 9" /></svg></button>
       </div>
     </header>
     <p v-if="windowError" class="reminder-window-feedback" role="alert">{{ windowError }} <button v-if="reminderView?.hasCreateDraft && !dueTodo" class="s-button" type="button" :disabled="windowBusy" @click="reminderView?.reviewDraft()">查看提醒草稿</button></p>

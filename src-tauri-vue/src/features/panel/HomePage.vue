@@ -19,16 +19,24 @@ const currentAction = ref("idle");
 const previewRevision = ref(0);
 const now = ref(Date.now());
 const visibleBounds = ref<{ x: number; y: number; width: number; height: number } | null>(null);
+const spriteLoadTimedOut = ref(false);
 let unlisten: UnlistenFn | null = null;
 let reminderRequest = 0;
 let actionRequest = 0;
 let recoveryRequest = 0;
 let clickTimer = 0;
 let actionTimer = 0;
+let spriteGraceTimer = 0;
 let clockTimer = 0;
 let disposed = false;
 
 const petName = computed(() => props.manifest.pet.display_name);
+const companion = computed(() => props.runtime.companion);
+const xpProgress = computed(() => {
+  const next = Math.max(1, companion.value.next_level_xp || 100);
+  return Math.min(100, Math.max(0, Math.round((companion.value.current_level_xp / next) * 100)));
+});
+const aiReady = computed(() => Boolean(props.runtime.settings.ai_enabled && props.runtime.ai.enabled && (props.runtime.ai.key_configured || props.runtime.ai.active_provider_id === "ollama")));
 const playableActions = computed(() => props.manifest.actions.filter((action) => action.playable));
 const idleAction = computed(() => playableActions.value.find((action) => action.id === "idle")?.id ?? playableActions.value[0]?.id ?? "idle");
 const friendlyAction = computed(() => {
@@ -79,6 +87,8 @@ async function loadUpcoming() {
 
 function rememberVisibleBounds(regions: Array<{ x: number; y: number; width: number; height: number }>) {
   if (visibleBounds.value || currentAction.value !== idleAction.value || !regions.length) return;
+  window.clearTimeout(spriteGraceTimer);
+  spriteLoadTimedOut.value = false;
   const left = Math.min(...regions.map((region) => region.x));
   const top = Math.min(...regions.map((region) => region.y));
   const right = Math.max(...regions.map((region) => region.x + region.width));
@@ -156,12 +166,19 @@ function resetPreview() {
   recoveryRequest += 1;
   window.clearTimeout(clickTimer);
   window.clearTimeout(actionTimer);
+  window.clearTimeout(spriteGraceTimer);
   playing.value = false;
   recovering.value = false;
   visibleBounds.value = null;
+  spriteLoadTimedOut.value = false;
   currentAction.value = idleAction.value;
   previewRevision.value += 1;
   actionError.value = "";
+  if (playableActions.value.length) {
+    spriteGraceTimer = window.setTimeout(() => {
+      if (!disposed && !visibleBounds.value) spriteLoadTimedOut.value = true;
+    }, 1500);
+  }
 }
 function formatDue(value: string) {
   const date = new Date(value);
@@ -203,6 +220,7 @@ onBeforeUnmount(() => {
   unlisten?.();
   window.clearTimeout(clickTimer);
   window.clearTimeout(actionTimer);
+  window.clearTimeout(spriteGraceTimer);
   window.clearInterval(clockTimer);
 });
 </script>
@@ -210,8 +228,20 @@ onBeforeUnmount(() => {
 <template>
   <section class="stitch-home">
     <header class="sh-greeting">
-      <h1>{{ greeting }}</h1>
-      <p :title="`${petName}在这里`">{{ petName }}在这里</p>
+      <div class="sh-greeting-title">
+        <h1>{{ greeting }}</h1>
+        <p :title="`${petName}在这里`">{{ petName }}在这里</p>
+      </div>
+      <div class="sh-status-strip">
+        <div class="sh-level-pill" :title="`当前经验 ${companion.current_level_xp}/${companion.next_level_xp} · 累计陪伴 ${companion.hours} 小时 · 互动 ${companion.interactions} 次`">
+          <strong>Lv.{{ companion.level }} {{ companion.title }}</strong>
+          <span class="sh-xp-track" aria-hidden="true"><i :style="{ width: xpProgress + '%' }" /></span>
+          <small>{{ companion.hours }}h · {{ companion.interactions }}次互动</small>
+        </div>
+        <button class="sh-ai-pill" :class="{ ready: aiReady }" type="button" :title="aiReady ? `AI 已就绪（${runtime.ai.active_provider_name}）` : '点击前往配置 AI 对话'" @click="emit('navigate', 'ai')">
+          <i aria-hidden="true" />{{ aiReady ? `AI 就绪 · ${runtime.ai.active_provider_name}` : '内置陪伴' }}
+        </button>
+      </div>
     </header>
 
     <section class="sh-stage" aria-label="陪伴互动空间">
@@ -228,7 +258,8 @@ onBeforeUnmount(() => {
             <button v-else class="sh-primary" type="button" :disabled="recovering" @click="recoverPet">{{ recovering ? '正在找回…' : '找回桌宠' }}</button>
             <p class="sh-hint">{{ petVisible ? '点两下，和它聊聊' : '点击可恢复浮窗在屏幕上的实时陪伴' }}</p>
           </template>
-          <div v-else class="sh-recovery-actions"><button class="sh-secondary" type="button" @click="resetPreview"><RefreshCw :size="16" />重新读取</button><button class="sh-secondary" type="button" @click="emit('navigate', 'identity')">管理素材</button></div>
+          <div v-else-if="spriteLoadTimedOut" class="sh-recovery-actions"><button class="sh-secondary" type="button" @click="resetPreview"><RefreshCw :size="16" />重新读取</button><button class="sh-secondary" type="button" @click="emit('navigate', 'identity')">管理素材</button></div>
+          <p v-else class="sh-hint" role="status">正在准备{{ petName }}的形象…</p>
         </div>
         <div v-else class="sh-missing" role="status">
           <span class="sh-state-icon"><ImageOff :size="22" aria-hidden="true" /></span>
@@ -257,9 +288,20 @@ onBeforeUnmount(() => {
 .stitch-home button:disabled { cursor: default; opacity: .6; }
 .stitch-home button:focus-visible, .sh-pet:focus-visible { outline: 2px solid var(--v4-focus, var(--v4-primary, #111)); outline-offset: 2px; }
 .stitch-home svg { flex-shrink: 0; }
-.sh-greeting { display: flex; align-items: baseline; flex-shrink: 0; gap: 10px; min-width: 0; }
+.sh-greeting { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; flex-shrink: 0; gap: 8px 12px; min-width: 0; }
+.sh-greeting-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .sh-greeting h1 { flex-shrink: 0; margin: 0; font-size: 22px; font-weight: 700; line-height: 30px; letter-spacing: 0; }
-.sh-greeting p { min-width: 0; max-width: 320px; margin: 0; overflow: hidden; color: var(--v4-muted, #65676b); font-size: 14px; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+.sh-greeting p { min-width: 0; max-width: 240px; margin: 0; overflow: hidden; color: var(--v4-muted, #65676b); font-size: 14px; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+.sh-status-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sh-level-pill { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--v4-line, #d8e0e7); border-radius: 999px; background: var(--v4-control, #fff); font-size: 12px; color: var(--v4-text, #25313d); }
+.sh-level-pill strong { font-weight: 600; white-space: nowrap; }
+.sh-level-pill small { color: var(--v4-muted, #5f6d7b); font-size: 11px; white-space: nowrap; }
+.sh-xp-track { width: 44px; height: 5px; border-radius: 999px; background: var(--v4-surface, #edf1f5); overflow: hidden; flex: none; }
+.sh-xp-track i { display: block; height: 100%; border-radius: inherit; background: var(--v4-primary, #536b78); transition: width 240ms ease; }
+.stitch-home .sh-ai-pill { height: 32px; min-height: 32px; padding: 0 10px; border: 1px solid var(--v4-line, #d8e0e7); border-radius: 999px; background: var(--v4-control, #fff); font-size: 12px; font-weight: 500; color: var(--v4-muted, #5f6d7b); }
+.stitch-home .sh-ai-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--v4-muted, #5f6d7b); }
+.stitch-home .sh-ai-pill.ready { color: var(--dn-success, #2d7a4f); border-color: color-mix(in srgb, var(--dn-success, #2d7a4f) 35%, var(--v4-line, #d8e0e7)); }
+.stitch-home .sh-ai-pill.ready i { background: var(--dn-success, #2d7a4f); }
 .sh-stage { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; position: relative; overflow: hidden; border-radius: 18px; background: var(--v4-surface, #e7e8ea); }
 .sh-center { display: flex; flex: 1; flex-direction: column; align-items: center; min-width: 0; min-height: 0; padding: 16px 20px; overflow-y: auto; }
 .sh-cluster { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; gap: 12px; width: 100%; max-width: 440px; margin: auto; }
@@ -269,7 +311,7 @@ onBeforeUnmount(() => {
 .stitch-home, .sh-center { scrollbar-width: none; }
 .stitch-home::-webkit-scrollbar, .sh-center::-webkit-scrollbar { display: none; }
 .sh-sprite-position { position: absolute; }
-.sh-pet :deep(.sprite-frame) { image-rendering: auto; pointer-events: none; }
+.sh-pet :deep(.sprite-frame) { image-rendering: pixelated; pointer-events: none; }
 .sh-pet :deep(.sprite-stage) { pointer-events: none; }
 .sh-pet :deep(.sprite-recovery) { pointer-events: auto; width: 100%; height: 100%; min-height: 38px; padding: 12px; font: inherit; color: var(--v4-muted, #65676b); background: var(--v4-control, #fff); white-space: normal; }
 .stitch-home .sh-primary { padding: 0 20px; background: var(--v4-primary, #111); color: var(--v4-on-primary, #fff); }
@@ -289,7 +331,7 @@ onBeforeUnmount(() => {
 .sh-next-main { display: flex; align-items: center; min-width: 0; gap: 8px; overflow: hidden; }
 .sh-next .sh-due { flex-shrink: 0; color: var(--v4-text, #191919); font-weight: 600; white-space: nowrap; }
 .sh-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sh-overdue { flex-shrink: 0; font-weight: 600; white-space: nowrap; color: var(--v4-text, #191919); }
+.sh-overdue { flex-shrink: 0; font-weight: 600; white-space: nowrap; color: var(--dn-danger, #c43d3d); }
 @media (max-width: 680px) {
   .stitch-home { padding: 16px; }
 }

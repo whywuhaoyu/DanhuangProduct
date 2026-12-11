@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { ArrowLeft, ArrowUp, Bell, Bug, Compass, Eye, EyeOff, Hand, Hourglass, Info, MessageCircle, Monitor, Pause, Play, RotateCcw, Send, Square } from "@lucide/vue";
+import { ArrowLeft, ArrowUp, Bell, Bug, Compass, Eye, EyeOff, Hand, Hourglass, Info, MessageCircle, Pause, Play, RotateCcw, Send, Square } from "@lucide/vue";
 import { isTauri, runtimeApi } from "../../api/runtime";
 import { petMotionApi, type PetMotionKind, type PetMotionState } from "../../api/petMotion";
 import type { PetManifest, SettingsSummary } from "../../types/runtime";
@@ -18,6 +18,7 @@ const failed = ref(false);
 const busy = ref(false);
 const previewAction = ref("idle");
 const previewSelection = ref("idle");
+const syncToDesktop = ref(true);
 const motion = ref<PetMotionState | null>(null);
 const motionSettings = ref<SettingsSummary | null>(null);
 const listeners: UnlistenFn[] = [];
@@ -27,7 +28,6 @@ const motionLabel = computed(() => !isTauri() ? "浏览器预览" : !motion.valu
   : ({ idle: "静止", roam: "巡游中", chase: "追逐中", corner: "角落停留", drag: "拖动中", "drag-pending": "拖动中", inertia: "惯性移动", action: "原地动作" }[motion.value.mode] ?? "静止"));
 const roamDescription = computed(() => !motionSettings.value ? "正在读取巡游参数…" : motionSettings.value.roam_distance_unit === "unknown" ? motionSettings.value.roam_units_notice
   : "速度 " + Math.round(motionSettings.value.roam_speed) + " 像素/秒 · 单次距离 " + (motionSettings.value.roam_distance_unit === "px" ? Math.round(motionSettings.value.roam_distance) + " 像素" : Math.round(motionSettings.value.roam_distance * 100) + "% 屏宽"));
-const previewRevision = ref(0);
 const spokenPhrase = ref("");
 const visibleBounds = ref<{ x: number; y: number; width: number; height: number } | null>(null);
 const manifestIdentity = computed(() => JSON.stringify([
@@ -49,7 +49,13 @@ function rememberVisibleBounds(regions: Array<{ x: number; y: number; width: num
   visibleBounds.value = { x: left / scale, y: top / scale, width: Math.max(1, (right - left) / scale), height: Math.max(1, (bottom - top) / scale) };
 }
 const playableActions = computed(() => props.manifest.actions.filter(item => item.playable));
-const previewLabel = computed(() => props.manifest.actions.find(item => item.id === previewAction.value)?.label ?? "待机");
+const currentActionSpec = computed(() => props.manifest.actions.find(item => item.id === previewAction.value) ?? null);
+const previewLabel = computed(() => currentActionSpec.value?.label ?? "待机");
+const previewSourceLabel = computed(() => {
+  const spec = currentActionSpec.value;
+  if (!spec) return "待机素材";
+  return `${spec.source === "extension" ? "扩展动作" : "主图集"} · ${spec.frame_count} 帧`;
+});
 const actionIcons: Record<string, typeof Play> = { waving: Hand, jumping: ArrowUp, waiting: Hourglass, idle: Pause };
 const actions = computed(() => {
   const playable = playableActions.value;
@@ -61,7 +67,7 @@ const actions = computed(() => {
 });
 const moreActions = computed(() => playableActions.value.filter(item => !actions.value.some(action => action.id === item.id)));
 watch(busy, value => emit("busyChanged", value), { flush: "sync" });
-watch(manifestIdentity, () => { previewAction.value = "idle"; previewSelection.value = "idle"; previewRevision.value++; visibleBounds.value = null; message.value = ""; spokenPhrase.value = ""; motion.value = null; void petMotionApi.requestState(); });
+watch(manifestIdentity, () => { previewAction.value = "idle"; previewSelection.value = "idle"; visibleBounds.value = null; message.value = ""; spokenPhrase.value = ""; motion.value = null; void petMotionApi.requestState(); });
 onBeforeUnmount(() => { disposed = true; listeners.forEach(stop => stop()); emit("busyChanged", false); });
 async function refreshMotionSettings() { try { const summary = await runtimeApi.getRuntimeSummary(); if (!disposed) motionSettings.value = summary.settings; } catch { if (!disposed) { failed.value = true; message.value = "巡游参数暂未读取，请重试。"; } } }
 onMounted(async () => {
@@ -93,10 +99,25 @@ function speak() {
   void execute(async () => { const text = phrase.value.trim(); await runtimeApi.speak(text); spokenPhrase.value = text; phrase.value = ""; }, "已显示在桌宠气泡里", "没有发送成功，文字已保留，请重试。");
 }
 function play(id: string) {
+  const resolved = id === "running" ? "running-right" : id;
+  previewAction.value = resolved;
+  previewSelection.value = id;
+  if (!syncToDesktop.value) {
+    message.value = `正在仅预览「${props.manifest.actions.find(item => item.id === id)?.label ?? id}」`;
+    failed.value = false;
+    return;
+  }
   const petId = props.manifest.pet.id;
-  void execute(async () => { await runtimeApi.playAction(id, petId); if (props.manifest.pet.id === petId) { previewAction.value = id === "running" ? "running-right" : id; previewRevision.value++; } }, "动作已发送到桌宠窗口", "动作没有播放，请重试。");
+  void execute(async () => { await runtimeApi.playAction(id, petId); if (props.manifest.pet.id === petId) { previewAction.value = resolved; } }, "动作已同步到桌面桌宠", "动作没有播放，请重试。");
 }
-function preview(id: string) { previewAction.value = id === "running" ? "running-right" : id; previewRevision.value++; }
+function togglePetVisibility() {
+  const currentlyHidden = motion.value?.visible === false;
+  if (currentlyHidden) {
+    void execute(() => runtimeApi.showWindow("pet", false), "桌宠已显示", "桌宠没有显示，请重试。");
+  } else {
+    void execute(() => runtimeApi.hideWindow("pet"), "桌宠已隐藏", "桌宠没有隐藏，请重试。");
+  }
+}
 function controlMotion(kind: PetMotionKind) { const petId = props.manifest.pet.id; void execute(() => petMotionApi.control(petId, kind), "桌面活动指令已发送，状态由桌宠窗口返回。", "桌面活动没有启动，请重试。"); }
 </script>
 
@@ -105,13 +126,19 @@ function controlMotion(kind: PetMotionKind) { const petId = props.manifest.pet.i
     <header class="secondary-heading"><button class="s-button quiet" type="button" :disabled="busy" @click="emit('navigate', 'home')"><ArrowLeft :size="16" />陪伴</button><h1>互动</h1><span>和{{ manifest.pet.display_name }}待一会儿</span><button class="s-button quiet heading-action" type="button" :disabled="busy" @click="emit('navigate', 'actions')">管理素材</button></header>
     <div class="operations-scroll">
       <section class="interaction-stage" aria-label="宠物与动作">
-        <header class="interaction-stage-heading"><h2>动作预览 <small>原地动作</small></h2><Monitor :size="16" aria-hidden="true" /></header>
+        <header class="interaction-stage-heading">
+          <h2>动作舞台 <small>{{ syncToDesktop ? '同步桌面' : '仅预览' }}</small></h2>
+          <div class="segmented-control" role="group" aria-label="播放模式">
+            <button type="button" :class="{ active: !syncToDesktop }" :aria-pressed="!syncToDesktop" @click="syncToDesktop = false">仅预览</button>
+            <button type="button" :class="{ active: syncToDesktop }" :aria-pressed="syncToDesktop" @click="syncToDesktop = true">同步桌面</button>
+          </div>
+        </header>
         <div class="interaction-preview-center">
         <p class="interaction-caption" :class="{ spoken: spokenPhrase }">{{ spokenPhrase || '选一个动作，和它打个招呼。' }}</p>
-        <div class="interaction-pet-space"><div class="interaction-pet" :style="figureStyle"><SpritePlayer :key="previewRevision" class="interaction-sprite" :style="spritePosition" :manifest="manifest" :action-id="previewAction" :scale="previewScale" :alpha-hit-test="true" :loop="previewAction === 'idle'" @shape="rememberVisibleBounds" @finished="previewAction = 'idle'" /></div></div>
+        <div class="interaction-pet-space"><div class="interaction-pet" :style="figureStyle"><SpritePlayer class="interaction-sprite" :style="spritePosition" :manifest="manifest" :action-id="previewAction" :scale="previewScale" :alpha-hit-test="true" :loop="previewAction === 'idle'" @shape="rememberVisibleBounds" @finished="previewAction = 'idle'" /></div></div>
         </div>
-        <footer class="interaction-stage-footer"><span>当前动作：{{ previewLabel }}</span><span>原宠物素材</span></footer>
-        <div class="interaction-preview-controls"><AppSelect v-model="previewSelection" variant="stitch" :options="playableActions" label="预览动作" :disabled="busy" /><button class="s-button primary" type="button" :disabled="busy" @click="preview(previewSelection)"><Play :size="15" />播放动作</button><button class="s-button" type="button" :disabled="busy" @click="preview('idle')"><RotateCcw :size="15" />回到静止</button></div>
+        <footer class="interaction-stage-footer"><span>当前动作：{{ previewLabel }}</span><span>{{ previewSourceLabel }}</span></footer>
+        <div class="interaction-preview-controls"><AppSelect v-model="previewSelection" variant="stitch" :options="playableActions" label="选择动作" :disabled="busy" /><button class="s-button primary" type="button" :disabled="busy" @click="play(previewSelection)"><Play :size="15" />{{ syncToDesktop ? '同步播放' : '预览播放' }}</button><button class="s-button" type="button" :disabled="busy" @click="play('idle')"><RotateCcw :size="15" />回到静止</button></div>
       </section>
       <div class="interaction-controls">
       <section class="interaction-motion" aria-label="桌面活动">
@@ -131,8 +158,7 @@ function controlMotion(kind: PetMotionKind) { const petId = props.manifest.pet.i
       </div>
     </div>
       <div class="interaction-windows" aria-label="桌面窗口">
-        <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.showWindow('pet', false), '桌宠已显示', '桌宠没有显示，请重试。')"><Eye :size="16" />显示桌宠</button>
-        <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.hideWindow('pet'), '桌宠已隐藏', '桌宠没有隐藏，请重试。')"><EyeOff :size="16" />隐藏桌宠</button>
+        <button class="s-button quiet" type="button" :disabled="busy" @click="togglePetVisibility"><Eye v-if="motion?.visible === false" :size="16" /><EyeOff v-else :size="16" />{{ motion?.visible === false ? '显示桌宠' : '隐藏桌宠' }}</button>
         <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.showChatWindow(), '独立对话已打开', '对话窗口暂时无法打开。')"><MessageCircle :size="16" />独立对话</button>
         <button class="s-button quiet" type="button" :disabled="busy" @click="execute(() => runtimeApi.showReminderWindow(), '提醒窗口已打开', '提醒窗口暂时无法打开。')"><Bell :size="16" />独立提醒</button>
       </div>

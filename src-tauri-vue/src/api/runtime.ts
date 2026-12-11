@@ -492,6 +492,14 @@ export const runtimeApi = {
     messages.push(userMessage, petMessage);
     return { user_message: userMessage, pet_message: petMessage, fallback_reason: "", reminder_created: null, revision: messages.length / 2 };
   },
+  async sendChatMessageStream(request: ChatSendRequest): Promise<ChatSendResult> {
+    if (isTauri()) return invoke("send_chat_message_stream", { request });
+    return runtimeApi.sendChatMessage(request);
+  },
+  async cancelChatStream(requestId: string): Promise<boolean> {
+    if (isTauri()) return invoke("cancel_chat_stream", { requestId });
+    return false;
+  },
   async listTodos(includeDeleted = false): Promise<TodoSummary[]> {
     return isTauri()
       ? invoke("list_todos", { includeDeleted })
@@ -522,7 +530,7 @@ export const runtimeApi = {
     const todo: TodoSummary = {
       id: crypto.randomUUID(), title: input.title, note: input.note ?? "", category: input.category ?? "生活",
       priority: input.priority ?? "普通", due_at: input.due_at ?? "", repeat: input.repeat ?? "none", status: "open",
-      pinned: false, important_interval_minutes: input.important_interval_minutes ?? 0, snooze_until: "", created_at: nowText(),
+      pinned: false, important_interval_minutes: input.important_interval_minutes ?? 0, remind_once: input.remind_once ?? false, snooze_until: "", created_at: nowText(),
       updated_at: nowText(), completed_at: "", deleted_at: "", last_reminded_at: "", remind_count: 0,
     };
     todos = [todo, ...todos];

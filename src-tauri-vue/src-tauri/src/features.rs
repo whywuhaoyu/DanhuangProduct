@@ -15,6 +15,8 @@ use reqwest::Client;
 use serde_json::{json, Value};
 use std::cmp::Reverse;
 use std::env;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use url::Url;
 use uuid::Uuid;
@@ -40,7 +42,7 @@ pub(crate) enum PreparedChatRequest {
 pub(crate) struct ChatReadContext {
     pub(crate) pet_id: String,
     text: String,
-    client_request_id: String,
+    pub(crate) client_request_id: String,
     retry_of: Option<String>,
     user_message: ChatMessage,
     reply_plan: ChatReplyPlan,
@@ -82,7 +84,7 @@ struct UserPromptContext {
 pub(crate) struct PreparedChatMessage {
     pub(crate) pet_id: String,
     text: String,
-    client_request_id: String,
+    pub(crate) client_request_id: String,
     retry_of: Option<String>,
     pub(crate) user_message: ChatMessage,
     pub(crate) action_id: Option<String>,
@@ -567,6 +569,20 @@ pub(crate) async fn execute_chat_message(
     state: &crate::commands::AppState,
     snapshot: &crate::ai_tools::RequestSnapshot,
 ) -> Result<PreparedChatMessage, String> {
+    execute_chat_message_stream(context, store, state, snapshot, None, |_| {}).await
+}
+
+pub(crate) async fn execute_chat_message_stream<F>(
+    context: ChatReadContext,
+    store: &RuntimeStore,
+    state: &crate::commands::AppState,
+    snapshot: &crate::ai_tools::RequestSnapshot,
+    cancel: Option<Arc<AtomicBool>>,
+    mut on_delta: F,
+) -> Result<PreparedChatMessage, String>
+where
+    F: FnMut(&str) + Send,
+{
     let ChatReadContext {
         pet_id,
         text,
@@ -601,12 +617,18 @@ pub(crate) async fn execute_chat_message(
                     &text,
                     &research_context(&research.sources),
                 );
-                match call_frozen_provider(
-                    &provider.frozen, &provider.system, &prompt, 900, provider.timeout_seconds,
-                )
-                .await
-                {
+                let result = if let Some(flag) = cancel.clone() {
+                    call_frozen_provider_stream(
+                        &provider.frozen, &provider.system, &prompt, 900, provider.timeout_seconds, flag, &mut on_delta,
+                    ).await
+                } else {
+                    call_frozen_provider(
+                        &provider.frozen, &provider.system, &prompt, 900, provider.timeout_seconds,
+                    ).await
+                };
+                match result {
                     Ok(answer) => (answer.text, format!("research-ai:{}", provider.provider_id)),
+                    Err(error) if error == "已停止生成" => return Err(error),
                     Err(error) if provider.fallback_enabled => {
                         fallback_reason = error;
                         (
@@ -626,12 +648,18 @@ pub(crate) async fn execute_chat_message(
         ChatReplyPlan::Companion { provider, local_reply } => {
             if let Some(provider) = provider {
                 let prompt = render_user_prompt(&provider.prompt_context, &text, "");
-                match call_frozen_provider(
-                    &provider.frozen, &provider.system, &prompt, 900, provider.timeout_seconds,
-                )
-                .await
-                {
+                let result = if let Some(flag) = cancel {
+                    call_frozen_provider_stream(
+                        &provider.frozen, &provider.system, &prompt, 900, provider.timeout_seconds, flag, &mut on_delta,
+                    ).await
+                } else {
+                    call_frozen_provider(
+                        &provider.frozen, &provider.system, &prompt, 900, provider.timeout_seconds,
+                    ).await
+                };
+                match result {
                     Ok(answer) => (answer.text, format!("ai:{}", provider.provider_id)),
+                    Err(error) if error == "已停止生成" => return Err(error),
                     Err(error) if provider.fallback_enabled => {
                         fallback_reason = error;
                         (
@@ -833,6 +861,7 @@ pub fn create_todo(store: &RuntimeStore, input: TodoInput) -> Result<TodoSummary
         "status": "open",
         "pinned": false,
         "important_interval_minutes": normalize_important_interval(input.important_interval_minutes.unwrap_or(0)),
+        "remind_once": input.remind_once.unwrap_or(false),
         "source_request_id": source_request_id,
         "snooze_until": "",
         "created_at": now,
@@ -905,6 +934,9 @@ pub fn update_todo(store: &RuntimeStore, input: TodoUpdateInput) -> Result<TodoS
             "important_interval_minutes".to_string(),
             json!(normalize_important_interval(interval)),
         );
+    }
+    if let Some(remind_once) = input.remind_once {
+        object.insert("remind_once".to_string(), json!(remind_once));
     }
     object.insert("updated_at".to_string(), Value::String(now_text()));
     let summary = todo_from_value(item);
@@ -1093,7 +1125,7 @@ pub(crate) fn reminder_pet_phrase(todo: &TodoSummary) -> String {
 // 只比较用户能改变的业务内容；展示计数、更新时间不让自身 ACK 作废。
 pub(crate) fn reminder_binding(todo: &TodoSummary) -> String {
     json!([todo.id, todo.title, todo.note, todo.category, todo.priority, todo.due_at,
-        todo.repeat, todo.status, todo.deleted_at, todo.important_interval_minutes, todo.snooze_until]).to_string()
+        todo.repeat, todo.status, todo.deleted_at, todo.important_interval_minutes, todo.remind_once, todo.snooze_until]).to_string()
 }
 
 pub(crate) fn reminder_candidates(store: &RuntimeStore, now: NaiveDateTime) -> Result<Vec<ReminderCandidate>, String> {
@@ -1104,11 +1136,17 @@ pub(crate) fn reminder_candidates(store: &RuntimeStore, now: NaiveDateTime) -> R
     for item in items {
         let todo = todo_from_value(item);
         if todo.status != "open" || !todo.deleted_at.is_empty() { continue; }
-        let gap = ChronoDuration::minutes(if todo.important_interval_minutes > 0 {
-            todo.important_interval_minutes.min(10080) as i64
-        } else { 5 });
-        let eligible = parse_effective_due(&todo).is_some_and(|due| due <= now)
-            && parse_local_datetime(&todo.last_reminded_at).is_none_or(|last| now - last >= gap);
+        let last_reminded = parse_local_datetime(&todo.last_reminded_at);
+        let due_ok = parse_effective_due(&todo).is_some_and(|due| due <= now);
+        let repeat_ok = if todo.remind_once {
+            last_reminded.is_none()
+        } else {
+            let gap = ChronoDuration::minutes(if todo.important_interval_minutes > 0 {
+                todo.important_interval_minutes.min(10080) as i64
+            } else { 5 });
+            last_reminded.is_none_or(|last| now - last >= gap)
+        };
+        let eligible = due_ok && repeat_ok;
         result.push(ReminderCandidate { todo, eligible, presented_notice_id: value_string(item, "last_presented_notice_id", "") });
     }
     // 相同时沿用文件顺序；进入队列后由服务端保持 FIFO，不每次重新按优先级抢队首。
@@ -1726,6 +1764,114 @@ pub(crate) async fn call_frozen_provider_with_schema(provider: &FrozenProvider, 
         else { body.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or_default().trim().to_string() };
     if text.is_empty() { return Err("AI 返回了空回复".into()); }
     Ok(ProviderAnswer { text, response_model:body.get("model").and_then(Value::as_str).map(|s| s.chars().take(160).collect()) })
+}
+
+pub(crate) fn parse_sse_delta(line: &str, api_format: &str) -> Option<(String, Option<String>)> {
+    let payload = line.trim().strip_prefix("data:")?.trim();
+    if payload.is_empty() || payload == "[DONE]" {
+        return None;
+    }
+    let parsed: Value = serde_json::from_str(payload).ok()?;
+    let model = parsed.get("model").and_then(Value::as_str).map(|s| s.chars().take(160).collect());
+    if api_format == "responses" {
+        if parsed.get("type").and_then(Value::as_str) == Some("response.output_text.delta") {
+            let delta = parsed.get("delta").and_then(Value::as_str).unwrap_or_default();
+            if !delta.is_empty() {
+                return Some((delta.to_string(), model));
+            }
+        }
+        return None;
+    }
+    let delta = parsed.pointer("/choices/0/delta/content").and_then(Value::as_str)
+        .or_else(|| parsed.pointer("/choices/0/message/content").and_then(Value::as_str))
+        .unwrap_or_default();
+    if delta.is_empty() {
+        return None;
+    }
+    Some((delta.to_string(), model))
+}
+
+pub(crate) async fn call_frozen_provider_stream<F>(
+    provider: &FrozenProvider,
+    system: &str,
+    prompt: &str,
+    max_tokens: u64,
+    timeout_seconds: f64,
+    cancel: Arc<AtomicBool>,
+    mut on_delta: F,
+) -> Result<ProviderAnswer, String>
+where
+    F: FnMut(&str),
+{
+    let endpoint = provider_endpoint(&provider.base_url, &provider.api_format);
+    let client = Client::builder().timeout(Duration::from_secs_f64(timeout_seconds.clamp(5.0, 180.0)))
+        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_| "创建 AI 网络请求失败".to_string())?;
+    let mut payload = frozen_provider_payload(provider, system, prompt, max_tokens, None);
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("stream".into(), json!(true));
+    }
+    let mut response = client.post(endpoint).bearer_auth(&provider.key).json(&payload).send().await
+        .map_err(|_| "当前 AI 服务连接失败".to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        if is_dashscope_beijing_forbidden(status, response.url()) {
+            if let Ok(body) = bounded_json_with_limit(response, 16 * 1024).await {
+                if let Some(hint) = dashscope_forbidden_hint(&body) {
+                    return Err(hint.into());
+                }
+            }
+        }
+        return Err(format!("AI 请求失败（HTTP {}）", status.as_u16()));
+    }
+    let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    if content_type.contains("application/json") {
+        let body = bounded_json(response).await?;
+        let text = if provider.api_format == "responses" { extract_responses_text(&body) }
+            else { body.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or_default().trim().to_string() };
+        if text.is_empty() { return Err("AI 返回了空回复".into()); }
+        on_delta(&text);
+        return Ok(ProviderAnswer { text, response_model: body.get("model").and_then(Value::as_str).map(|s| s.chars().take(160).collect()) });
+    }
+    let mut buffer = String::new();
+    let mut accumulated = String::new();
+    let mut response_model: Option<String> = None;
+    let mut total_bytes: usize = 0;
+    const MAX_STREAM_BYTES: usize = 2 * 1024 * 1024;
+    while let Some(chunk) = response.chunk().await.map_err(|_| "AI 流式回复中断".to_string())? {
+        if cancel.load(Ordering::SeqCst) {
+            if accumulated.trim().is_empty() {
+                return Err("已停止生成".into());
+            }
+            break;
+        }
+        total_bytes = total_bytes.saturating_add(chunk.len());
+        if total_bytes > MAX_STREAM_BYTES {
+            break;
+        }
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(pos) = buffer.find('\n') {
+            let line = buffer[..pos].to_string();
+            buffer.drain(..=pos);
+            if let Some((delta, model)) = parse_sse_delta(&line, &provider.api_format) {
+                if response_model.is_none() { response_model = model; }
+                accumulated.push_str(&delta);
+                on_delta(&delta);
+            }
+        }
+    }
+    if !buffer.trim().is_empty() {
+        if let Some((delta, model)) = parse_sse_delta(&buffer, &provider.api_format) {
+            if response_model.is_none() { response_model = model; }
+            accumulated.push_str(&delta);
+            on_delta(&delta);
+        }
+    }
+    let final_text = accumulated.trim().to_string();
+    if final_text.is_empty() {
+        return Err(if cancel.load(Ordering::SeqCst) { "已停止生成".into() } else { "AI 返回了空回复".into() });
+    }
+    Ok(ProviderAnswer { text: final_text, response_model })
 }
 
 pub(crate) async fn provider_quota_request(provider: &FrozenProvider, endpoint: &str) -> Result<Value, String> {
@@ -2505,6 +2651,7 @@ fn todo_from_value(value: &Value) -> TodoSummary {
         status: value_string(value, "status", "open"),
         pinned: value_bool(value, "pinned", false),
         important_interval_minutes: value_u64(value, "important_interval_minutes", 0),
+        remind_once: value_bool(value, "remind_once", false),
         snooze_until: value_string(value, "snooze_until", ""),
         created_at: value_string(value, "created_at", ""),
         updated_at: value_string(value, "updated_at", ""),
@@ -3092,7 +3239,7 @@ fn preview_reminder_at(text: &str, now: NaiveDateTime) -> Result<TodoInput, Stri
     let title = clean_text(&title, 120, "请补充需要提醒的事情")?;
     Ok(TodoInput { title, note: None, category: Some(category.to_string()), priority: Some(priority.to_string()),
         due_at: Some(due.format("%Y-%m-%dT%H:%M").to_string()), repeat: Some(repeat.to_string()),
-        important_interval_minutes: Some(interval), source_request_id: None })
+        important_interval_minutes: Some(interval), remind_once: None, source_request_id: None })
 }
 
 fn chinese_number(value: &str) -> Option<u32> {
@@ -3419,7 +3566,7 @@ mod reminder_migration_tests {
         RuntimeStore::temp_test("reminder-unit")
     }
     fn input(title: &str, due: &str, repeat: &str) -> TodoInput {
-        TodoInput { title: title.to_string(), note: Some("虚构测试备注".to_string()), category: Some("自定义旧分类".to_string()), priority: Some("紧急".to_string()), due_at: Some(due.to_string()), repeat: Some(repeat.to_string()), important_interval_minutes: Some(10), source_request_id: None }
+        TodoInput { title: title.to_string(), note: Some("虚构测试备注".to_string()), category: Some("自定义旧分类".to_string()), priority: Some("紧急".to_string()), due_at: Some(due.to_string()), repeat: Some(repeat.to_string()), important_interval_minutes: Some(10), remind_once: None, source_request_id: None }
     }
 
     #[test]
@@ -3585,6 +3732,36 @@ mod reminder_migration_tests {
         assert!(next.contains(&"default-cooling".to_string()) && next.contains(&"snoozed".to_string()));
         assert!(!next.contains(&"future-clock".to_string()));
         assert!(eligible(at("2026-10-30T11:00")).contains(&"explicit-cooling".to_string()));
+    }
+
+    #[test]
+    fn reminder_once_suppresses_repeat_nag_while_default_zero_keeps_cooling() {
+        let store = fixture();
+        store.write_value(TODOS_FILE, &json!({"items":[
+            {"id":"once-unfired","due_at":"2026-10-30T09:00","status":"open","remind_once":true,"important_interval_minutes":0},
+            {"id":"once-fired","due_at":"2026-10-30T09:00","last_reminded_at":"2026-10-30T09:01","status":"open","remind_once":true,"important_interval_minutes":0}
+        ]})).unwrap();
+        let eligible: Vec<String> = reminder_candidates(&store, at("2026-10-30T12:00"))
+            .unwrap().into_iter().filter(|x| x.eligible).map(|x| x.todo.id).collect();
+        assert_eq!(eligible, vec!["once-unfired".to_string()]);
+    }
+
+    #[test]
+    fn parse_sse_delta_extracts_chat_completions_and_responses_chunks() {
+        let chat = parse_sse_delta(
+            r#"data: {"model":"deepseek-chat","choices":[{"delta":{"content":"你好"}}]}"#,
+            "chat_completions",
+        ).unwrap();
+        assert_eq!(chat.0, "你好");
+        assert_eq!(chat.1.as_deref(), Some("deepseek-chat"));
+        assert!(parse_sse_delta("data: [DONE]", "chat_completions").is_none());
+
+        let resp = parse_sse_delta(
+            r#"data: {"type":"response.output_text.delta","delta":"世界"}"#,
+            "responses",
+        ).unwrap();
+        assert_eq!(resp.0, "世界");
+        assert!(parse_sse_delta(r#"data: {"type":"response.completed"}"#, "responses").is_none());
     }
 
     #[test]

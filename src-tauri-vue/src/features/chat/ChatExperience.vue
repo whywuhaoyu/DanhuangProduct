@@ -5,7 +5,7 @@ import SpritePlayer from "../../components/SpritePlayer.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { AlarmClock, ArrowLeft, BookOpenCheck, CheckCircle2, Clock3, ExternalLink, ImageOff, ImagePlus, LoaderCircle, MessageCircle, RefreshCw, RotateCcw, Send } from "@lucide/vue";
+import { ArrowLeft, BookOpenCheck, Check, CheckCircle2, Clock3, Copy, ExternalLink, ImageOff, ImagePlus, LoaderCircle, MessageCircle, Palette, RefreshCw, RotateCcw, Send, Square, UserRound } from "@lucide/vue";
 import { isTauri, runtimeApi } from "../../api/runtime";
 import { appearanceApi } from "../../api/appearance";
 import type { ChatBackgroundCandidate, ChatBackgroundEditor } from "../../types/appearance";
@@ -66,6 +66,9 @@ const portraitManifest = ref<PetManifest | null>(null);
 const draft = computed(() => snapshot.value ? getChatDraft(snapshot.value.pet_id) : null);
 const text = computed({ get: () => draft.value?.text ?? "", set: (value: string) => { if (draft.value) draft.value.text = value; } });
 const loading = computed(() => draft.value?.sending ?? false);
+const streamingText = ref("");
+const activeStreamId = ref("");
+const copiedMessageId = ref("");
 const composerDisabled = computed(() => loading.value || snapshotSwitching.value || !!snapshotError.value || !snapshot.value);
 const activeRole = computed(() => snapshot.value?.role_skills.find((role) => role.id === snapshot.value?.role_skill_id) ?? null);
 const chatStyle = computed(() => backgroundDataUrl.value ? {
@@ -176,6 +179,33 @@ async function loadBackground(appearance: ChatAppearance) {
   }
 }
 
+async function copyMessage(messageId: string, content: string) {
+  try {
+    await navigator.clipboard.writeText(content);
+    copiedMessageId.value = messageId;
+    window.setTimeout(() => { if (copiedMessageId.value === messageId) copiedMessageId.value = ""; }, 1800);
+  } catch {
+    error.value = "复制失败，请手动选中文字复制。";
+  }
+}
+
+function retryFromMessage(index: number) {
+  const list = snapshot.value?.messages;
+  if (!list || composerDisabled.value || !draft.value) return;
+  let ownerContent = "";
+  for (let i = index; i >= 0; i--) {
+    if (list[i]?.role === "owner") { ownerContent = list[i]!.content; break; }
+  }
+  if (!ownerContent.trim()) return;
+  draft.value.text = ownerContent;
+  void send(false);
+}
+
+async function stopGenerating() {
+  if (!activeStreamId.value) return;
+  await runtimeApi.cancelChatStream(activeStreamId.value).catch(() => false);
+}
+
 async function send(retry = false) {
   const current = draft.value;
   const petId = snapshot.value?.pet_id;
@@ -189,8 +219,10 @@ async function send(retry = false) {
   current.feedback = "";
   current.fallback = false;
   error.value = "";
+  streamingText.value = "";
+  activeStreamId.value = requestId;
   try {
-    const result = await runtimeApi.sendChatMessage({ text: content, client_request_id: requestId, expected_pet_id: petId });
+    const result = await runtimeApi.sendChatMessageStream({ text: content, client_request_id: requestId, expected_pet_id: petId });
     if (current.text.trim() === content) current.text = "";
     current.failedContent = "";
     current.failedRequestId = "";
@@ -205,13 +237,22 @@ async function send(retry = false) {
     }
     if (!disposed) await refresh(true);
   } catch (reason) {
-    current.failedContent = content;
-    current.failedRequestId = requestId;
-    const feedback = `${toUserFacingError(reason, "暂时没有取得发送结果。")} 内容已保留，可重新读取结果，或重试本条。`;
-    current.feedback = feedback;
+    const msg = toUserFacingError(reason, "暂时没有取得发送结果。");
+    if (msg.includes("已停止生成")) {
+      current.feedback = "已停止本次生成，输入框内容已保留。";
+    } else {
+      current.failedContent = content;
+      current.failedRequestId = requestId;
+      const feedback = `${msg} 内容已保留，可重新读取结果，或重试本条。`;
+      current.feedback = feedback;
+      if (!disposed && snapshot.value?.pet_id !== petId) error.value = `${feedback} 原宠物的草稿仍保留，可切回查看。`;
+    }
     if (!disposed && snapshot.value?.pet_id === petId) await refresh();
-    if (!disposed && snapshot.value?.pet_id !== petId) error.value = `${feedback} 原宠物的草稿仍保留，可切回查看。`;
   } finally {
+    if (activeStreamId.value === requestId) {
+      activeStreamId.value = "";
+      streamingText.value = "";
+    }
     current.sending = false;
     if (!disposed && snapshot.value?.pet_id === petId) void nextTick(() => composer.value?.focus());
   }
@@ -402,6 +443,17 @@ onMounted(async () => {
         if (disposed) { stop(); return; }
         listeners.push(stop);
       }
+      const stopStream = await listen<{ request_id: string; pet_id: string; delta: string; done: boolean }>("chat-stream-delta", ({ payload }) => {
+        if (disposed || payload.request_id !== activeStreamId.value || payload.pet_id !== snapshot.value?.pet_id) return;
+        if (payload.delta) {
+          streamingText.value += payload.delta;
+          void nextTick(() => {
+            if (messageList.value) messageList.value.scrollTop = messageList.value.scrollHeight;
+          });
+        }
+      });
+      if (disposed) { stopStream(); return; }
+      listeners.push(stopStream);
     } catch {
       if (!disposed) error.value = "对话自动更新暂时不可用，请从更多菜单重新读取。";
     }
@@ -427,8 +479,10 @@ onBeforeUnmount(() => {
         <button v-if="snapshot" class="sc-mode-status" type="button" :title="`${snapshot.cloud_status}；在智能对话设置中核对服务与AI对话开关`" @click="navigate('ai')">{{ chatModeLabel }}</button>
       </div>
       <div class="sc-toolbar-right">
-        <button type="button" title="历史记录" aria-label="查看聊天历史" @click="navigate('archives')"><Clock3 :size="16" /><span class="sc-tool-label">历史记录</span></button>
-        <button v-if="!props.compact" type="button" title="独立窗口" aria-label="打开独立聊天窗口" @click="openIndependentWindow"><ExternalLink :size="16" /><span class="sc-tool-label">独立窗口</span></button>
+        <button type="button" title="陪伴角色" aria-label="切换陪伴角色" :disabled="composerDisabled" @click="openRoles"><UserRound :size="15" /><span class="sc-tool-label">{{ activeRole?.label || '角色' }}</span></button>
+        <button type="button" title="聊天背景" aria-label="设置聊天背景" :disabled="composerDisabled" @click="openAppearance"><Palette :size="15" /><span class="sc-tool-label">背景</span></button>
+        <button type="button" title="历史记录" aria-label="查看聊天历史" @click="navigate('archives')"><Clock3 :size="15" /><span class="sc-tool-label">历史记录</span></button>
+        <button v-if="!props.compact" type="button" title="独立窗口" aria-label="打开独立聊天窗口" @click="openIndependentWindow"><ExternalLink :size="15" /><span class="sc-tool-label">独立窗口</span></button>
       </div>
     </header>
 
@@ -485,11 +539,9 @@ onBeforeUnmount(() => {
     <div class="sc-conversation">
       <div v-if="backgroundDataUrl" class="sc-background" aria-hidden="true" />
       <div ref="messageList" class="sc-messages" role="log" aria-label="对话消息" :aria-busy="snapshotLoading">
-        <div v-if="props.desktopV4 && snapshotLoading && !snapshot" class="sc-state" role="status"><LoaderCircle :size="32" /><strong>正在读取对话…</strong><p>正在读取历史记录与最新对话</p></div>
-        <div v-else-if="props.desktopV4 && !snapshot && snapshotError" class="sc-state" role="status"><MessageCircle :size="32" /><strong>对话暂未读取</strong><p>{{ snapshotError }}</p><button type="button" class="sc-state-action" :disabled="snapshotLoading" @click="refresh()">重新读取</button></div>
-        <div v-else-if="props.desktopV4 && !snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-state"><MessageCircle :size="32" /><strong>想说什么都可以。</strong><p>和{{ snapshot?.pet_name ?? '桌宠' }}聊聊天、记一个提醒，或者安静待一会儿。</p></div>
-        <p v-else-if="snapshotLoading && !snapshot" class="sc-empty" role="status">正在读取对话…</p>
-        <p v-else-if="!snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-empty">还没有开始说话，写一句此刻想说的就好。</p>
+        <div v-if="snapshotLoading && !snapshot" class="sc-state" role="status"><LoaderCircle :size="32" /><strong>正在读取对话…</strong><p>正在读取历史记录与最新对话</p></div>
+        <div v-else-if="!snapshot && snapshotError" class="sc-state" role="status"><MessageCircle :size="32" /><strong>对话暂未读取</strong><p>{{ snapshotError }}</p><button type="button" class="sc-state-action" :disabled="snapshotLoading" @click="refresh()">重新读取</button></div>
+        <div v-else-if="!snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-state"><MessageCircle :size="32" /><strong>想说什么都可以。</strong><p>和{{ snapshot?.pet_name ?? '桌宠' }}聊聊天、记一个提醒，或者安静待一会儿。</p></div>
         <template v-for="(message, index) in snapshot?.messages" :key="message.id">
           <time v-if="index === 0 || dayOf(message.time) !== dayOf(snapshot?.messages[index - 1]?.time ?? '')" class="sc-date" :datetime="message.time">{{ formatDateStamp(message.time) }}</time>
           <article class="sc-message" :class="message.role === 'owner' ? 'sc-owner' : 'sc-pet'" :title="formatDate(message.time)">
@@ -498,6 +550,10 @@ onBeforeUnmount(() => {
             <div class="sc-message-content">
               <span v-if="message.role !== 'owner' && replySourceLabel(message.source)" class="sc-reply-source">{{ replySourceLabel(message.source) }}</span>
               <p class="sc-bubble">{{ message.content }}</p>
+              <div class="sc-message-actions">
+                <button type="button" :title="copiedMessageId === message.id ? '已复制' : '复制内容'" @click="copyMessage(message.id, message.content)"><Check v-if="copiedMessageId === message.id" :size="12" /><Copy v-else :size="12" /><span>{{ copiedMessageId === message.id ? '已复制' : '复制' }}</span></button>
+                <button v-if="message.role !== 'owner'" type="button" title="重新生成回复" :disabled="composerDisabled" @click="retryFromMessage(index)"><RotateCcw :size="12" /><span>重试</span></button>
+              </div>
               <div v-if="draft?.receipts[message.id]" class="sc-receipt">
                 <div><span class="sc-receipt-title"><CheckCircle2 :size="14" />{{ props.desktopV4 ? '提醒已保存' : '已添加提醒' }}</span><span class="sc-muted sc-receipt-meta">{{ formatDate(draft.receipts[message.id]!.due_at) }} · {{ draft.receipts[message.id]!.title }}</span></div>
                 <button type="button" aria-label="前往提醒管理" title="前往提醒管理" @click="navigate('reminders')">查看</button>
@@ -508,28 +564,28 @@ onBeforeUnmount(() => {
             </div>
           </article>
         </template>
-        <div v-if="loading && props.desktopV4" class="sc-pending" role="status"><div class="sc-avatar"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><SpritePlayer v-else-if="portraitManifest" :manifest="portraitManifest" action-id="idle" :scale="28 / Math.max(portraitManifest.cell_width, portraitManifest.cell_height)" :loop="true" /><MessageCircle v-else :size="16" aria-hidden="true" /></div><span>{{ snapshot?.pet_name ?? '桌宠' }}正在回复，内容已保留…</span></div>
-        <p v-else-if="loading" class="sc-pending" role="status"><LoaderCircle :size="15" />正在回复，内容已保留…</p>
-        <div v-if="props.desktopV4 && (error || draft?.feedback || (snapshotError && snapshot))" class="sc-feedback" :class="{ 'sc-feedback-local': draft?.fallback }" role="status">
+        <article v-if="loading && streamingText" class="sc-message sc-pet sc-streaming" aria-live="polite">
+          <div class="sc-avatar" :title="snapshot?.pet_name"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><SpritePlayer v-else-if="portraitManifest" :manifest="portraitManifest" action-id="idle" :scale="28 / Math.max(portraitManifest.cell_width, portraitManifest.cell_height)" :loop="true" /><MessageCircle v-else :size="16" aria-hidden="true" /></div>
+          <div class="sc-message-content">
+            <span class="sc-reply-source">正在生成…</span>
+            <p class="sc-bubble">{{ streamingText }}<span class="sc-stream-cursor" aria-hidden="true" /></p>
+          </div>
+        </article>
+        <div v-else-if="loading" class="sc-pending" role="status"><div class="sc-avatar"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><SpritePlayer v-else-if="portraitManifest" :manifest="portraitManifest" action-id="idle" :scale="28 / Math.max(portraitManifest.cell_width, portraitManifest.cell_height)" :loop="true" /><MessageCircle v-else :size="16" aria-hidden="true" /></div><span>{{ snapshot?.pet_name ?? '桌宠' }}正在思考回复…</span></div>
+        <div v-if="error || draft?.feedback || (snapshotError && snapshot)" class="sc-feedback" :class="{ 'sc-feedback-local': draft?.fallback }" role="status">
           <span>{{ snapshotError || error || draft?.feedback }}</span>
           <div class="sc-feedback-actions"><button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh()"><RefreshCw :size="14" />重新读取</button><button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button><button v-if="draft?.fallback" type="button" @click="navigate('ai')">智能对话设置</button></div>
         </div>
       </div>
     </div>
-
-    <div v-if="!props.desktopV4 && (snapshotError || error || draft?.feedback)" class="sc-feedback" role="status">
-      <span>{{ snapshotError || error || draft?.feedback }}</span>
-      <button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh()"><RefreshCw :size="14" />重新读取</button>
-      <button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button>
-      <button v-if="draft?.fallback" type="button" @click="navigate('ai')">智能对话</button>
-    </div>
     </div>
     <form class="sc-composer-section" @submit.prevent="send()">
       <div class="sc-composer-card">
-        <div class="sc-input-row"><textarea ref="composer" v-model="text" rows="2" maxlength="4000" :placeholder="props.desktopV4 ? '说点什么…' : `和${snapshot?.pet_name ?? '桌宠'}说一句…`" aria-label="聊天内容" :disabled="composerDisabled" @input="resizeComposer" @keydown="handleComposerKey" /></div>
+        <div class="sc-input-row"><textarea ref="composer" v-model="text" rows="2" maxlength="4000" placeholder="说点什么…" aria-label="聊天内容" :disabled="composerDisabled" @input="resizeComposer" @keydown="handleComposerKey" /></div>
         <div class="sc-composer-footer">
-          <div class="sc-composer-tools"><button class="sc-reminder-tool" type="button" title="填写提醒内容" aria-label="填写提醒内容" :disabled="composerDisabled" @click="insertReminder"><Clock3 v-if="props.desktopV4" :size="16" /><AlarmClock v-else :size="18" /></button><span class="sc-shortcut">{{ props.desktopV4 ? '按回车发送 · 换行请按上档键 + 回车' : '回车发送 · Shift + Enter换行' }}</span></div>
-          <button class="sc-send" type="submit" :disabled="composerDisabled || !text.trim()"><span>{{ loading ? '回复中' : '发送' }}</span><Send :size="14" /></button>
+          <div class="sc-composer-tools"><button class="sc-reminder-tool" type="button" title="填写提醒内容" aria-label="填写提醒内容" :disabled="composerDisabled" @click="insertReminder"><Clock3 :size="16" /></button><span class="sc-shortcut">Enter 发送 · Shift+Enter 换行</span></div>
+          <button v-if="loading && activeStreamId" class="sc-stop" type="button" @click="stopGenerating"><Square :size="13" /><span>停止生成</span></button>
+          <button v-else class="sc-send" type="submit" :disabled="composerDisabled || !text.trim()"><span>{{ loading ? '回复中' : '发送' }}</span><Send :size="14" /></button>
         </div>
       </div>
     </form>
@@ -594,6 +650,13 @@ onBeforeUnmount(() => {
 .sc-shortcut { color: var(--s-muted, #60646c); font-size: 12px; white-space: nowrap; }
 .stitch-chat .sc-send { height: 36px; padding: 0 14px; border-radius: 6px; background: var(--s-send, #3565d8); color: var(--s-send-text, #fff); font-size: 14px; font-weight: 500; gap: 6px; flex-shrink: 0; }
 .stitch-chat .sc-send:hover:not(:disabled) { background: var(--s-send-hover, #2954b8); color: var(--s-send-text, #fff); }
+.stitch-chat .sc-stop { height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--dn-danger, #c43d3d); color: var(--dn-danger, #c43d3d); background: transparent; font-size: 13px; font-weight: 500; gap: 6px; flex-shrink: 0; }
+.stitch-chat .sc-stop:hover { background: color-mix(in srgb, var(--dn-danger, #c43d3d) 10%, transparent); color: var(--dn-danger, #c43d3d); }
+.sc-message-actions { display: inline-flex; gap: 4px; opacity: 0; transition: opacity 140ms ease; }
+.sc-message:hover .sc-message-actions, .sc-message:focus-within .sc-message-actions { opacity: 1; }
+.stitch-chat .sc-message-actions button { padding: 2px 6px; font-size: 11px; color: var(--s-muted, #60646c); border-radius: 4px; }
+.sc-stream-cursor { display: inline-block; width: 6px; height: 14px; margin-left: 3px; vertical-align: -2px; background: var(--s-accent, #536b78); border-radius: 1px; animation: sc-blink 900ms steps(2) infinite; }
+@keyframes sc-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 .sc-alert { color: var(--s-text, #202126); border-left: 2px solid var(--s-accent, #3565d8); padding-left: 10px; }
 @container (min-width: 760px) {
   .sc-toolbar { padding: 0 24px; }

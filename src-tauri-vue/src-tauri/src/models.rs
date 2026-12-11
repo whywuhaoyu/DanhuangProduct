@@ -450,6 +450,8 @@ pub struct TodoSummary {
     pub status: String,
     pub pinned: bool,
     pub important_interval_minutes: u64,
+    #[serde(default)]
+    pub remind_once: bool,
     pub snooze_until: String,
     pub created_at: String,
     pub updated_at: String,
@@ -469,6 +471,8 @@ pub struct TodoInput {
     pub repeat: Option<String>,
     pub important_interval_minutes: Option<u64>,
     #[serde(default)]
+    pub remind_once: Option<bool>,
+    #[serde(default)]
     pub source_request_id: Option<String>,
 }
 
@@ -482,6 +486,8 @@ pub struct TodoUpdateInput {
     pub due_at: Option<String>,
     pub repeat: Option<String>,
     pub important_interval_minutes: Option<u64>,
+    #[serde(default)]
+    pub remind_once: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]

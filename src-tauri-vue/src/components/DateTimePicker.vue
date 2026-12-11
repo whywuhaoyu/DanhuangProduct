@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, X } from "@lucide/vue";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock3, X } from "@lucide/vue";
 
-const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean; variant?: "default" | "stitch"; dateOnly?: boolean; label?: string }>(), {
+const props = withDefaults(defineProps<{ modelValue?: string; disabled?: boolean; dateOnly?: boolean; label?: string }>(), {
   modelValue: "",
   disabled: false,
-  variant: "default",
   dateOnly: false,
   label: "",
 });
+const timePresets = ["09:00", "14:00", "18:00", "21:00"];
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 const weekNames = ["日", "一", "二", "三", "四", "五", "六"];
@@ -170,6 +170,15 @@ function handleDayKey(event: KeyboardEvent, date: Date) {
   void focusDay();
 }
 
+function quickTime(preset: string) {
+  const [h, m] = preset.split(":");
+  if (!h || !m) return;
+  hours.value = h;
+  minutes.value = m;
+  clearing.value = false;
+  error.value = "";
+}
+
 function quickSelect(kind: "today" | "tomorrow" | "hour") {
   const now = new Date();
   const date = kind === "hour" ? new Date(now.getTime() + 60 * 60 * 1000)
@@ -274,9 +283,15 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
       </header>
       <div class="date-time-picker-body">
         <div class="date-time-picker-month">
-          <button class="date-time-picker-icon" type="button" aria-label="上个月" :disabled="previousMonthDisabled" @click="changeMonth(-1)"><ChevronLeft :size="17" /></button>
+          <div class="date-time-picker-month-nav">
+            <button class="date-time-picker-icon" type="button" aria-label="上一年" :disabled="viewYear <= 1" @click="changeMonth(-12)"><ChevronsLeft :size="16" /></button>
+            <button class="date-time-picker-icon" type="button" aria-label="上个月" :disabled="previousMonthDisabled" @click="changeMonth(-1)"><ChevronLeft :size="16" /></button>
+          </div>
           <strong aria-live="polite">{{ monthLabel }}</strong>
-          <button class="date-time-picker-icon" type="button" aria-label="下个月" :disabled="nextMonthDisabled" @click="changeMonth(1)"><ChevronRight :size="17" /></button>
+          <div class="date-time-picker-month-nav">
+            <button class="date-time-picker-icon" type="button" aria-label="下个月" :disabled="nextMonthDisabled" @click="changeMonth(1)"><ChevronRight :size="16" /></button>
+            <button class="date-time-picker-icon" type="button" aria-label="下一年" :disabled="viewYear >= 9999" @click="changeMonth(12)"><ChevronsRight :size="16" /></button>
+          </div>
         </div>
         <table class="date-time-picker-calendar" role="grid" :aria-label="`${monthLabel}日历`">
           <thead><tr><th v-for="day in weekdays" :key="day" scope="col" :aria-label="`星期${day}`">{{ day }}</th></tr></thead>
@@ -311,6 +326,9 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
             <label><span>分钟</span><input ref="minuteInput" v-model="minutes" class="date-time-picker-minute" type="text" inputmode="numeric" autocomplete="off" maxlength="2" aria-label="分钟，0到59" :disabled="clearing" :aria-invalid="Boolean(error) && !validNumber(minutes, 59)" @input="error = ''" @blur="normalizeTime('minutes')" /></label>
           </div>
         </div>
+        <div v-if="!dateOnly" class="date-time-picker-presets" aria-label="常用时间">
+          <button v-for="preset in timePresets" :key="preset" type="button" :class="{ active: !clearing && `${hours}:${minutes}` === preset }" @click="quickTime(preset)">{{ preset }}</button>
+        </div>
         <p class="date-time-picker-selection" aria-live="polite">{{ clearing ? (dateOnly ? '确认后将不限制此日期。' : '确认后将不设置提醒时间。') : dateOnly ? dateLabel(selectedDate) : `${dateLabel(selectedDate)} ${hours}:${minutes}` }}</p>
         <p v-if="error" class="date-time-picker-error" role="alert">{{ error }}</p>
       </div>
@@ -335,13 +353,14 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
 .date-time-picker-dialog { width: min(340px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; color: var(--text); background: var(--surface); font: inherit; box-shadow: 0 4px 16px rgb(0 0 0 / .08); }
 .date-time-picker-dialog[open] { display: flex; flex-direction: column; }
 .date-time-picker-dialog::backdrop { background: rgb(20 25 23 / .28); }
-.date-time-picker-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
-.date-time-picker-header h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 30px; }
-.date-time-picker-header p { margin: 3px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.date-time-picker-header { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
+.date-time-picker-header h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
+.date-time-picker-header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 18px; }
 .date-time-picker-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px 12px; scrollbar-width: thin; }
 .date-time-picker-month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+.date-time-picker-month-nav { display: inline-flex; align-items: center; gap: 2px; }
 .date-time-picker-month strong { font-size: 14px; font-weight: 600; }
-.date-time-picker-icon { display: grid; flex-shrink: 0; width: 38px; height: 38px; place-items: center; padding: 0; border: 0; border-radius: 10px; color: var(--muted); background: transparent; cursor: pointer; }
+.date-time-picker-icon { display: grid; flex-shrink: 0; width: 32px; height: 32px; place-items: center; padding: 0; border: 0; border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; }
 .date-time-picker-icon:hover:not(:disabled) { background: var(--surface-soft); color: var(--text); }
 .date-time-picker-calendar { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
 .date-time-picker-calendar th { height: 23px; padding: 0; color: var(--muted); font-size: 14px; font-weight: 500; text-align: center; }
@@ -351,9 +370,12 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
 .date-time-picker-day:hover:not(:disabled) { background: var(--surface-soft); border-color: var(--border); }
 .date-time-picker-day.is-today { border-color: var(--primary); }
 .date-time-picker-day.is-selected, .date-time-picker-day.is-selected:hover { color: var(--surface); border-color: var(--primary); background: var(--primary); font-weight: 700; }
-.date-time-picker-shortcuts { display: flex; gap: 6px; margin: 9px 0 12px; }
-.date-time-picker-shortcuts button { display: inline-flex; height: 38px; min-height: 38px; align-items: center; justify-content: center; gap: 4px; padding: 0 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; cursor: pointer; }
+.date-time-picker-shortcuts { display: flex; gap: 6px; margin: 9px 0 10px; }
+.date-time-picker-shortcuts button { display: inline-flex; height: 34px; min-height: 34px; align-items: center; justify-content: center; gap: 4px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
 .date-time-picker-shortcuts button:hover { border-color: var(--primary); color: var(--primary); }
+.date-time-picker-presets { display: flex; gap: 6px; margin-top: 8px; }
+.date-time-picker-presets button { flex: 1; height: 30px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.date-time-picker-presets button:hover, .date-time-picker-presets button.active { border-color: var(--primary); color: var(--primary); font-weight: 600; }
 .date-time-picker-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 11px; border-top: 1px solid var(--border); }
 .date-time-picker-time > span { display: flex; align-items: center; gap: 5px; font-size: 14px; }
 .date-time-picker-time small { color: var(--muted); font-size: 14px; }
@@ -363,8 +385,8 @@ onBeforeUnmount(() => { dialog.value?.close(); previousFocus = null; });
 .date-time-picker-time-inputs b { color: var(--muted); font-weight: 500; }
 .date-time-picker-selection { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .date-time-picker-error { margin: 8px 0 0; color: var(--danger); font-size: 14px; line-height: 1.6; }
-.date-time-picker-footer { display: flex; flex-shrink: 0; align-items: center; gap: 7px; padding: 11px 14px; border-top: 1px solid var(--border); background: var(--surface); }
-.date-time-picker-footer button { display: inline-flex; height: 38px; min-height: 38px; align-items: center; justify-content: center; gap: 5px; padding: 0 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; line-height: 22px; cursor: pointer; }
+.date-time-picker-footer { display: flex; flex-shrink: 0; align-items: center; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--surface); }
+.date-time-picker-footer button { display: inline-flex; height: 36px; min-height: 36px; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
 .date-time-picker-footer .date-time-picker-clear { margin-right: auto; padding-left: 0; padding-right: 0; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; }
 .date-time-picker-footer .date-time-picker-confirm { border-color: var(--primary); background: var(--primary); color: var(--surface); }
 .date-time-picker-footer .date-time-picker-confirm:hover { border-color: var(--primary-hover); background: var(--primary-hover); }

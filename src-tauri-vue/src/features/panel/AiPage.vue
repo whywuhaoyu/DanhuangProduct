@@ -55,8 +55,28 @@ const confirmClearImageKey = ref(false);
 const confirmDefaults = ref<"text" | "image" | null>(null);
 const tools = ref<AiToolsStatus | null>(null);
 const aiDialogueEnabled = ref<boolean | null>(null);
+const togglingAiDialogue = ref(false);
 const autoTalk = ref(false);
 const fallback = ref(true);
+
+async function toggleAiDialogue(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  if (togglingAiDialogue.value) return;
+  togglingAiDialogue.value = true;
+  const previous = aiDialogueEnabled.value;
+  aiDialogueEnabled.value = checked;
+  try {
+    await runtimeApi.updateSettings({ ai_enabled: checked });
+    messageKind.value = "success";
+    message.value = checked ? "已开启 AI 对话，现在可以和桌宠聊天了。" : "已关闭 AI 对话，将仅使用内置陪伴。";
+    emit("changed");
+  } catch (reason) {
+    aiDialogueEnabled.value = previous;
+    reportError(reason, "AI 对话开关没有保存，请重试。");
+  } finally {
+    togglingAiDialogue.value = false;
+  }
+}
 const quota = ref<QuotaResult | null>(null);
 const probe = ref<ModelProbeResult | null>(null);
 const roleOpen = ref(false);
@@ -705,13 +725,22 @@ onBeforeUnmount(() => { disposed = true; window.clearTimeout(autoTimer); unliste
       <template v-for="section in orderedSections" :key="section">
       <section v-if="section === 'text' && (continuous || tab === 'text')" :id="continuous ? 'settings-ai-text' : undefined" class="ai-center-panel ai-text-section" :role="continuous ? 'region' : 'tabpanel'" aria-label="对话与提示词">
         <header v-if="continuous" class="ai-page-section-heading"><div><h2>文字模型</h2><p>配置聊天与提示词服务。普通字段自动保存，密钥需要单独确认。</p></div></header>
+        <section class="ai-center-section ai-master-toggle" aria-label="AI 总开关">
+          <label class="switch-row">
+            <span>
+              <strong>允许 AI 对话与提示词规划</strong>
+              <small>{{ aiDialogueEnabled ? '已开启，聊天与宠灵工坊将调用当前文本服务（本机或在线）。' : '当前已关闭；聊天仅使用内置离线陪伴。' }}</small>
+            </span>
+            <input :checked="Boolean(aiDialogueEnabled)" :disabled="togglingAiDialogue || aiDialogueEnabled === null" type="checkbox" role="switch" @change="toggleAiDialogue" />
+          </label>
+        </section>
         <p v-if="loading" class="s-state" role="status">正在读取文本服务配置…</p>
         <div v-else-if="providers.length" class="ai-center-text-layout">
           <section class="ai-provider-picker" aria-label="文本服务选择">
             <div v-if="onboarding" class="ai-cloud-guide">
               <h3>用自己的密钥制作</h3>
-              <p>先保存通义千问密钥并设为当前，接着配置魔搭的文生图和参考图编辑模型。在各项保存后分别验证。</p>
-              <div class="ai-cloud-actions"><button class="s-button" type="button" :disabled="busy || !providers.some(provider => provider.id === 'qwen')" @click="selectProvider('qwen')">编辑通义千问</button><button class="s-button" type="button" :disabled="busy" @click="requestSection('image')">前往图像设置</button></div>
+              <p>选择并保存任意文字服务（如 DeepSeek、通义千问、OpenAI 或本机 Ollama）并设为当前，接着配置图像生成服务即可开始制作。</p>
+              <div class="ai-cloud-actions"><button class="s-button" type="button" :disabled="busy" @click="requestSection('image')">前往图像设置</button></div>
             </div>
             <div class="ai-provider-picker-heading"><div><h3>正在编辑的服务</h3><p v-if="!continuous" class="ai-help">保存备用服务不会切换当前使用的服务。</p></div><div v-if="!continuous" class="ai-provider-current"><span>当前使用</span><strong>{{ currentText?.display_name || '未选择服务' }}</strong><small>{{ currentText?.model || '模型未填写' }}</small></div></div>
             <AppSelect variant="stitch" :model-value="selectedId" :options="providers.map(provider => ({ id: provider.id, label: provider.display_name + ' · ' + statusLabel(provider) }))" label="服务提供方" :disabled="busy" @update:model-value="selectProvider" />
@@ -731,16 +760,16 @@ onBeforeUnmount(() => { disposed = true; window.clearTimeout(autoTimer); unliste
               <p class="ai-help">获取模型只读取目录，不会自动选择、保存或切换模型。</p>
               <div v-if="continuous" class="ai-section-actions"><div class="ai-section-secondary"><button class="s-button quiet" type="button" :disabled="busy || autoSaving || !!autoError || textDirty || !baseline" @click="confirmDefaults = 'text'">恢复服务默认</button><button v-if="textDirty && (autoError || secretTextDirty)" class="s-button" type="button" :disabled="busy || autoSaving" @click="restoreText">{{ credentialConflict === 'text' ? '放弃修改并重新读取' : '还原修改' }}</button></div><button class="s-button primary" type="button" :disabled="busy || loading || autoSaving || !!autoError || !!credentialConflict || !canActivate || (selectedProvider?.active && !secretTextDirty)" @click="saveText(true)">设为当前</button></div>
             </section>
-            <section class="ai-center-section ai-cloud-checks" aria-label="云端文字能力验证">
+            <section class="ai-center-section ai-cloud-checks" aria-label="文字能力验证">
               <div class="ai-cloud-check">
-                <div><h3>文字规划</h3><p class="ai-help">使用已保存的当前通义千问配置，检查返回的制作计划能否被软件读取。</p></div>
+                <div><h3>文字规划验证</h3><p class="ai-help">使用已保存的当前文字服务（{{ currentText?.display_name || '未选择' }}），检查返回的制作计划能否被宠灵工坊读取。</p></div>
                 <button class="s-button" type="button" :disabled="!probeAvailable('text_plan')" @click="requestCloudProbe('text_plan')">验证文字规划</button>
                 <p class="ai-cloud-result" :class="{ 'is-error': cloudProbeResults.text_plan?.success === false }" aria-live="polite">{{ cloudProbeText("text_plan") }}</p>
               </div>
             </section>
             <div v-if="continuous" class="ai-chat-entry">
-              <div><strong>{{ toolsError ? 'AI 对话状态暂不可用' : aiDialogueEnabled === null ? '正在读取 AI 对话状态…' : aiDialogueEnabled ? 'AI 对话已开启' : 'AI 对话当前关闭' }}</strong><p class="ai-help">{{ toolsError ? '请重新读取状态，或到对话设置中核对开关。' : aiDialogueEnabled === null ? '正在核对本机保存的对话开关。' : aiDialogueEnabled ? '聊天将调用当前使用的文本服务。' : '本机和在线 AI 对话共用此开关；连接成功或设为当前不会自动开启。' }}</p></div>
-              <div class="ai-chat-actions"><button v-if="toolsError" class="s-button" type="button" :disabled="busy || autoSaving || toolsLoading" @click="loadTools">重新读取状态</button><button class="s-button quiet" type="button" :disabled="busy || autoSaving || toolsLoading" @click="emit('usageSettingsRequested')">对话设置</button><button class="s-button" type="button" :disabled="busy || autoSaving || toolsLoading || toolsError || !aiDialogueEnabled" @click="emit('chatRequested')">打开聊天</button></div>
+              <div><strong>{{ toolsError ? 'AI 状态暂不可用' : aiDialogueEnabled ? '准备就绪，可以开始聊天' : 'AI 对话当前关闭' }}</strong><p class="ai-help">{{ toolsError ? '请重新读取状态。' : aiDialogueEnabled ? `当前文本服务：${currentText?.display_name || '未选择'} · ${currentText?.model || '未选模型'}` : '可在上方一键开启「允许 AI 对话」。' }}</p></div>
+              <div class="ai-chat-actions"><button v-if="toolsError" class="s-button" type="button" :disabled="busy || autoSaving || toolsLoading" @click="loadTools">重新读取状态</button><button class="s-button" type="button" :disabled="busy || autoSaving || toolsLoading || toolsError || !aiDialogueEnabled" @click="emit('chatRequested')">打开聊天</button></div>
             </div>
             <section v-if="selectedId === 'ollama'" class="ollama-setup" :aria-labelledby="fieldId('ollama-heading')">
               <header><div><h3 :id="fieldId('ollama-heading')">本机 Ollama 启用指引</h3><p>使用已安装的服务和模型，不会下载模型或更改存放目录。</p></div><span class="ollama-status">{{ ollamaStatus ? (ollamaStatus.connected ? '上次检查：服务已响应' : '上次检查：尚未连接') : '未检查' }}</span></header>
@@ -773,8 +802,13 @@ onBeforeUnmount(() => { disposed = true; window.clearTimeout(autoTimer); unliste
         <p v-if="imageLoading" class="s-state" role="status">正在读取图像配置…</p><div v-else-if="!imageBaseline" class="s-state" role="alert"><strong>暂时无法读取图像配置，请重新读取后再编辑。</strong><button class="s-button" type="button" :disabled="busy" @click="refreshImage">重新读取图像配置</button></div>
         <fieldset class="ai-center-section" :disabled="busy || imageLoading || !imageBaseline">
           <header class="ai-center-section-head"><div><h3>图像生成方式</h3><p class="ai-help">选择本机服务或在线服务，用于后续制作素材。</p></div><span class="ai-help">{{ imageStatus?.local_connected && image.provider === 'local' ? '本机连接已检查' : '未提交生成任务' }}</span></header>
-          <div class="ai-image-mode"><button class="s-button" type="button" :class="{ primary: image.provider === 'local' }" :aria-pressed="image.provider === 'local'" @click="image.provider = 'local'; imageStatus = null">本机ComfyUI</button><button class="s-button" type="button" :class="{ primary: image.provider === 'modelscope' }" :aria-pressed="image.provider === 'modelscope'" @click="image.provider = 'modelscope'; imageStatus = null">魔搭图像服务</button></div>
-          <p class="ai-service-description">{{ image.provider === 'local' ? '请先启动 ComfyUI 并安装模型；生成使用本机算力。' : '在线制作可能消耗账户额度；发送范围会在制作前展示并确认。' }}</p>
+          <div class="ai-image-mode">
+            <button class="s-button" type="button" :class="{ primary: image.provider === 'local' }" :aria-pressed="image.provider === 'local'" @click="image.provider = 'local'; imageStatus = null">本机 ComfyUI</button>
+            <button class="s-button" type="button" :class="{ primary: image.provider === 'modelscope' }" :aria-pressed="image.provider === 'modelscope'" @click="image.provider = 'modelscope'; imageStatus = null">魔搭 ModelScope</button>
+            <button class="s-button" type="button" :class="{ primary: image.provider === 'openai_compatible' }" :aria-pressed="image.provider === 'openai_compatible'" @click="image.provider = 'openai_compatible'; imageStatus = null">OpenAI 兼容生图</button>
+            <button class="s-button" type="button" :class="{ primary: image.provider === 'gemini' }" :aria-pressed="image.provider === 'gemini'" @click="image.provider = 'gemini'; imageStatus = null">Google Gemini</button>
+          </div>
+          <p class="ai-service-description">{{ image.provider === 'local' ? '使用本机 ComfyUI 与已安装模型，支持自定义 Flux/SDXL 工作流 JSON。' : '使用云端图像 API，开始制作前会单次确认发送范围与服务方。' }}</p>
         </fieldset>
         <fieldset class="ai-center-section" :disabled="busy || imageLoading || !imageBaseline">
           <header class="ai-center-section-head"><div><h3>{{ image.provider === 'local' ? '本机连接与模型' : '访问凭据与模型' }}</h3><p class="ai-help">{{ image.provider === 'local' ? '检查连接后可选择已安装模型。' : '令牌保存在系统凭据库，模型权限和费用请向官方核实。' }}</p></div><button class="s-button" type="button" @click="checkImage"><PlugZap :size="16" />{{ image.provider === 'local' ? '检查本机连接' : '检查本机凭据状态' }}</button></header>

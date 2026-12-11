@@ -574,9 +574,8 @@ watch([saving, autoSavePending, dirty, message, messageIsError, saveFailed], () 
 
     <template v-else-if="mode === 'security'">
       <section class="content-section">
-        <header class="section-heading"><h2>AI 使用</h2><span>选择是否使用当前文本服务</span></header>
-        <label class="switch-row"><span><strong>允许 AI 对话</strong><small>聊天和已开启的 AI 记忆整理会调用当前文本服务，支持本机或在线服务</small></span><input v-model="draft.ai_enabled" type="checkbox" role="switch" /></label>
-        <label class="switch-row"><span><strong>AI 失败时使用本地陪伴</strong><small>使用内置规则回复，不会把失败请求重复发送给其他服务</small></span><input v-model="draft.ai_fallback_enabled" type="checkbox" role="switch" /></label>
+        <header class="section-heading"><h2>AI 使用与隐私</h2><span>总开关与 AI 模型设置页同步</span></header>
+        <label class="switch-row"><span><strong>允许 AI 对话</strong><small>聊天和 AI 记忆整理将调用当前文本服务；连接失败回退等细节在“AI 与模型”中调整</small></span><input v-model="draft.ai_enabled" type="checkbox" role="switch" /></label>
         <div v-if="notes?.length" class="security-facts"><p v-for="note in notes" :key="note"><Check :size="16" /><span>{{ note }}</span></p></div>
       </section>
       <DataManagementPanel class="content-section settings-backup-section" @busy-changed="dataBusy = $event" />
