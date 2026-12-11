@@ -42,6 +42,9 @@
 :root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .color-value { padding: 0 0 0 8px; }
 :root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .color-value > input { padding: 0; }
 :root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.number-field, .color-value) > button:focus-visible { background: var(--v4-hover); }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.app-select.is-editable, .number-field, .color-value) { overflow: hidden; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.number-field, .color-value) > button { margin-block: 0; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui .number-field > button:disabled { opacity: .35; }
 
 /* 整组禁用以输入状态为准，数值达到边界时不把整个步进器变灰。 */
 :root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :where(input:not([type]), input[type="text"], input[type="password"], input[type="url"], input[type="email"], input[type="search"], input[type="number"], textarea, .choice-trigger, .date-time-picker-trigger):disabled,
@@ -56,3 +59,6 @@
 :root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .date-time-picker-dialog .date-time-picker-time-inputs input { width: 44px; padding: 0 3px; text-align: center; font-variant-numeric: tabular-nums; }
 :root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui > button { min-height: 38px; font-size: 14px; line-height: 22px; font-weight: 400; color: var(--v4-text); }
 :root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui > button:is(:hover, :focus-visible, [aria-selected="true"]) { background: var(--v4-hover); outline: none; box-shadow: none; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui { padding: 4px; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui:popover-open { display: flex; flex-direction: column; gap: 2px; }
+:root[data-window]:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui > button { flex-shrink: 0; border-radius: 6px; }

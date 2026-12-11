@@ -1,0 +1,24 @@
+/* 仅改变主窗口呈现，陪伴、提醒与聊天数据仍使用原有逻辑。 */
+.desktop-v4.is-minimal .v4-titlebar { gap: 12px; }
+.desktop-v4.is-minimal .v4-brand:hover { background: transparent; }
+.desktop-v4.is-minimal .minimal-pet-name { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.desktop-v4.is-minimal .stitch-title-tools { flex: none; }
+.desktop-v4.is-minimal .minimal-return { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 12px; border: 1px solid var(--v4-line); border-radius: 10px; color: var(--v4-text); background: var(--v4-control); white-space: nowrap; }
+.desktop-v4.is-minimal .minimal-return:hover:not(:disabled) { background: var(--v4-hover); }
+.desktop-v4.is-minimal .stitch-workspace { align-items: stretch; }
+.desktop-v4.is-minimal .stitch-chat.is-minimal-chat { width: 100%; max-width: 720px; margin-inline: auto; }
+.desktop-v4.is-minimal .is-minimal-chat .sc-toolbar, .desktop-v4.is-minimal .is-minimal-chat .sc-reminder-tool { display: none; }
+.desktop-v4.is-minimal .is-minimal-chat .sc-messages { min-height: 0; }
+.desktop-v4.is-minimal .is-minimal-chat .sc-composer-section { flex: none; }
+.minimal-mode-feedback { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--v4-surface); color: var(--v4-text); }
+.minimal-mode-feedback button { min-height: 38px; padding: 0 12px; border: 1px solid var(--v4-line); border-radius: 10px; color: var(--v4-text); background: var(--v4-control); }
+@media (max-width: 680px) {
+  .desktop-v4.is-minimal .v4-titlebar { padding-inline: 8px; }
+  .desktop-v4.is-minimal .minimal-pet-name { max-width: 100px; }
+  .desktop-v4.is-minimal .is-minimal-chat .sc-composer-section { padding: 8px 12px 12px; }
+}
+@media (max-width: 440px) {
+  .desktop-v4.is-minimal .minimal-pet-name { max-width: 64px; }
+  .desktop-v4.is-minimal .minimal-return { padding-inline: 8px; }
+  .desktop-v4.is-minimal .stitch-system-buttons button:nth-child(2) { display: none; }
+}

@@ -1,5 +1,6 @@
 .sc-role-dialog .modal-dialog { width: min(520px, 100%); }
-.sc-appearance-dialog .modal-dialog { width: min(440px, 100%); }
+:root[data-window] .sc-appearance-dialog.modal-backdrop { top: 0; padding: 16px; }
+.sc-appearance-dialog .modal-dialog { width: min(560px, 100%); max-height: calc(100dvh - 32px); }
 .sc-settings-content { display: flex; flex-direction: column; gap: 24px; color: var(--s-text); font-size: 14px; line-height: 1.5; }
 .sc-role-options { display: grid; gap: 8px; }
 .sc-role-options button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 64px; padding: 12px 16px; text-align: left; color: var(--s-text); background: var(--s-surface); border: 1px solid var(--s-line); border-radius: 6px; transition: border-color 100ms, background-color 100ms; }
@@ -12,14 +13,36 @@
 .sc-role-boundary { padding-top: 16px; border-top: 1px solid var(--s-line); }
 .sc-settings-dialog .modal-dialog-footer { justify-content: space-between; }
 .sc-settings-note { flex: 1; }
-.sc-appearance-preview { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 120px; overflow: hidden; padding: 12px 16px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-hover); }
-.sc-appearance-image { position: absolute; z-index: -1; inset: 0; background-position: center; background-size: cover; }
-.sc-preview-caption { align-self: flex-end; font-size: 12px; color: var(--s-muted); background: var(--s-surface); }
+.sc-preview-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.sc-preview-heading strong { color: var(--s-text); font-size: 14px; font-weight: 600; }
+.sc-preview-heading span { color: var(--s-muted); font-size: 12px; }
+.sc-appearance-preview { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 16px; min-height: 150px; overflow: hidden; padding: 20px 16px; border: 1px solid var(--ui-container-line, var(--s-line)); border-radius: 10px; background: var(--s-hover); }
+.sc-appearance-image { position: absolute; z-index: -1; inset: 0; background-position: center; background-size: contain; background-repeat: no-repeat; }
 .sc-preview-message { padding: 6px 10px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-pet-bubble); }
 .sc-preview-message.owner { align-self: flex-end; background: var(--s-owner-bubble); }
+:root[data-window][data-panel-corner="custom"] .sc-settings-dialog.sc-appearance-dialog :is(.sc-appearance-preview, .sc-preview-message) { border-radius: var(--panel-corner); }
 .sc-background-opacity { display: flex; flex-direction: column; gap: 8px; }
 .sc-background-opacity > span { display: flex; justify-content: space-between; gap: 16px; }
 .sc-background-opacity output { font-variant-numeric: tabular-nums; color: var(--s-muted); }
 .sc-background-opacity input { width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--s-accent); }
 .sc-background-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sc-background-actions button[aria-pressed="true"] { color: var(--v4-primary, var(--s-accent)); border-color: var(--v4-primary, var(--s-accent)); background: var(--v4-surface, var(--s-hover)); }
+.sc-background-tabs { display: flex; gap: 4px; }
+.sc-background-tabs button { flex: 1; height: 38px; border: 1px solid var(--s-line); border-radius: 10px; color: var(--s-muted); background: var(--s-hover); font-size: 14px; line-height: 22px; }
+.sc-background-tabs button[aria-pressed="true"] { color: var(--s-text); border-color: var(--s-text); background: var(--s-surface); }
+.sc-background-candidates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sc-background-candidates button { position: relative; min-height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-surface); color: var(--s-text); font-size: 14px; line-height: 22px; }
+.sc-background-candidates img { width: 100%; height: 72px; object-fit: contain; border-radius: 6px; }
+.sc-background-candidates button[aria-pressed="true"] { border-color: var(--s-text); box-shadow: 0 0 0 1px var(--s-text); }
+.sc-background-candidates button > svg { position: absolute; top: 8px; right: 8px; background: var(--s-surface); border-radius: 50%; }
+.sc-background-candidates button:disabled { opacity: .45; cursor: default; }
+.sc-appearance-dialog .sc-settings-content { gap: 16px; }
+.sc-appearance-dialog .modal-dialog-footer { flex-wrap: nowrap; gap: 8px; }
+.sc-appearance-dialog .modal-dialog-footer .button { flex: none; }
+.sc-appearance-dialog button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
+:root[data-window] .sc-appearance-dialog button { font-size: 14px; line-height: 22px; }
 @media (prefers-reduced-motion: reduce) { .sc-role-options button { transition: none; } }
+.sc-exit-draft { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--s-line, #d9d9d9); }
+.sc-exit-draft p { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.sc-exit-draft p span { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow-y: auto; }
+.sc-exit-draft .button { align-self: flex-start; }

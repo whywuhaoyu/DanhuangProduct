@@ -62,6 +62,10 @@
   font-weight: 600;
 }
 .stitch-chat.is-desktop-v4 .sc-toolbar-right { gap: 4px; }
+.stitch-chat .sc-toolbar-left { flex-wrap: wrap; gap: 4px 12px; }
+.stitch-chat .sc-toolbar-left .sc-mode-status { min-height: 24px; height: auto; width: auto; padding: 0; border: 0; background: transparent; color: var(--v4-muted); font-size: 12px; line-height: 20px; font-weight: 400; white-space: normal; text-align: left; }
+.stitch-chat .sc-reply-source { display: block; margin: 0 0 4px; color: var(--v4-muted); font-size: 11px; line-height: 16px; }
+.stitch-chat.is-desktop-v4 .sc-toolbar:has(.sc-mode-status) { height: auto; min-height: 48px; padding-top: 8px; padding-bottom: 8px; }
 .stitch-chat.is-desktop-v4 .sc-toolbar-right button,
 .stitch-chat.is-desktop-v4 .sc-reminder-tool {
   width: 36px;
@@ -259,22 +263,29 @@
   line-height: 22px;
 }
 .stitch-chat.is-desktop-v4 .sc-composer-section {
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.stitch-chat.is-desktop-v4 .sc-composer-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0;
-  padding: 10px 16px;
-  border-top: 1px solid var(--v4-line);
+  padding: 10px 14px;
+  border: 1px solid var(--v4-line);
+  border-radius: 12px;
   background: var(--v4-control);
   box-shadow: none;
 }
-.stitch-chat.is-desktop-v4 .sc-composer-card { display: contents; }
+.stitch-chat.is-desktop-v4 .sc-composer-card:focus-within { border-color: var(--v4-primary); }
 .stitch-chat.is-desktop-v4 .sc-input-row { margin: 0; }
 .stitch-chat.is-desktop-v4 textarea {
   display: block;
-  height: 44px;
-  min-height: 44px;
-  max-height: 100px;
+  height: 48px;
+  min-height: 48px;
+  max-height: 120px;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -286,7 +297,12 @@
 .stitch-chat.is-desktop-v4 textarea::placeholder { color: var(--v4-muted); }
 .stitch-chat.is-desktop-v4 textarea { caret-color: var(--v4-text); }
 .stitch-chat.is-desktop-v4 textarea:is(:focus, :focus-visible) { border: 0; outline: none; box-shadow: none; }
-.stitch-chat.is-desktop-v4 .sc-composer-footer { height: 38px; }
+.stitch-chat.is-desktop-v4 .sc-composer-footer {
+  height: auto;
+  min-height: 43px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--v4-line);
+}
 .stitch-chat.is-desktop-v4 .sc-composer-tools { gap: 4px; }
 .stitch-chat.is-desktop-v4 .sc-shortcut {
   color: var(--v4-muted);
@@ -339,6 +355,8 @@
 
 @media (max-width: 680px) {
   .stitch-chat.is-desktop-v4 { padding: 16px; }
+  .stitch-chat.is-desktop-v4 .sc-composer-section { padding: 10px 0 0; }
+  .stitch-chat.is-desktop-v4 .sc-composer-card { padding: 8px 10px; }
   .stitch-chat.is-desktop-v4 .sc-feedback-local { flex-wrap: wrap; }
 }
 @media (max-width: 640px) {

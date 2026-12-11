@@ -1,27 +1,27 @@
-/* 已确认的Stitch v4：普通窗口共享配色；布局只作用于三个样板及共享导航。 */
-@font-face { font-family: "Alibaba PuHuiTi"; src: url("/fonts/Alibaba-PuHuiTi-Medium.ttf") format("truetype"); font-weight: 400 600; font-display: swap; }
-@font-face { font-family: "Alibaba PuHuiTi"; src: url("/fonts/Alibaba-PuHuiTi-Bold.ttf") format("truetype"); font-weight: 700 900; font-display: swap; }
+/* 已确认的桌面统一设计 v4：普通窗口共享配色；内置 SIL OFL 开源字体子集与系统字体栈。 */
+@font-face { font-family: "Noto Sans SC"; src: url("/fonts/NotoSansSC-Regular.woff2") format("woff2"); font-weight: 400 600; font-display: swap; }
+@font-face { font-family: "Noto Sans SC"; src: url("/fonts/NotoSansSC-Bold.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
 @font-face { font-family: Montserrat; src: url("/fonts/Montserrat-Regular.otf") format("opentype"); font-weight: 400 600; font-display: swap; }
 @font-face { font-family: Montserrat; src: url("/fonts/Montserrat-Bold.otf") format("opentype"); font-weight: 700 900; font-display: swap; }
 :root {
-  --v4-page: #fff; --v4-surface: #e7e8ea; --v4-control: #fff; --v4-text: #191919;
-  --v4-muted: #65676b; --v4-line: #d9d9d9; --v4-hover: #dddfe2; --v4-primary: #111; --v4-on-primary: #fff;
+  --v4-page: #f5f7fa; --v4-surface: #edf1f5; --v4-control: #fff; --v4-text: #25313d;
+  --v4-muted: #5f6d7b; --v4-line: #d8e0e7; --v4-hover: #e8eef3; --v4-primary: #536b78; --v4-on-primary: #fff;
   --v4-focus: var(--v4-primary); --v4-control-height: 38px; --v4-control-radius: 10px; --v4-section-radius: 18px;
-  --v4-font: Montserrat, "Alibaba PuHuiTi", "Microsoft YaHei", sans-serif;
+  --v4-font: Montserrat, "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
 }
-:root[data-theme="dawn"] { --v4-page: #faf8f2; --v4-surface: #efebe1; --v4-control: #fffdf8; --v4-text: #302d27; --v4-muted: #6e685c; --v4-line: #d5cec0; --v4-hover: #e5dfd2; --v4-primary: #514735; --v4-on-primary: #fff; }
-:root[data-theme="garden"] { --v4-page: #f7faf7; --v4-surface: #e5ece6; --v4-control: #fcfffc; --v4-text: #253c2c; --v4-muted: #617367; --v4-line: #cbd9ce; --v4-hover: #d9e4dc; --v4-primary: #355e43; --v4-on-primary: #fff; }
-:root[data-theme="night"] { --v4-page: #1a1b1e; --v4-surface: #2a2d32; --v4-control: #33373d; --v4-text: #f1f2f4; --v4-muted: #b3b8c1; --v4-line: #555b65; --v4-hover: #373b42; --v4-primary: #e5e8ed; --v4-on-primary: #1a1b1e; }
-:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui {
+:root[data-theme="dawn"] { --v4-page: #f7f4ef; --v4-surface: #eee9e0; --v4-control: #fffdf9; --v4-text: #3a342d; --v4-muted: #70665b; --v4-line: #e0d8cc; --v4-hover: #ece5da; --v4-primary: #7a6653; --v4-on-primary: #fff; }
+:root[data-theme="garden"] { --v4-page: #f5f8f5; --v4-surface: #eaf0eb; --v4-control: #fefffe; --v4-text: #2b3a32; --v4-muted: #5d6f63; --v4-line: #d6e0d8; --v4-hover: #e3ece6; --v4-primary: #496d59; --v4-on-primary: #fff; }
+:root[data-theme="night"] { --v4-page: #181f27; --v4-surface: #222c36; --v4-control: #27323e; --v4-text: #e8edf2; --v4-muted: #aab8c5; --v4-line: #465566; --v4-hover: #344352; --v4-primary: #a8c0d1; --v4-on-primary: #1b2833; }
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"]) .stitch-ui {
   --s-text: var(--v4-text); --s-muted: var(--v4-muted); --s-line: var(--v4-line); --s-hairline: var(--v4-line);
   --s-accent: var(--v4-primary); --s-accent-hover: var(--v4-primary); --s-send: var(--v4-primary); --s-send-hover: var(--v4-primary); --s-send-text: var(--v4-on-primary);
   --s-composer: var(--v4-control); --s-surface: var(--v4-page); --s-pet-bubble: var(--v4-control); --s-owner-bubble: var(--v4-surface); --s-hover: var(--v4-hover);
   --on-primary: var(--v4-on-primary); --primary-soft: var(--v4-surface);
   font-family: var(--v4-font); letter-spacing: 0; font-size: 14px; line-height: 22px;
 }
-:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup.stitch-ui { border-color: var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); }
-:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .choice-popup button { min-height: 38px; font-size: 14px; line-height: 22px; }
-:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"]) .stitch-ui :is(.modal-dialog, .confirm-dialog) .button.primary { color: var(--v4-on-primary); }
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"]) .choice-popup.stitch-ui { border-color: var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); }
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"]) .choice-popup button { min-height: 38px; font-size: 14px; line-height: 22px; }
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"]) .stitch-ui :is(.modal-dialog, .confirm-dialog) .button.primary { color: var(--v4-on-primary); }
 .desktop-v4 { height: 100%; width: 100%; min-width: 0; background: var(--v4-page); color: var(--v4-text); }
 .desktop-v4 button, .desktop-v4 input, .desktop-v4 select, .desktop-v4 textarea { font: inherit; letter-spacing: 0; }
 .desktop-v4 button { cursor: pointer; box-shadow: none; }
@@ -29,8 +29,8 @@
 .desktop-v4 :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--v4-focus); outline-offset: 2px; }
 .desktop-v4 .v4-titlebar { height: 56px; flex: 0 0 56px; min-height: 56px; padding: 0 16px; border-bottom: 1px solid var(--v4-line); display: flex; justify-content: space-between; align-items: center; z-index: 100; overflow: visible; }
 .v4-titlebar .stitch-title-drag { flex: 0 1 auto; height: 38px; min-width: 0; display: flex; align-items: center; gap: 8px; }
-.v4-titlebar .v4-brand { height: 38px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 6px; border-radius: 10px; color: var(--v4-text); }
-.v4-brand span { font-size: 15px; font-weight: 700; line-height: 22px; }
+.stitch-titlebar .v4-brand { height: 38px; min-height: 38px; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 3px; border: 0; border-radius: 10px; color: var(--v4-text); background: transparent; }
+.stitch-titlebar .v4-brand:hover { background: var(--v4-hover); }
 .v4-brand svg { flex: none; }
 .v4-brand-divider { flex: none; width: 1px; height: 14px; background: var(--v4-line); margin: 0 2px; }
 .v4-titlebar .stitch-identity { height: 38px; padding: 0 6px; gap: 4px; border-radius: 10px; font-size: 14px; font-weight: 400; line-height: 22px; max-width: 172px; }
@@ -38,11 +38,13 @@
 .v4-titlebar .stitch-title-tools { gap: 4px; height: 36px; }
 .v4-titlebar .stitch-recover span { display: none; }
 .v4-titlebar .stitch-recover svg { flex: none; width: 16px; height: 16px; }
-.v4-titlebar :is(.stitch-recover, .stitch-more), .v4-titlebar .stitch-system-buttons button { width: 36px; height: 36px; min-height: 36px; padding: 0; margin: 0; border: 0; border-radius: 10px; color: var(--v4-text); background: transparent; }
+.stitch-titlebar .stitch-settings { width: 32px; height: 32px; margin: 0 2px; }
+.v4-titlebar :is(.stitch-recover, .stitch-more, .stitch-settings), .v4-titlebar .stitch-system-buttons button { width: 36px; height: 36px; min-height: 36px; padding: 0; margin: 0; border: 0; border-radius: 10px; color: var(--v4-text); background: transparent; }
 .v4-titlebar .stitch-system-buttons { position: relative; height: 36px; display: flex; gap: 4px; margin-left: 4px; padding-left: 9px; }
 .v4-titlebar .stitch-system-buttons::before { content: ""; position: absolute; left: 0; top: 10px; width: 1px; height: 16px; background: var(--v4-line); }
 .v4-titlebar .stitch-close:hover:not(:disabled) { color: #fff; background: #e81123; }
-.v4-titlebar .stitch-window-menu { top: 50px; right: 148px; width: 192px; z-index: 110; border-radius: 10px; background: var(--v4-control); padding: 6px; }
+.stitch-titlebar:not(.v4-titlebar) .stitch-window-menu { right: 160px; }
+.v4-titlebar .stitch-window-menu { top: 50px; right: 188px; width: 192px; z-index: 110; border-radius: 10px; background: var(--v4-control); padding: 6px; }
 .v4-titlebar .stitch-window-menu button { min-height: 38px; padding: 8px 12px; font-size: 14px; border-radius: 6px; }
 .v4-titlebar .stitch-window-error { top: 56px; z-index: 120; background: var(--v4-control); }
 .desktop-v4 .v4-nav { background: var(--v4-page); margin: 0; padding: 0; box-shadow: none; flex: none; border: 0; }
@@ -50,7 +52,7 @@
 .desktop-v4 .v4-nav button { position: relative; display: inline-flex; justify-content: center; align-items: center; gap: 8px; color: var(--v4-muted); font-size: 13px; font-weight: 400; line-height: 22px; padding: 0 10px; margin: 0; border: 0; box-shadow: none; white-space: nowrap; background: transparent; }
 .desktop-v4 .v4-nav svg { width: 16px; height: 16px; flex: none; }
 .desktop-v4 .v4-nav button:hover { background: var(--v4-hover); color: var(--v4-text); }
-.desktop-v4 .v4-nav button.active { color: var(--v4-text); font-weight: 600; }
+.desktop-v4 .v4-nav button.active { color: var(--v4-primary); font-weight: 600; background: transparent; }
 .desktop-v4 .v4-nav[data-position="top"] { height: 56px; display: flex; align-items: center; }
 .desktop-v4 .v4-nav[data-position="top"] button { height: 56px; min-height: 56px; border-radius: 0; padding: 0 12px; gap: 6px; }
 .desktop-v4 .v4-nav[data-position="top"] button.active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: var(--v4-primary); }
@@ -58,10 +60,11 @@
 .v4-body > .stitch-workspace { padding: 0; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .desktop-v4 .v4-nav[data-position="left"] { width: 184px; min-width: 184px; height: auto; align-self: stretch; display: flex; align-items: flex-start; justify-content: flex-start; border-right: 1px solid var(--v4-line); padding: 16px 12px; overflow-y: auto; }
 .desktop-v4 .v4-nav[data-position="left"] .stitch-nav-group { width: 100%; flex-direction: column; align-items: stretch; gap: 4px; }
-.desktop-v4 .v4-nav[data-position="left"] button { justify-content: flex-start; padding: 0 12px; height: 38px; min-height: 38px; gap: 10px; border-radius: 10px; }
-.desktop-v4 .v4-nav:is([data-position="left"], [data-position="bottom"]) button.active { background: var(--v4-surface); font-weight: 700; }
+.desktop-v4 .v4-nav[data-position="left"] button { justify-content: flex-start; padding: 0 12px; height: 44px; min-height: 44px; gap: 10px; border-radius: 6px; }
+.desktop-v4 .v4-nav:is([data-position="left"], [data-position="bottom"]) button.active { background: transparent; font-weight: 600; }
 .desktop-v4 .v4-nav:is([data-position="left"], [data-position="bottom"]) button:not(.active) { font-weight: 500; }
-.desktop-v4 .v4-nav:is([data-position="left"], [data-position="bottom"]) button.active::after { content: none; }
+.desktop-v4 .v4-nav[data-position="left"] button.active::after { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; height: auto; background: var(--v4-primary); }
+.desktop-v4 .v4-nav[data-position="bottom"] button.active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--v4-primary); }
 .desktop-v4 .v4-nav[data-position="bottom"] { display: flex; align-items: center; justify-content: center; height: 56px; min-height: 56px; border-top: 1px solid var(--v4-line); }
 .desktop-v4 .v4-nav[data-position="bottom"] .stitch-nav-group { gap: 16px; }
 .desktop-v4 .v4-nav[data-position="bottom"] button { height: 38px; min-height: 38px; padding: 0 16px; border-radius: 10px; }
@@ -72,14 +75,29 @@
 .desktop-v4 .confirm-dialog p { margin-top: 8px; font-size: 14px; line-height: 22px; }
 .desktop-v4 .confirm-dialog .button { height: 38px; min-height: 38px; border-radius: 10px; padding: 0 16px; }
 .desktop-v4 .confirm-dialog .button.primary { color: var(--v4-on-primary); background: var(--v4-primary); border-color: var(--v4-primary); }
+/* Stitch通用浮层与页面共用38px控件，防止旧36px样式在局部弹窗重新生效。 */
+.desktop-v4 .modal-dialog { border-radius: 18px; }
+.desktop-v4 .modal-dialog-header { min-height: 64px; padding: 16px 24px; }
+.desktop-v4 .modal-dialog-header h2 { font-size: 22px; line-height: 30px; }
+.desktop-v4 .modal-dialog-header p { font-size: 14px; line-height: 22px; }
+.desktop-v4 :is(.modal-dialog-header, .confirm-dialog > header) > .icon-button { flex: 0 0 38px; width: 38px; height: 38px; min-height: 38px; padding: 0; border-radius: 10px; }
+.desktop-v4 .modal-dialog .button { height: 38px; min-height: 38px; padding: 0 16px; border-radius: 10px; font-size: 14px; line-height: 22px; }
+.desktop-v4 .modal-dialog-footer { padding: 8px 24px; min-height: 56px; }
 .desktop-v4 .v4-settings { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; padding-bottom: 56px; }
+.desktop-v4 .v4-settings.is-ai { padding-bottom: 0; }
 .v4-settings-heading { flex: 0 0 64px; min-height: 64px; display: flex; align-items: center; gap: 16px; padding: 0 24px; border-bottom: 1px solid var(--v4-line); }
-.v4-settings-heading > button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font-size: 13px; }
+.v4-settings-heading > button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font-size: 14px; line-height: 22px; }
 .v4-settings-heading h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 700; }
+.v4-settings-heading > .v4-settings-order { margin-left: auto; white-space: nowrap; }
+.v4-settings-heading > .v4-settings-defaults { white-space: nowrap; }
 .v4-settings-heading p { margin: 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
 .v4-settings-body { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
-.v4-settings-categories { flex: 0 0 152px; display: flex; flex-direction: column; gap: 4px; padding: 16px 8px; border-right: 1px solid var(--v4-line); overflow-y: auto; }
-.v4-settings-categories button { min-height: 38px; padding: 0 12px; text-align: left; border: 0; border-radius: 10px; background: transparent; color: var(--v4-muted); }
+.v4-settings-categories { flex: 0 0 184px; display: flex; flex-direction: column; gap: 20px; padding: 18px 12px; border-right: 1px solid var(--v4-line); overflow-y: auto; }
+.v4-settings-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.v4-settings-group > p { margin: 0 0 4px; padding: 0 10px; color: var(--v4-muted); font-size: 12px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.v4-settings-categories button { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 38px; padding: 6px 10px; text-align: left; border: 0; border-radius: 10px; background: transparent; color: var(--v4-muted); font: 400 14px/22px var(--v4-font); cursor: pointer; }
+.v4-settings-categories button > svg { flex: none; }
+.v4-settings-categories button > span { min-width: 0; overflow-wrap: anywhere; }
 .v4-settings-categories button:hover { background: var(--v4-hover); }
 .v4-settings-categories button.active { color: var(--v4-text); background: var(--v4-surface); font-weight: 700; }
 .v4-settings-categories button:not(.active) { font-weight: 500; }
@@ -87,18 +105,87 @@
 .desktop-v4 .v4-settings-compact .choice-trigger { height: 38px; min-height: 38px; border-radius: 10px; background: var(--v4-control); font-size: 14px; line-height: normal; }
 .v4-settings-content { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .v4-settings-content > form { width: 100%; }
+.settings-order-list { display: flex; flex-direction: column; gap: 12px; }
+.settings-order-group { border: 1px solid var(--v4-line); border-radius: 12px; overflow: hidden; }
+.settings-order-group > header, .settings-order-item { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 12px; }
+.settings-order-group > header { background: var(--v4-surface); }
+.settings-order-item + .settings-order-item { border-top: 1px solid var(--v4-line); }
+.settings-order-actions { display: flex; gap: 4px; flex: none; }
+.desktop-v4 .settings-order-actions .s-button { width: 38px; min-width: 38px; padding: 0; }
+.settings-order-error { color: #b43d36; }
+/* 设置中心：一条顶部操作栏、独立目录和同一条连续正文滚动流。 */
+.desktop-v4 .v4-settings.is-continuous { padding: 0; background: var(--v4-surface); }
+.v4-settings.is-continuous .v4-settings-heading { flex: 0 0 60px; min-height: 60px; padding: 0 24px; gap: 14px; background: var(--v4-control); }
+.v4-settings.is-continuous .v4-settings-heading > strong { font-size: 16px; line-height: 24px; }
+.settings-save-state { display: inline-flex; align-items: center; gap: 6px; color: var(--v4-muted); font-size: 12px; line-height: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-save-state.is-error { color: var(--s-danger); }
+.settings-window-controls { margin-left: auto; display: flex; flex: none; align-items: center; gap: 4px; }
+.desktop-v4 .settings-window-controls button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 8px; color: var(--v4-text); background: transparent; }
+.settings-window-controls button:hover:not(:disabled) { background: var(--v4-hover); }
+.settings-window-controls .settings-window-close:hover:not(:disabled) { background: #e81123; color: white; }
+.v4-settings.is-continuous .v4-settings-body { box-sizing: border-box; width: 100%; max-width: 1560px; margin: 0 auto; padding: 20px 24px; gap: 16px; }
+.v4-settings-directory { flex: 0 0 230px; min-height: 0; display: flex; flex-direction: column; padding: 24px 16px; border: 1px solid var(--v4-line); border-radius: 16px; background: var(--v4-control); }
+:root[data-window="panel"][data-panel-border="soft"] .v4-settings-directory { border-color: color-mix(in srgb, var(--v4-line) 55%, var(--v4-control)); }
+:root[data-window="panel"][data-panel-border="none"] .v4-settings-directory { border-color: transparent; }
+.settings-directory-title { padding: 0 8px 16px; }
+.settings-directory-title h1 { margin: 0; color: var(--v4-text); font-size: 24px; line-height: 32px; }
+.settings-directory-title p { margin: 6px 0 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.v4-settings.is-continuous .v4-settings-categories { flex: 1 1 auto; width: auto; min-height: 0; gap: 18px; padding: 0; border: 0; }
+.v4-settings.is-continuous .v4-settings-categories button { position: relative; }
+.v4-settings.is-continuous .v4-settings-categories button.active { color: var(--v4-primary); background: var(--v4-hover); font-weight: 600; }
+.v4-settings.is-continuous .v4-settings-categories button.active::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--v4-primary); }
+.settings-order-open { flex: none; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 12px; padding: 6px 8px; min-height: 32px; text-align: left; border: 0; border-radius: 6px; color: var(--v4-muted); background: transparent; cursor: pointer; }
+.settings-order-open:hover:not(:disabled) { color: var(--v4-primary); background: var(--v4-hover); }
+.v4-settings.is-continuous .v4-settings-content { overflow: hidden; }
+.v4-settings-scroll { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--v4-line) transparent; }
+.desktop-v4 .v4-settings-scroll .settings-form.settings-continuous { flex: none; height: auto; overflow: visible; }
+.desktop-v4 .settings-form.settings-continuous .settings-defaults-button { margin-left: auto; white-space: nowrap; }
+.settings-continuous-group { display: flex; flex-direction: column; flex: none; min-width: 0; scroll-margin-top: 8px; }
+.v4-settings-scroll :is(#settings-theme, #settings-navigation, #settings-font, #settings-corners, #settings-borders, #settings-background, #settings-pet-size, #settings-bubble) { scroll-margin-top: 8px; }
+.v4-settings-scroll #settings-theme { order: var(--setting-order-settings-theme, 0); }
+.v4-settings-scroll #settings-navigation { order: var(--setting-order-settings-navigation, 1); }
+.v4-settings-scroll #settings-font { order: var(--setting-order-settings-font, 2); }
+.v4-settings-scroll #settings-corners { order: var(--setting-order-settings-corners, 3); }
+.v4-settings-scroll #settings-borders { order: var(--setting-order-settings-borders, 4); }
+.v4-settings-scroll #settings-background { order: var(--setting-order-settings-background, 5); }
+.v4-settings-scroll #settings-pet-size { order: var(--setting-order-settings-pet-size, 6); }
+.v4-settings-scroll #settings-bubble { order: var(--setting-order-settings-bubble, 7); }
+.desktop-v4 .settings-ai-group .ai-center.provider-workspace { flex: none; min-height: 0; height: auto; overflow: visible; background: transparent; }
+.settings-ai-group .ai-center-scroll { flex: none; overflow: visible; }
+.settings-ai-group .ai-center.settings-v4 > .ai-center-footer { flex: none; min-height: 56px; }
+.settings-load-section { min-height: 64px; width: 100%; border: 1px solid var(--v4-line); border-radius: 12px; background: var(--v4-control); color: var(--v4-text); }
+@media (max-width: 900px) { .v4-settings-directory { flex-basis: 190px; padding-inline: 12px; } }
 @media (max-width: 800px) {
   .desktop-v4 .v4-nav[data-position="top"] button { width: 32px; padding: 0; }
   .desktop-v4 .v4-nav[data-position="top"] button span { display: none; }
 }
 @media (max-width: 680px) {
-  .v4-titlebar .v4-brand { width: 30px; padding: 0 6px; }
-  .v4-titlebar .v4-brand span, .v4-brand-divider { display: none; }
+  .stitch-titlebar .v4-brand { width: 38px; padding: 0 3px; }
+  .v4-brand-divider { display: none; }
   .v4-titlebar .stitch-identity { max-width: 80px; }
   .desktop-v4 .v4-nav[data-position="left"] { width: 64px; min-width: 64px; padding: 16px 6px; }
   .desktop-v4 .v4-nav[data-position="left"] button { justify-content: center; padding: 0; }
   .desktop-v4 .v4-nav[data-position="left"] button span { display: none; }
   .v4-settings-heading { padding: 0 16px; }
+  .v4-settings-heading { gap: 8px; }
+  .v4-settings-heading > div { min-width: 0; }
+  .v4-settings-heading h1, .v4-settings-heading p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v4-settings-categories { display: none; }
   .v4-settings-compact { display: block; }
+  .v4-settings.is-continuous .v4-settings-body { padding: 12px 16px; }
+  .v4-settings-directory { display: none; }
+  .v4-settings.is-continuous .v4-settings-compact { display: flex; align-items: center; gap: 8px; padding: 0 0 12px; background: transparent; }
+  .v4-settings.is-continuous .v4-settings-compact > :first-child { flex: 1; min-width: 0; }
+  .settings-order-open.is-compact { flex: none; margin: 0; white-space: nowrap; }
+  .v4-settings.is-continuous .v4-settings-heading { padding-inline: 12px; }
+  .settings-save-state { max-width: 30%; }
+}
+
+/* 独立聊天窗的顶部导航在紧凑宽度下另占一行，避免和原生窗口按钮相互挤压。 */
+@media (max-width: 600px) {
+  :root[data-window="chat"] .v4-titlebar:has(.v4-nav[data-position="top"]) { flex-wrap: wrap; height: 100px; flex-basis: 100px; min-height: 100px; }
+  :root[data-window="chat"] .v4-titlebar .v4-nav[data-position="top"] { order: 3; flex: 0 0 100%; height: 44px; min-width: 0; justify-content: center; }
+  :root[data-window="chat"] .v4-titlebar .v4-nav[data-position="top"] .stitch-nav-group { flex: 1; justify-content: center; gap: 4px; }
+  :root[data-window="chat"] .v4-titlebar .v4-nav[data-position="top"] button { flex: 1; width: auto; height: 44px; min-height: 44px; padding: 0 6px; }
+  :root[data-window="chat"] .v4-titlebar .v4-nav[data-position="top"] button span { display: inline; }
 }

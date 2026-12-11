@@ -2,13 +2,14 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { ChevronDown, Crosshair, Ellipsis, Copy, X } from "@lucide/vue";
+import { ChevronDown, Crosshair, Ellipsis, Copy, Settings, X } from "@lucide/vue";
 import { isTauri, runtimeApi } from "../api/runtime";
 import { toUserFacingError } from "../composables/userError";
 import StitchNav from "./StitchNav.vue";
-import type { PanelNavigation } from "../types/runtime";
+import PetBrandAvatar from "./PetBrandAvatar.vue";
+import type { PanelNavigation, PetSummary, PetManifest } from "../types/runtime";
 
-withDefaults(defineProps<{ petName?: string; chat?: boolean; desktopV4?: boolean; navigation?: PanelNavigation; active?: string }>(), { petName: "桌宠", chat: false, desktopV4: false, navigation: "top", active: "home" });
+withDefaults(defineProps<{ petName?: string; pet?: PetSummary | null; manifest?: PetManifest | null; chat?: boolean; desktopV4?: boolean; navigation?: PanelNavigation; active?: string; minimal?: boolean; minimalPreferred?: boolean; modeBusy?: boolean }>(), { petName: "未选宠物", chat: false, desktopV4: false, navigation: "top", active: "home", minimal: false, minimalPreferred: false, modeBusy: false });
 const emit = defineEmits<{ navigate: [page: string]; chatSettings: [section: "roles" | "appearance" | "refresh"] }>();
 const native = isTauri();
 const maximized = ref(false);
@@ -57,6 +58,7 @@ async function toggleMenu() {
   menu.value?.querySelector<HTMLButtonElement>("button")?.focus();
 }
 function navigate(page: string) { closeMenu(); emit("navigate", page); }
+function openSettings() { closeMenu(false); emit("navigate", "settings"); }
 function chatSettings(section: "roles" | "appearance" | "refresh") { closeMenu(); emit("chatSettings", section); }
 function outside(event: PointerEvent) {
   if (menuOpen.value && !titlebar.value?.contains(event.target as Node)) closeMenu(false);
@@ -86,13 +88,15 @@ onBeforeUnmount(() => { disposed = true; unlistenResize?.(); document.removeEven
 <template>
   <header ref="titlebar" class="stitch-ui stitch-titlebar" :class="{ 'v4-titlebar': desktopV4 }" @mousedown.self="drag" @dblclick.self="windowAction('maximize')">
     <div class="stitch-title-drag" @mousedown="drag" @dblclick.self="windowAction('maximize')">
-      <template v-if="desktopV4"><button class="v4-brand" type="button" title="返回陪伴" aria-label="返回陪伴" @click="navigate('home')"><svg width="18" height="22" viewBox="0 0 18 22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M17 13.5C17 18 14 21 9 21S1 18 1 13.5 4 1 9 1s8 8 8 12.5Z" /></svg><span>蛋黄</span></button><i class="v4-brand-divider" aria-hidden="true" /></template>
-      <button class="stitch-identity" type="button" title="查看和管理宠物" @click="navigate('identity')"><span>{{ petName }}</span><ChevronDown :size="12" /></button>
+      <span v-if="minimal" class="v4-brand"><PetBrandAvatar :pet="pet" :manifest="manifest" /></span><button v-else class="v4-brand" type="button" :title="pet ? pet.display_name + ' · 返回陪伴' : '返回陪伴'" aria-label="返回陪伴" @click="navigate('home')"><PetBrandAvatar :pet="pet" :manifest="manifest" /></button><i class="v4-brand-divider" aria-hidden="true" />
+      <span v-if="minimal" class="minimal-pet-name">{{ petName }}</span><button v-else class="stitch-identity" type="button" title="查看和管理宠物" @click="navigate('identity')"><span>{{ petName }}</span><ChevronDown :size="12" /></button>
     </div>
-    <StitchNav v-if="desktopV4 && navigation === 'top'" :active="active" desktop-v4 position="top" @navigate="navigate" />
+    <StitchNav v-if="desktopV4 && !minimal && navigation === 'top'" :active="active" desktop-v4 position="top" @navigate="navigate" />
     <div class="stitch-title-tools">
-      <button class="stitch-recover" type="button" :disabled="recovering || !native" :title="native ? '找回桌宠' : '找回桌宠（桌面程序中可用）'" aria-label="找回桌宠" @click="recoverPet"><Crosshair :size="16" /><span>找回桌宠</span></button>
+      <button v-if="minimal" class="minimal-return" type="button" :disabled="modeBusy" @click="navigate('full')">返回完整模式</button>
+      <template v-else><button class="stitch-recover" type="button" :disabled="recovering || !native" :title="native ? '找回桌宠' : '找回桌宠（桌面程序中可用）'" aria-label="找回桌宠" @click="recoverPet"><Crosshair :size="16" /><span>找回桌宠</span></button>
       <button ref="moreButton" class="stitch-more" type="button" title="更多" aria-label="更多" aria-haspopup="menu" :aria-expanded="menuOpen" @click="toggleMenu"><Ellipsis :size="16" /></button>
+      <button class="stitch-settings" type="button" title="设置" aria-label="设置" @click="openSettings"><Settings :size="16" /></button></template>
       <div class="stitch-system-buttons">
         <button type="button" title="最小化" aria-label="最小化" :disabled="!native" @click="windowAction('minimize')"><svg width="11" height="1" viewBox="0 0 11 1" fill="currentColor" aria-hidden="true"><rect width="11" height="1" /></svg></button>
         <button type="button" :title="maximized ? '还原' : '最大化'" :aria-label="maximized ? '还原' : '最大化'" :disabled="!native" @click="windowAction('maximize')"><Copy v-if="maximized" :size="11" :stroke-width="1" /><svg v-else width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" /></svg></button>
@@ -109,9 +113,8 @@ onBeforeUnmount(() => { disposed = true; unlistenResize?.(); document.removeEven
       <button role="menuitem" type="button" @click="navigate('operations')">互动</button>
       <button role="menuitem" type="button" @click="navigate('actions')">动作素材</button>
       <button role="menuitem" type="button" @click="navigate('stories')">宠物故事</button>
-      <button role="menuitem" type="button" @click="navigate('appearance')">外观设置</button>
-      <button role="menuitem" type="button" @click="navigate('ai')">智能对话</button>
-      <button role="menuitem" type="button" @click="navigate('security')">隐私与数据</button>
+      <button v-if="desktopV4" role="menuitem" type="button" :disabled="modeBusy" @click="navigate('minimal')">切换极简模式</button>
+      <button v-if="desktopV4 && minimalPreferred" role="menuitem" type="button" :disabled="modeBusy" @click="navigate('full')">保持完整模式</button>
     </div>
     <div v-if="error" class="stitch-window-error" role="alert"><span>{{ error }}</span><button type="button" aria-label="关闭提示" @click="error = ''"><X :size="14" /></button></div>
   </header>

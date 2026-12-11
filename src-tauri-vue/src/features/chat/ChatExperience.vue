@@ -1,85 +1,163 @@
 <script setup lang="ts">
 import ModalDialog from "../../components/ModalDialog.vue";
+import ConfirmDialog from "../../components/ConfirmDialog.vue";
+import SpritePlayer from "../../components/SpritePlayer.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AlarmClock, ArrowLeft, BookOpenCheck, CheckCircle2, Clock3, ExternalLink, ImageOff, ImagePlus, LoaderCircle, MessageCircle, RefreshCw, RotateCcw, Send } from "@lucide/vue";
 import { isTauri, runtimeApi } from "../../api/runtime";
+import { appearanceApi } from "../../api/appearance";
+import type { ChatBackgroundCandidate, ChatBackgroundEditor } from "../../types/appearance";
 import { toUserFacingError } from "../../composables/userError";
-import { getChatDraft } from "./chatDrafts";
-import type { ChatAppearance, ChatRoleSkill, ChatSnapshot, ResearchSource } from "../../types/runtime";
+import { discardChatExitDraft, getChatDraft, hasChatExitWork, listChatExitDrafts, type ChatExitDraft } from "./chatDrafts";
+import type { ChatAppearance, ChatRoleSkill, ChatSnapshot, ResearchSource, PetManifest } from "../../types/runtime";
 import "./chat-dialogs.css";
 
-const props = withDefaults(defineProps<{ compact?: boolean; desktopV4?: boolean }>(), { compact: false, desktopV4: false });
+const props = withDefaults(defineProps<{ compact?: boolean; desktopV4?: boolean; minimal?: boolean }>(), { compact: false, desktopV4: false, minimal: false });
 const emit = defineEmits<{ navigate: [page: string] }>();
 const snapshot = ref<ChatSnapshot | null>(null);
 const snapshotLoading = ref(true);
+const snapshotSwitching = ref(false);
 const snapshotError = ref("");
 const error = ref("");
+const chatModeLabel = computed(() => snapshot.value?.cloud_available ? "AI 对话已开启" : "内置陪伴 · AI 未就绪");
+function replySourceLabel(source: string) {
+  if (source === "ai:ollama" || source === "research-ai:ollama") return "Ollama AI";
+  if (source.startsWith("research-ai:")) return "检索 AI";
+  if (source.startsWith("ai:")) return "AI 回复";
+  if (["local", "local-fallback"].includes(source)) return "内置陪伴";
+  if (source.startsWith("local-")) return "本地工具";
+  return "";
+}
 const changingRole = ref(false);
 const savingAppearance = ref(false);
 const changingBackground = ref(false);
+const loadingAppearance = ref(false);
+const appearanceDraft = ref<ChatBackgroundEditor | null>(null);
+const appearanceSaved = ref<ChatBackgroundEditor | null>(null);
+const backgroundTab = ref<"pet" | "local">("pet");
+const appearanceBusy = computed(() => savingAppearance.value || changingBackground.value || loadingAppearance.value);
+const appearanceDirty = computed(() => !!appearanceDraft.value && !!appearanceSaved.value && (
+  appearanceDraft.value.background_asset !== appearanceSaved.value.background_asset
+  || !!appearanceDraft.value.background_overridden !== !!appearanceSaved.value.background_overridden
+  || appearanceDraft.value.background_opacity !== appearanceSaved.value.background_opacity
+));
+const backgroundCandidates = computed(() => (appearanceDraft.value?.candidates ?? []).filter(item => backgroundTab.value === "pet"
+  ? item.kind === "identity" || item.kind === "reference" : item.kind === "local" || item.kind === "current"));
+const draftBackgroundUrl = computed(() => appearanceDraft.value?.candidates.find(item => item.asset === appearanceDraft.value?.background_asset)?.preview_data_url ?? "");
+const draftBackgroundStyle = computed(() => draftBackgroundUrl.value ? {
+  backgroundImage: `url(${draftBackgroundUrl.value})`, opacity: appearanceDraft.value?.background_opacity,
+} : !appearanceDraft.value?.background_overridden ? {
+  backgroundImage: "var(--panel-background-image, none)", opacity: "var(--panel-background-opacity, 24%)",
+} : {});
+const backgroundOpacityMax = computed(() => Math.max(0.45, appearanceSaved.value?.background_opacity ?? 0.45));
 const showRoles = ref(false);
 const showAppearance = ref(false);
 const roleError = ref("");
 const appearanceError = ref("");
+const appearanceAlert = ref<HTMLElement | null>(null);
 const messageList = ref<HTMLElement | null>(null);
 const composer = ref<HTMLTextAreaElement | null>(null);
 const backgroundDataUrl = ref("");
+const backgroundOverridden = ref(false);
 const portrait = ref("");
+const portraitManifest = ref<PetManifest | null>(null);
 const draft = computed(() => snapshot.value ? getChatDraft(snapshot.value.pet_id) : null);
 const text = computed({ get: () => draft.value?.text ?? "", set: (value: string) => { if (draft.value) draft.value.text = value; } });
 const loading = computed(() => draft.value?.sending ?? false);
-const composerDisabled = computed(() => loading.value || snapshotLoading.value || !!snapshotError.value || !snapshot.value);
+const composerDisabled = computed(() => loading.value || snapshotSwitching.value || !!snapshotError.value || !snapshot.value);
 const activeRole = computed(() => snapshot.value?.role_skills.find((role) => role.id === snapshot.value?.role_skill_id) ?? null);
 const chatStyle = computed(() => backgroundDataUrl.value ? {
   "--chat-background-image": `url("${backgroundDataUrl.value}")`,
   "--chat-background-opacity": String(snapshot.value?.chat_appearance.background_opacity ?? 0.26),
-} : {});
+} : backgroundOverridden.value ? { "--chat-background-image": "none" } : {});
 let listeners: UnlistenFn[] = [];
 let snapshotRequest = 0;
 let backgroundRequest = 0;
+let appearanceRequest = 0;
 let disposed = false;
-let portraitPetId = "";
+let portraitKey = "";
+let portraitRequest = 0;
+let followLatestRequested = false;
 
-async function refresh() {
+async function refresh(followLatest = false) {
   const request = ++snapshotRequest;
+  followLatestRequested ||= followLatest;
   snapshotLoading.value = true;
-  snapshotError.value = "";
   try {
     const next = await runtimeApi.getChatSnapshot();
     if (disposed || request !== snapshotRequest) return;
     if (snapshot.value?.pet_id !== next.pet_id) {
+      snapshotSwitching.value = true;
+      portraitRequest++;
+      portraitKey = "";
+      portrait.value = "";
+      portraitManifest.value = null;
+      appearanceRequest++;
       error.value = "";
       showRoles.value = false;
       showAppearance.value = false;
       roleError.value = "";
       appearanceError.value = "";
+      appearanceDraft.value = null;
+      appearanceSaved.value = null;
+      backgroundOverridden.value = false;
+      loadingAppearance.value = false;
     }
+    // 新编辑接口保留旧透明度零值；聊天快照的旧兼容夹取不再覆盖背景实际配置。
+    try {
+      const background = await appearanceApi.getChatBackgroundEditor(next.pet_id, false);
+      next.chat_appearance = { background_asset: background.background_asset, background_opacity: background.background_opacity };
+      if (!disposed && request === snapshotRequest) backgroundOverridden.value = !!background.background_overridden;
+    } catch (reason) {
+      if (!disposed && request === snapshotRequest) error.value = toUserFacingError(reason, "背景设置暂时无法读取，对话内容已保留。");
+    }
+    if (disposed || request !== snapshotRequest) return;
+    const changedPet = snapshot.value?.pet_id !== next.pet_id;
+    const list = messageList.value;
+    const scrollTop = list?.scrollTop ?? 0;
+    const follow = followLatestRequested || changedPet || !list || list.scrollHeight - list.clientHeight - scrollTop < 80;
     snapshot.value = next;
+    snapshotError.value = "";
     void loadPortrait(next.pet_id);
+    await nextTick();
+    if (disposed || request !== snapshotRequest) return;
+    if (follow) messageList.value?.scrollTo({ top: messageList.value.scrollHeight, behavior: "auto" });
+    else if (messageList.value) messageList.value.scrollTop = scrollTop;
+    followLatestRequested = false;
     await loadBackground(next.chat_appearance);
-    if (request === snapshotRequest && !disposed) await scrollToBottom();
   } catch (reason) {
     if (!disposed && request === snapshotRequest) snapshotError.value = toUserFacingError(reason, "暂时无法读取对话内容，请重新读取。");
   } finally {
-    if (!disposed && request === snapshotRequest) snapshotLoading.value = false;
+    if (!disposed && request === snapshotRequest) { snapshotLoading.value = false; snapshotSwitching.value = false; }
   }
 }
 
 async function loadPortrait(petId: string) {
-  if (portraitPetId === petId) return;
-  portraitPetId = petId;
-  portrait.value = "";
+  const request = ++portraitRequest;
   try {
     const summary = await runtimeApi.getRuntimeSummary();
+    if (disposed || request !== portraitRequest || snapshot.value?.pet_id !== petId) return;
     const asset = summary.pets.find((pet) => pet.id === petId)?.identity_asset;
-    if (!asset) return;
-    const result = await runtimeApi.getRuntimeAsset(asset);
-    if (!disposed && portraitPetId === petId) portrait.value = result.data_url;
+    const key = `${petId}:${asset ?? ""}`;
+    if (portraitKey === key) return;
+    portrait.value = "";
+    portraitManifest.value = null;
+    if (asset) {
+      try {
+        const result = await runtimeApi.getRuntimeAsset(asset);
+        if (!disposed && request === portraitRequest && snapshot.value?.pet_id === petId) { portrait.value = result.data_url; portraitKey = key; }
+        return;
+      } catch { /* 无效主图仍可使用该宠物原动作图集。 */ }
+    }
+    const original = await runtimeApi.getPetManifest(petId);
+    if (!disposed && request === portraitRequest && snapshot.value?.pet_id === petId) {
+      portraitManifest.value = original;
+      portraitKey = key;
+    }
   } catch {
-    // 头像加载失败只显示中性对话图标，不用另一只宠物代替。
-    if (portraitPetId === petId) portraitPetId = "";
+    if (request === portraitRequest) { portraitKey = ""; portrait.value = ""; portraitManifest.value = null; }
   }
 }
 
@@ -112,21 +190,27 @@ async function send(retry = false) {
   current.fallback = false;
   error.value = "";
   try {
-    const result = await runtimeApi.sendChatMessage({ text: content, client_request_id: requestId });
+    const result = await runtimeApi.sendChatMessage({ text: content, client_request_id: requestId, expected_pet_id: petId });
     if (current.text.trim() === content) current.text = "";
     current.failedContent = "";
     current.failedRequestId = "";
     if (result.reminder_created) current.receipts[result.pet_message.id] = result.reminder_created;
     if (result.fallback_reason) {
       current.fallback = true;
-      current.feedback = "云端暂时不可用，已获得本地回复；本条对话已保存。";
+      const localResult = ["local", "local-fallback"].includes(result.pet_message.source) ? "内置陪伴" : "本地结果";
+      current.feedback = `AI 服务未能提供回复，本条使用${localResult}。${toUserFacingError(result.fallback_reason, "请检查当前服务配置。")}`;
+    } else if (result.pet_message.source === "local-fallback" && snapshot.value?.cloud_available) {
+      current.fallback = true;
+      current.feedback = "本条使用内置陪伴回复，请检查当前 AI 服务配置。对话已保存。";
     }
-    if (!disposed) await refresh();
+    if (!disposed) await refresh(true);
   } catch (reason) {
     current.failedContent = content;
     current.failedRequestId = requestId;
-    current.feedback = `${toUserFacingError(reason, "暂时没有取得发送结果。")} 内容已保留，可重新读取结果，或重试本条。`;
+    const feedback = `${toUserFacingError(reason, "暂时没有取得发送结果。")} 内容已保留，可重新读取结果，或重试本条。`;
+    current.feedback = feedback;
     if (!disposed && snapshot.value?.pet_id === petId) await refresh();
+    if (!disposed && snapshot.value?.pet_id !== petId) error.value = `${feedback} 原宠物的草稿仍保留，可切回查看。`;
   } finally {
     current.sending = false;
     if (!disposed && snapshot.value?.pet_id === petId) void nextTick(() => composer.value?.focus());
@@ -134,18 +218,63 @@ async function send(retry = false) {
 }
 
 function openRoles() {
-  if (composerDisabled.value || changingRole.value) return;
+  if (composerDisabled.value || changingRole.value || appearanceBusy.value) return;
   roleError.value = "";
-  showAppearance.value = false;
+  closeAppearance();
   showRoles.value = true;
 }
-function openAppearance() {
-  if (composerDisabled.value || savingAppearance.value || changingBackground.value) return;
+async function openAppearance() {
+  if (composerDisabled.value || appearanceBusy.value || !snapshot.value) return;
+  const petId = snapshot.value.pet_id;
+  const request = ++appearanceRequest;
   appearanceError.value = "";
   showRoles.value = false;
   showAppearance.value = true;
+  appearanceDraft.value = null;
+  appearanceSaved.value = null;
+  loadingAppearance.value = true;
+  try {
+    const editor = await appearanceApi.getChatBackgroundEditor(petId);
+    if (disposed || request !== appearanceRequest || snapshot.value?.pet_id !== petId || !showAppearance.value) return;
+    appearanceDraft.value = structuredClone(editor);
+    appearanceSaved.value = structuredClone(editor);
+    const selected = editor.candidates.find(item => item.asset === editor.background_asset);
+    backgroundTab.value = selected && ["current", "local"].includes(selected.kind) ? "local" : "pet";
+  } catch (reason) {
+    if (!disposed && request === appearanceRequest) appearanceError.value = toUserFacingError(reason, "聊天背景暂时无法读取，请重新打开。");
+  } finally { if (request === appearanceRequest) loadingAppearance.value = false; }
 }
-defineExpose({ openRoles, openAppearance, refresh });
+
+function closeAppearance() {
+  if (savingAppearance.value || changingBackground.value) return;
+  appearanceRequest++;
+  loadingAppearance.value = false;
+  showAppearance.value = false;
+  appearanceDraft.value = null;
+  appearanceSaved.value = null;
+}
+const hasDialog = computed(() => showRoles.value || showAppearance.value);
+const showExitDrafts = ref(false);
+const exitDraftError = ref("");
+const exitDraftNames = ref<Record<string, string>>({});
+const exitDrafts = computed(() => listChatExitDrafts());
+const discardExitDraft = ref<ChatExitDraft | null>(null);
+const hasExitWork = computed(() => hasChatExitWork() || hasDialog.value || showExitDrafts.value || changingRole.value || appearanceBusy.value || appearanceDirty.value);
+async function openExitDraftReview() {
+  if (hasDialog.value || !hasChatExitWork()) return;
+  exitDraftError.value = ""; showExitDrafts.value = true;
+  try {
+    const summary = await runtimeApi.getRuntimeSummary();
+    if (!disposed) exitDraftNames.value = Object.fromEntries(summary.pets.map(pet => [pet.id, pet.display_name]));
+  } catch { if (!disposed) exitDraftError.value = "宠物名称暂时无法读取，草稿仍保留。"; }
+}
+function confirmDiscardExitDraft() {
+  const expected = discardExitDraft.value;
+  if (!expected) return;
+  discardExitDraft.value = null;
+  if (!discardChatExitDraft(expected)) exitDraftError.value = "草稿已变化或正在发送，请重新查看后再操作。";
+}
+defineExpose({ openRoles, openAppearance, refresh, hasDialog, hasExitWork, openExitDraftReview });
 
 async function chooseRole(role: ChatRoleSkill) {
   const context = snapshot.value;
@@ -163,56 +292,54 @@ async function chooseRole(role: ChatRoleSkill) {
   } finally { changingRole.value = false; }
 }
 
-async function changeBackgroundOpacity(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const opacity = Number(input.value);
-  const petId = snapshot.value?.pet_id;
-  if (!petId || savingAppearance.value || changingBackground.value || !Number.isFinite(opacity)) return;
-  const dialog = props.desktopV4 ? input.closest<HTMLElement>("[role='dialog']") : null;
-  // 禁用当前滑块前先承接焦点，避免保存期间 Tab 从 body 进入底下的页面。
-  if (document.activeElement === input) dialog?.focus();
-  savingAppearance.value = true;
+function chooseBackground(candidate: ChatBackgroundCandidate) {
+  if (appearanceBusy.value || !appearanceDraft.value || candidate.pet_id !== appearanceDraft.value.pet_id) return;
+  appearanceDraft.value.background_asset = candidate.asset;
+  appearanceDraft.value.background_overridden = true;
   appearanceError.value = "";
-  try {
-    const appearance = await runtimeApi.updateChatAppearance({ background_opacity: opacity });
-    if (snapshot.value?.pet_id === petId) snapshot.value.chat_appearance = appearance;
-  } catch (reason) {
-    if (snapshot.value?.pet_id === petId) appearanceError.value = toUserFacingError(reason, "聊天背景透明度没有保存，请重试。");
-  } finally {
-    savingAppearance.value = false;
-    await nextTick();
-    if (!disposed && showAppearance.value && snapshot.value?.pet_id === petId && input.isConnected && document.activeElement === dialog) input.focus();
-  }
 }
 
 async function importBackground() {
-  const petId = snapshot.value?.pet_id;
-  if (!petId || changingBackground.value || savingAppearance.value) return;
+  const petId = appearanceDraft.value?.pet_id;
+  if (!petId || appearanceBusy.value) return;
+  const request = appearanceRequest;
   changingBackground.value = true;
   appearanceError.value = "";
   try {
-    await runtimeApi.pickAndImportAssets({ pet_id: petId, kind: "chat_background" });
-    if (snapshot.value?.pet_id !== petId || disposed) return;
-    await refresh();
+    const candidate = await appearanceApi.chooseChatBackground(petId);
+    if (!candidate || snapshot.value?.pet_id !== petId || disposed || request !== appearanceRequest || !appearanceDraft.value) return;
+    appearanceDraft.value.candidates.push(candidate);
+    appearanceDraft.value.background_asset = candidate.asset;
+    appearanceDraft.value.background_overridden = true;
+    backgroundTab.value = "local";
   } catch (reason) {
     if (snapshot.value?.pet_id === petId) appearanceError.value = toUserFacingError(reason, "聊天背景没有导入成功，请重试。");
   } finally { changingBackground.value = false; }
 }
 
-async function clearBackground() {
-  const petId = snapshot.value?.pet_id;
-  if (!petId || savingAppearance.value || changingBackground.value) return;
+function clearBackground() {
+  if (appearanceBusy.value || !appearanceDraft.value) return;
+  appearanceDraft.value.background_asset = null;
+  appearanceDraft.value.background_overridden = true;
+  appearanceError.value = "";
+}
+
+async function saveBackground() {
+  if (appearanceBusy.value || !appearanceDirty.value || !appearanceDraft.value) return;
+  const context = { pet_id: appearanceDraft.value.pet_id, background_asset: appearanceDraft.value.background_asset, background_opacity: appearanceDraft.value.background_opacity };
+  const request = appearanceRequest;
   savingAppearance.value = true;
   appearanceError.value = "";
   try {
-    const appearance = await runtimeApi.updateChatAppearance({ clear_background: true });
-    if (snapshot.value?.pet_id === petId) {
-      snapshot.value.chat_appearance = appearance;
-      backgroundRequest += 1;
-      backgroundDataUrl.value = "";
-    }
+    const result = await appearanceApi.saveChatBackgroundEditor(context.pet_id, context.background_asset, context.background_opacity);
+    if (disposed || request !== appearanceRequest || snapshot.value?.pet_id !== context.pet_id) return;
+    snapshot.value.chat_appearance = { background_asset: result.background_asset, background_opacity: result.background_opacity };
+    backgroundOverridden.value = !!result.background_overridden;
+    appearanceSaved.value = structuredClone(result);
+    await loadBackground(snapshot.value.chat_appearance);
+    showAppearance.value = false;
   } catch (reason) {
-    if (snapshot.value?.pet_id === petId) appearanceError.value = toUserFacingError(reason, "聊天背景没有恢复默认，请重试。");
+    if (!disposed && request === appearanceRequest) appearanceError.value = toUserFacingError(reason, "聊天背景没有保存，当前选择已保留。");
   } finally { savingAppearance.value = false; }
 }
 
@@ -240,14 +367,10 @@ async function openSource(source: ResearchSource) {
     else window.open(source.url, "_blank", "noopener,noreferrer");
   } catch { error.value = "资料链接暂时无法打开，请稍后重试。"; }
 }
-async function scrollToBottom() {
-  await nextTick();
-  messageList.value?.scrollTo({ top: messageList.value.scrollHeight, behavior: "auto" });
-}
 function resizeComposer() {
   if (!props.desktopV4 || !composer.value) return;
-  composer.value.style.height = "44px";
-  composer.value.style.height = `${Math.min(composer.value.scrollHeight, 100)}px`;
+  composer.value.style.height = "48px";
+  composer.value.style.height = `${Math.min(composer.value.scrollHeight, 120)}px`;
 }
 function formatDate(value: string) {
   const date = new Date(value);
@@ -269,34 +392,39 @@ function handleComposerKey(event: KeyboardEvent) {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
 }
 watch(text, () => void nextTick(resizeComposer));
+watch(appearanceError, value => { if (value) void nextTick(() => appearanceAlert.value?.scrollIntoView({ block: "nearest" })); });
 
 onMounted(async () => {
   if (isTauri()) {
     try {
-      const stop = await listen("chat-changed", refresh);
-      if (disposed) { stop(); return; }
-      listeners = [stop];
+      for (const event of ["chat-changed", "runtime-changed"]) {
+        const stop = await listen(event, () => refresh());
+        if (disposed) { stop(); return; }
+        listeners.push(stop);
+      }
     } catch {
       if (!disposed) error.value = "对话自动更新暂时不可用，请从更多菜单重新读取。";
     }
   }
-  if (!disposed) await refresh();
+  if (!disposed) await refresh(true);
 });
 onBeforeUnmount(() => {
   disposed = true;
   snapshotRequest += 1;
   backgroundRequest += 1;
+  appearanceRequest += 1;
   listeners.forEach((stop) => stop());
 });
 </script>
 
 <template>
-  <section class="stitch-chat" :class="{ compact: props.compact, 'is-desktop-v4': props.desktopV4 }" :style="chatStyle">
+  <section class="stitch-chat" :class="{ compact: props.compact, 'is-desktop-v4': props.desktopV4, 'is-minimal-chat': props.minimal }" :style="chatStyle">
     <div class="sc-workspace">
     <header class="sc-toolbar">
       <div class="sc-toolbar-left">
         <template v-if="!props.desktopV4"><button type="button" class="sc-back" @click="navigate('home')"><ArrowLeft :size="14" /><span>陪伴</span></button><span class="sc-divider" aria-hidden="true" /></template>
         <strong :title="`和${snapshot?.pet_name ?? '桌宠'}${props.desktopV4 ? '说说话' : '聊天'}`">和{{ snapshot?.pet_name ?? '桌宠' }}{{ props.desktopV4 ? '说说话' : '聊天' }}</strong>
+        <button v-if="snapshot" class="sc-mode-status" type="button" :title="`${snapshot.cloud_status}；在智能对话设置中核对服务与AI对话开关`" @click="navigate('ai')">{{ chatModeLabel }}</button>
       </div>
       <div class="sc-toolbar-right">
         <button type="button" title="历史记录" aria-label="查看聊天历史" @click="navigate('archives')"><Clock3 :size="16" /><span class="sc-tool-label">历史记录</span></button>
@@ -304,6 +432,19 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <ModalDialog v-if="showExitDrafts" class="sc-settings-dialog sc-exit-drafts" :class="{ 'is-desktop-v4': props.desktopV4 }" title="查看未完成的聊天" description="以下内容只保留在当前窗口；可以先复制，或逐项确认放弃。" :inert="!!discardExitDraft" @close="showExitDrafts = false">
+      <p v-if="exitDraftError" class="sc-alert" role="alert">{{ exitDraftError }}</p>
+      <p v-if="!exitDrafts.length">当前窗口已没有未发送或待重试的聊天内容。</p>
+      <section v-for="item in exitDrafts" :key="item.petId" class="sc-exit-draft">
+        <strong>{{ exitDraftNames[item.petId] || `宠物 ${item.petId}` }}</strong>
+        <p v-if="item.text.trim()"><small>未发送内容</small><span>{{ item.text }}</span></p>
+        <p v-if="item.failedContent && item.failedContent !== item.text"><small>待重试内容</small><span>{{ item.failedContent }}</span></p>
+        <p v-if="item.sending" role="status">正在发送，请等待完成。</p>
+        <button class="button ghost" type="button" :disabled="item.sending" @click="discardExitDraft = { ...item }">放弃这只宠物的草稿</button>
+      </section>
+      <template #footer><button class="button ghost" type="button" @click="showExitDrafts = false">关闭</button></template>
+    </ModalDialog>
+    <ConfirmDialog v-if="discardExitDraft" title="放弃这只宠物的聊天草稿？" description="未发送和待重试内容将从当前窗口移除；已保存的聊天记录不会改变。" confirm-label="放弃草稿" danger @cancel="discardExitDraft = null" @confirm="confirmDiscardExitDraft" />
     <ModalDialog v-if="showRoles" class="sc-settings-dialog sc-role-dialog" :class="{ 'is-desktop-v4': props.desktopV4 }" title="选择陪伴角色" description="选择适合此刻的聊天方式。" :busy="changingRole" @close="showRoles = false">
       <div class="sc-settings-content">
         <p v-if="roleError" class="sc-alert" role="alert">{{ roleError }}</p>
@@ -314,37 +455,48 @@ onBeforeUnmount(() => {
       </div>
       <template #footer><span class="sc-settings-note">{{ changingRole ? "正在切换角色…" : "选择后立即生效" }}</span><button class="button ghost" type="button" :disabled="changingRole" @click="showRoles = false">关闭</button></template>
     </ModalDialog>
-    <ModalDialog v-if="showAppearance" class="sc-settings-dialog sc-appearance-dialog" :class="{ 'is-desktop-v4': props.desktopV4 }" title="对话外观" description="只调整聊天背景。" :busy="savingAppearance || changingBackground" @close="showAppearance = false">
+    <ModalDialog v-if="showAppearance" class="sc-settings-dialog sc-appearance-dialog" :class="{ 'is-desktop-v4': props.desktopV4 }" title="聊天背景" description="为当前宠物选择聊天背景。" :busy="savingAppearance || changingBackground" @close="closeAppearance">
       <div class="sc-settings-content">
+        <p v-if="loadingAppearance" role="status">正在读取可用图片…</p>
+        <template v-if="appearanceDraft">
+        <div class="sc-background-tabs" role="group" aria-label="背景来源"><button type="button" :aria-pressed="backgroundTab === 'pet'" :disabled="appearanceBusy" @click="backgroundTab = 'pet'">宠物图片</button><button type="button" :aria-pressed="backgroundTab === 'local'" :disabled="appearanceBusy" @click="backgroundTab = 'local'">本地图片</button></div>
+        <div class="sc-preview-heading"><strong>效果预览</strong><span>{{ appearanceDraft.background_asset ? '图片背景' : appearanceDraft.background_overridden ? '不使用图片背景' : '跟随工作台背景' }}</span></div>
         <div class="sc-appearance-preview" aria-label="聊天背景效果预览">
-          <div v-if="backgroundDataUrl" class="sc-appearance-image" :style="{ backgroundImage: `url(${backgroundDataUrl})`, opacity: snapshot?.chat_appearance.background_opacity ?? 0.26 }" aria-hidden="true" />
-          <span class="sc-preview-caption">效果预览</span>
+          <div v-if="draftBackgroundUrl || !appearanceDraft.background_overridden" class="sc-appearance-image" :style="draftBackgroundStyle" aria-hidden="true" />
           <span class="sc-preview-message">今天想聊些什么？</span><span class="sc-preview-message owner">和你待一会儿</span>
         </div>
-        <label class="sc-background-opacity"><span>背景透明度<output>{{ Math.round((snapshot?.chat_appearance.background_opacity ?? 0.26) * 100) }}%</output></span><input :value="snapshot?.chat_appearance.background_opacity ?? 0.26" aria-label="背景透明度" type="range" min="0.08" max="0.9" step="0.02" :disabled="savingAppearance || changingBackground" @change="changeBackgroundOpacity" /></label>
-        <div class="sc-background-actions">
-          <button class="button ghost" type="button" :disabled="savingAppearance || changingBackground" @click="importBackground"><LoaderCircle v-if="changingBackground" :size="16" /><ImagePlus v-else :size="16" />选择聊天背景</button>
-          <button class="button ghost" type="button" :disabled="savingAppearance || changingBackground || !snapshot?.chat_appearance.background_asset" @click="clearBackground"><ImageOff :size="16" />恢复默认背景</button>
+        <div class="sc-background-candidates" aria-label="可用背景图片">
+          <button v-for="candidate in backgroundCandidates" :key="candidate.asset" type="button" :aria-pressed="appearanceDraft.background_asset === candidate.asset" :disabled="appearanceBusy" @click="chooseBackground(candidate)"><img :src="candidate.preview_data_url" :alt="candidate.label" /><span>{{ candidate.label }}</span><CheckCircle2 v-if="appearanceDraft.background_asset === candidate.asset" :size="16" /></button>
+          <template v-if="backgroundTab === 'pet'"><button v-if="!backgroundCandidates.some(item => item.kind === 'identity')" type="button" disabled>暂未设置主图</button><button v-if="!backgroundCandidates.some(item => item.kind === 'reference')" type="button" disabled>暂无参考照片</button></template>
+          <p v-else-if="!backgroundCandidates.length" class="sc-settings-note">还没有本地背景，选择一张图片试试。</p>
         </div>
-        <p v-if="appearanceError" class="sc-alert" role="alert">{{ appearanceError }}</p>
+        <label class="sc-background-opacity"><span>背景可见度<output>{{ Math.round(appearanceDraft.background_opacity * 100) }}%</output></span><input v-model.number="appearanceDraft.background_opacity" aria-label="背景可见度" type="range" min="0" :max="backgroundOpacityMax" step="0.01" :disabled="appearanceBusy" /></label>
+        <div class="sc-background-actions">
+          <button class="button ghost" type="button" :disabled="appearanceBusy" @click="importBackground"><LoaderCircle v-if="changingBackground" :size="16" /><ImagePlus v-else :size="16" />从本机选择</button>
+          <button class="button ghost" type="button" :aria-pressed="!!appearanceDraft.background_overridden && !appearanceDraft.background_asset" :disabled="appearanceBusy" @click="clearBackground"><CheckCircle2 v-if="appearanceDraft.background_overridden && !appearanceDraft.background_asset" :size="16" /><ImageOff v-else :size="16" />不使用背景</button>
+        </div>
+        <p class="sc-settings-note">支持 PNG、JPG、WebP；图片仅保存在本机。选择后点击保存才应用。</p>
+        </template>
+        <p v-if="appearanceError" ref="appearanceAlert" class="sc-alert" role="alert">{{ appearanceError }}</p>
       </div>
-      <template #footer><span class="sc-settings-note">{{ changingBackground || savingAppearance ? "正在保存…" : "调整后立即保存" }}</span><button class="button primary" type="button" :disabled="savingAppearance || changingBackground" @click="showAppearance = false">完成</button></template>
+      <template #footer><span class="sc-settings-note">{{ changingBackground ? "正在读取本机图片…" : savingAppearance ? "正在保存…" : appearanceDirty ? "有未保存的调整" : "当前设置已保存" }}</span><button class="button ghost" type="button" :disabled="savingAppearance || changingBackground" @click="closeAppearance">取消</button><button class="button primary" type="button" :disabled="appearanceBusy || !appearanceDirty" @click="saveBackground">保存背景</button></template>
     </ModalDialog>
 
     <div class="sc-conversation">
       <div v-if="backgroundDataUrl" class="sc-background" aria-hidden="true" />
       <div ref="messageList" class="sc-messages" role="log" aria-label="对话消息" :aria-busy="snapshotLoading">
         <div v-if="props.desktopV4 && snapshotLoading && !snapshot" class="sc-state" role="status"><LoaderCircle :size="32" /><strong>正在读取对话…</strong><p>正在读取历史记录与最新对话</p></div>
-        <div v-else-if="props.desktopV4 && !snapshot && snapshotError" class="sc-state" role="status"><MessageCircle :size="32" /><strong>对话暂未读取</strong><p>{{ snapshotError }}</p><button type="button" class="sc-state-action" :disabled="snapshotLoading" @click="refresh">重新读取</button></div>
+        <div v-else-if="props.desktopV4 && !snapshot && snapshotError" class="sc-state" role="status"><MessageCircle :size="32" /><strong>对话暂未读取</strong><p>{{ snapshotError }}</p><button type="button" class="sc-state-action" :disabled="snapshotLoading" @click="refresh()">重新读取</button></div>
         <div v-else-if="props.desktopV4 && !snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-state"><MessageCircle :size="32" /><strong>想说什么都可以。</strong><p>和{{ snapshot?.pet_name ?? '桌宠' }}聊聊天、记一个提醒，或者安静待一会儿。</p></div>
         <p v-else-if="snapshotLoading && !snapshot" class="sc-empty" role="status">正在读取对话…</p>
         <p v-else-if="!snapshotLoading && !snapshotError && !snapshot?.messages.length" class="sc-empty">还没有开始说话，写一句此刻想说的就好。</p>
         <template v-for="(message, index) in snapshot?.messages" :key="message.id">
           <time v-if="index === 0 || dayOf(message.time) !== dayOf(snapshot?.messages[index - 1]?.time ?? '')" class="sc-date" :datetime="message.time">{{ formatDateStamp(message.time) }}</time>
           <article class="sc-message" :class="message.role === 'owner' ? 'sc-owner' : 'sc-pet'" :title="formatDate(message.time)">
-            <div v-if="message.role !== 'owner'" class="sc-avatar" :title="snapshot?.pet_name"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><MessageCircle v-else :size="16" aria-hidden="true" /></div>
+            <div v-if="message.role !== 'owner'" class="sc-avatar" :title="snapshot?.pet_name"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><SpritePlayer v-else-if="portraitManifest" :manifest="portraitManifest" action-id="idle" :scale="28 / Math.max(portraitManifest.cell_width, portraitManifest.cell_height)" :loop="true" /><MessageCircle v-else :size="16" aria-hidden="true" /></div>
             <div v-else-if="props.desktopV4" class="sc-avatar sc-owner-avatar" aria-label="我">我</div>
             <div class="sc-message-content">
+              <span v-if="message.role !== 'owner' && replySourceLabel(message.source)" class="sc-reply-source">{{ replySourceLabel(message.source) }}</span>
               <p class="sc-bubble">{{ message.content }}</p>
               <div v-if="draft?.receipts[message.id]" class="sc-receipt">
                 <div><span class="sc-receipt-title"><CheckCircle2 :size="14" />{{ props.desktopV4 ? '提醒已保存' : '已添加提醒' }}</span><span class="sc-muted sc-receipt-meta">{{ formatDate(draft.receipts[message.id]!.due_at) }} · {{ draft.receipts[message.id]!.title }}</span></div>
@@ -356,20 +508,21 @@ onBeforeUnmount(() => {
             </div>
           </article>
         </template>
-        <div v-if="loading && props.desktopV4" class="sc-pending" role="status"><div class="sc-avatar"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><MessageCircle v-else :size="16" aria-hidden="true" /></div><span>{{ snapshot?.pet_name ?? '桌宠' }}正在回复，内容已保留…</span></div>
+        <div v-if="loading && props.desktopV4" class="sc-pending" role="status"><div class="sc-avatar"><img v-if="portrait" :src="portrait" :alt="snapshot?.pet_name" @error="portrait = ''" /><SpritePlayer v-else-if="portraitManifest" :manifest="portraitManifest" action-id="idle" :scale="28 / Math.max(portraitManifest.cell_width, portraitManifest.cell_height)" :loop="true" /><MessageCircle v-else :size="16" aria-hidden="true" /></div><span>{{ snapshot?.pet_name ?? '桌宠' }}正在回复，内容已保留…</span></div>
         <p v-else-if="loading" class="sc-pending" role="status"><LoaderCircle :size="15" />正在回复，内容已保留…</p>
         <div v-if="props.desktopV4 && (error || draft?.feedback || (snapshotError && snapshot))" class="sc-feedback" :class="{ 'sc-feedback-local': draft?.fallback }" role="status">
           <span>{{ snapshotError || error || draft?.feedback }}</span>
-          <div class="sc-feedback-actions"><button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh"><RefreshCw :size="14" />重新读取</button><button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button><button v-if="draft?.fallback" type="button" @click="navigate('ai')">智能对话设置</button></div>
+          <div class="sc-feedback-actions"><button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh()"><RefreshCw :size="14" />重新读取</button><button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button><button v-if="draft?.fallback" type="button" @click="navigate('ai')">智能对话设置</button></div>
         </div>
       </div>
     </div>
 
     <div v-if="!props.desktopV4 && (snapshotError || error || draft?.feedback)" class="sc-feedback" role="status">
       <span>{{ snapshotError || error || draft?.feedback }}</span>
-      <button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh"><RefreshCw :size="14" />重新读取</button>
+      <button v-if="snapshotError || draft?.failedRequestId" type="button" :disabled="snapshotLoading || loading" @click="refresh()"><RefreshCw :size="14" />重新读取</button>
       <button v-if="draft?.failedRequestId" type="button" :disabled="composerDisabled" @click="send(true)"><RotateCcw :size="14" />重试本条</button>
       <button v-if="draft?.fallback" type="button" @click="navigate('ai')">智能对话</button>
+    </div>
     </div>
     <form class="sc-composer-section" @submit.prevent="send()">
       <div class="sc-composer-card">
@@ -380,7 +533,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </form>
-    </div>
   </section>
 </template>
 
@@ -405,7 +557,7 @@ onBeforeUnmount(() => {
 .sc-divider { height: 12px; width: 1px; background: var(--s-line, #e5e7eb); flex-shrink: 0; }
 .sc-tool-label { display: none; }
 .sc-conversation { flex: 1; min-height: 0; position: relative; display: flex; overflow: hidden; }
-.sc-background { position: absolute; inset: 0; background: var(--chat-background-image) center / cover; opacity: var(--chat-background-opacity, .26); pointer-events: none; }
+.sc-background { position: absolute; inset: 0; background: var(--chat-background-image) center / contain no-repeat; opacity: var(--chat-background-opacity, .26); pointer-events: none; }
 .sc-messages { position: relative; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 10px; }
 .sc-date { align-self: center; color: var(--s-muted, #60646c); font-size: 12px; margin-bottom: 2px; }
 .sc-message { display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0; width: 100%; }

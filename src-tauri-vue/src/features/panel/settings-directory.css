@@ -1,0 +1,39 @@
+/* 设置目录沿用 StudyDesk 的轻量入口和原位排序，使用产品现有外观令牌。 */
+.desktop-v4 .v4-settings.is-continuous .v4-settings-categories { gap: 12px; }
+.desktop-v4 .settings-group-order-heading { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 0; }
+.desktop-v4 .settings-group-order-heading > p { margin: 6px 10px; color: var(--v4-muted); font-size: 12px; line-height: 20px; }
+.desktop-v4 .v4-settings-group:first-child .settings-group-order-heading { margin-top: 0; }
+.desktop-v4 .v4-settings-categories .settings-category-link { display: flex; align-items: center; justify-content: flex-start; flex: 1; min-width: 0; min-height: 32px; height: auto; margin: 0; padding: 4px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--v4-muted); font-size: 12px; line-height: 20px; font-weight: 600; }
+.desktop-v4 .v4-settings-categories .settings-category-link.is-current-group { color: var(--v4-text); }
+.desktop-v4 .v4-settings-categories .settings-category-link:hover:not(:disabled) { background: var(--v4-hover); }
+.desktop-v4 .settings-category-page { display: flex; flex: none; flex-direction: column; min-width: 0; gap: 16px; padding: 0 0 16px; }
+.desktop-v4 .settings-category-page-heading { flex: none; padding: 4px 4px 0; }
+.desktop-v4 .settings-category-page-heading h2 { margin: 0; color: var(--v4-text); font-size: 20px; line-height: 28px; font-weight: 700; }
+.desktop-v4 .settings-category-page-heading p { margin: 5px 0 0; color: var(--v4-muted); font-size: 12px; line-height: 20px; }
+.desktop-v4 .v4-settings-directory .settings-directory-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.desktop-v4 .v4-settings-categories .settings-directory-link { flex: 1; min-width: 0; width: auto; }
+.desktop-v4 .v4-settings-categories.is-ordering .settings-directory-link:disabled { opacity: 1; cursor: default; }
+.desktop-v4 .v4-settings-categories .settings-order-handle { display: inline-flex; flex: 0 0 28px; justify-content: center; align-items: center; width: 28px; min-width: 28px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--v4-muted); cursor: grab; }
+.desktop-v4 .v4-settings-categories .settings-order-handle:active { cursor: grabbing; }
+.desktop-v4 .v4-settings-categories .settings-order-handle:hover:not(:disabled) { background: var(--v4-hover); color: var(--v4-text); }
+.desktop-v4 .v4-settings-directory .settings-order-open,
+.desktop-v4 .v4-settings-compact .settings-order-open { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; align-self: flex-start; width: auto; min-height: 32px; padding: 4px 8px; margin-top: 12px; border: 0; border-radius: 4px; background: transparent; color: var(--v4-muted); font-size: 12px; line-height: 20px; }
+.desktop-v4 .v4-settings-compact .settings-order-open { margin-top: 0; flex-shrink: 0; }
+.desktop-v4 .settings-order-open:hover:not(:disabled) { background: var(--v4-hover); color: var(--v4-text); }
+.desktop-v4 .settings-order-toolbar { flex: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--v4-line); }
+.desktop-v4 .settings-order-toolbar > p { margin: 0 0 8px; color: var(--v4-muted); font-size: 12px; line-height: 20px; }
+.desktop-v4 .settings-order-toolbar .settings-order-error { color: var(--s-danger); }
+.desktop-v4 .settings-order-toolbar-actions, .desktop-v4 .settings-order-recovery { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.desktop-v4 .settings-order-toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--v4-text); font-size: 12px; line-height: 20px; }
+.desktop-v4 .settings-order-toolbar .settings-order-done { color: var(--v4-primary); font-weight: 600; }
+.settings-order-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.desktop-v4 .v4-settings-heading .settings-status-action { flex: none; min-height: 32px; padding: 4px 8px; border-color: transparent; background: transparent; color: var(--s-danger); font-size: 12px; line-height: 20px; }
+.desktop-v4 .settings-status-action:hover:not(:disabled) { background: var(--v4-hover); }
+.settings-v4 .settings-recovery-footer { flex-wrap: wrap; gap: 10px 12px; }
+.settings-v4 .settings-recovery-footer > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.settings-v4 .settings-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 680px) {
+  .desktop-v4 .v4-settings-body.is-ordering .v4-settings-directory { display: flex; flex: 1; width: 100%; max-width: none; }
+  .desktop-v4 .v4-settings-body.is-ordering .v4-settings-categories { display: flex; }
+  .desktop-v4 .v4-settings-body.is-ordering .v4-settings-content { display: none; }
+}

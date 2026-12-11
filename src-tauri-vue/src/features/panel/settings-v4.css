@@ -1,6 +1,18 @@
 /* v4 设置正文沿用既有语义配色；外观样板的专用布局保持不变。 */
+.appearance-v4 .appearance-section-heading { display: flex; flex-wrap: wrap; align-items: center; min-height: 58px; gap: 8px 12px; padding: 16px 24px; color: var(--v4-text); }
+.appearance-v4 .appearance-section-heading h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; }
+.appearance-v4 .appearance-section-heading > .settings-defaults-button { margin-left: auto; }
+.appearance-v4 .appearance-section-heading > span { min-width: 0; padding: 2px 6px; border: 1px solid var(--v4-line); border-radius: 4px; background: var(--v4-control); color: var(--v4-muted); font-size: 12px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appearance-v4 .panel-custom-field { display: grid; grid-template-columns: minmax(100px, 160px) minmax(0, 1fr); gap: 16px; align-items: center; }
+.appearance-v4 .panel-custom-field .app-select { width: 100%; min-width: 0; }
+.appearance-v4 .panel-corner-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.appearance-v4 .panel-corner-options button { min-height: 38px; padding: 6px 14px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); }
+.appearance-v4 .panel-corner-options button.active { color: var(--v4-on-primary); background: var(--v4-primary); border-color: var(--v4-primary); }
+.appearance-v4 .panel-background-preview { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: 150px; overflow: hidden; border: 1px solid var(--v4-line); border-radius: 10px; color: var(--v4-muted); background: var(--v4-surface); }
+.appearance-v4 .panel-background-preview img { display: block; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; }
+.appearance-v4 .panel-background-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-v4:not(.appearance-v4) .settings-fields { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 24px; gap: 16px; scrollbar-color: var(--v4-line) transparent; scrollbar-width: thin; }
-.settings-v4:not(.appearance-v4) .content-section { display: flex; flex: none; flex-direction: column; gap: 16px; min-width: 0; margin: 0; padding: 20px 24px; border: 1px solid var(--v4-line); border-radius: 18px; background: var(--v4-surface); }
+.settings-v4:not(.appearance-v4) .content-section { display: flex; flex: none; flex-direction: column; gap: 16px; min-width: 0; margin: 0; padding: 20px 24px; border: 1px solid var(--v4-line); border-radius: 12px; background: var(--v4-control); }
 .settings-v4:not(.appearance-v4) .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding: 0; border: 0; }
 .settings-v4:not(.appearance-v4) .section-heading h2 { margin: 0; color: var(--v4-text); font-size: 16px; line-height: 24px; font-weight: 700; }
 .settings-v4:not(.appearance-v4) .section-heading > span { max-width: 64%; color: var(--v4-muted); text-align: right; font-size: 12px; line-height: 18px; }
@@ -76,7 +88,14 @@
 .settings-v4 .s-state { flex: 1; }
 .provider-settings-v4 .settings-helper { display: flex; align-items: flex-start; gap: 8px; }
 .provider-settings-v4 .settings-helper svg { flex: none; }
+.settings-category-tools { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 16px; font-size: 12px; line-height: 18px; color: var(--v4-muted); }
+.settings-directory-row { display: grid; gap: 6px; min-width: 0; }
+.settings-directory-row > label { color: var(--v4-text); font-size: 14px; line-height: 22px; font-weight: 600; }
+.settings-directory-row > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-directory-row > div > input { flex: 1; min-width: 0; width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); font-size: 14px; line-height: 22px; }
+.settings-directory-row > small { color: var(--v4-muted); font-size: 12px; line-height: 18px; }
 @media (max-width: 680px) {
+  .appearance-v4 .appearance-section-heading { padding-inline: 20px; gap: 8px; }
   .settings-v4:not(.appearance-v4) .settings-fields { padding: 16px; }
   .settings-v4:not(.appearance-v4) .content-section { padding: 16px; }
   .settings-v4:not(.appearance-v4) .settings-range-control,
@@ -85,3 +104,40 @@
   .settings-v4 .s-form-footer { padding: 0 16px; gap: 8px; }
   .settings-v4 .s-footer-actions { gap: 8px; }
 }
+
+/* 连续设置目录由外壳统一滚动；每个表单仍独立管理自己的保存队列。 */
+.settings-v4.settings-continuous { position: static; display: flex; flex: none; flex-direction: column; width: 100%; min-height: 0; overflow: visible; }
+.settings-v4.settings-continuous .settings-fields { display: flex; flex: none; flex-direction: column; overflow: visible; padding: 0; gap: 16px; }
+.settings-v4.settings-continuous .sticky-form-actions { position: static; width: auto; min-height: 48px; margin: 0; padding: 8px 16px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); }
+
+/* StudyDesk：标题与当前值一行，范围和滑轨单独一行。 */
+.settings-v4 .settings-slider-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px 0; }
+.settings-v4 .settings-slider-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--v4-text); font-size: 14px; line-height: 22px; }
+.settings-v4 .settings-slider-heading label { min-width: 0; font-weight: 600; }
+.settings-v4 .settings-slider-heading strong { flex: none; font-weight: 700; }
+.settings-v4 .settings-slider-track { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.settings-v4 .settings-slider-track span { flex: none; white-space: nowrap; }
+.settings-v4 .settings-slider-track input[type="range"] { display: block; flex: 1 1 auto; min-width: 0; width: 100%; height: 24px; margin: 0; padding: 0; border: 0; box-shadow: none; background: transparent; accent-color: var(--v4-primary); appearance: auto; }
+.settings-v4 .settings-slider-help { color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.settings-v4 .settings-defaults-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  height: auto;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--v4-muted);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 400;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.settings-v4 .settings-defaults-button:hover:not(:disabled) { color: var(--v4-primary); background: transparent; }
+.settings-v4 .settings-defaults-button > svg { flex: none; }
+.settings-v4 .section-heading { flex-wrap: wrap; }

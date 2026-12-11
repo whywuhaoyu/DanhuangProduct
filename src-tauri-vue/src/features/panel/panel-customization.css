@@ -1,0 +1,58 @@
+/* 普通窗口共用外观；精灵、说话气泡和蝴蝶保留各自的透明与造型契约。 */
+:root { --ui-container-line: var(--v4-line); }
+:root[data-panel-border="soft"] { --ui-container-line: color-mix(in srgb, var(--v4-line) 45%, var(--v4-control)); }
+:root[data-panel-border="none"] { --ui-container-line: transparent; }
+
+/* 容器外框随设置变化；输入边界、选中状态、焦点和错误仍有明确含义。 */
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-border]
+  :is(.stitch-ui, .stitch-ui *):is(section, article, aside, fieldset, .modal-dialog, .confirm-dialog, .date-time-picker-dialog, .choice-popup, .quick-menu-surface, .v4-settings-directory, .sc-workspace, .sc-composer, .sc-bubble, .sc-receipt, .bubble-design-preview, .settings-order-group, .data-settings-card, .material-panel, .story-body-surface, .story-attachment-section, .ai-free-intro, .ai-service-description, .behavior-presets, .data-security-note, .data-setting-row, .interaction-stage, .interaction-motion, .mac-build-facts, .mac-build-pets, .mac-build-specs, .material-checker, .material-config, .material-drop, .pet-maker-info, .pet-picker-popup, .pet-setup-complete, .pet-setup-material-row, .runtime-directory-row, .settings-load-section, .sticky-form-actions, .reminder-history, .reminder-parse, .todo-item, .memory-banner, .memory-candidate, .memory-learning, .memory-saved-row, .recall-bubble, .stitch-window-menu, .story-context-candidate, .studio-provider, .pet-action-list > li, .pet-setup-action-list > li, .theme-picker > button, .bubble-style-picker > button, .panel-border-options > button, .panel-corner-options > button, .v4-navigation-picker > button, [class$="-card"], [class*="-card "]):not([role="alert"], .is-error, .error, .danger, .data-danger-card, .selected, .active, [aria-selected="true"], [aria-pressed="true"]) {
+  border-color: var(--ui-container-line);
+}
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-border]
+  .stitch-ui :is(.theme-picker, .bubble-style-picker, .panel-border-options, .panel-corner-options, .v4-navigation-picker) > button:is(.active, [aria-pressed="true"]) {
+  border-color: var(--v4-primary);
+  box-shadow: none;
+}
+
+/* 普通内容与浮层使用同一圆角；控件上限为 8px，避免大圆角挤压输入区域。 */
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-corner="custom"]
+  :is(.stitch-ui, .stitch-ui *):is(section, article, aside, fieldset, .modal-dialog, .confirm-dialog, .date-time-picker-dialog, .choice-popup, .quick-menu-surface, .v4-settings-directory, .sc-workspace, .sc-composer, .sc-bubble, .sc-receipt, .sh-stage, .pet-manager-card, .bubble-design-preview, .settings-order-group, .data-settings-card, .material-panel, .story-body-surface, .story-attachment-section, .ai-free-intro, .ai-service-description, .behavior-presets, .data-security-note, .data-setting-row, .interaction-stage, .interaction-motion, .mac-build-facts, .mac-build-pets, .mac-build-specs, .material-checker, .material-config, .material-drop, .pet-maker-info, .pet-picker-popup, .pet-setup-complete, .pet-setup-material-row, .runtime-directory-row, .settings-load-section, .sticky-form-actions, .reminder-history, .reminder-parse, .todo-item, .memory-banner, .memory-candidate, .memory-learning, .memory-saved-row, .recall-bubble, .stitch-window-menu, .story-context-candidate, .studio-provider, .pet-action-list > li, .pet-setup-action-list > li, [class$="-card"], [class*="-card "]):not(.desktop-v4, .stitch-panel-frame, .stitch-workspace, .stitch-settings-workspace, .stitch-chat, .stitch-chat-window, .stitch-reminder-window, .reminder-manager, .reminder-list-host, .reminder-due) {
+  border-radius: var(--panel-corner);
+}
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-corner="custom"]
+  .stitch-ui :is(button, input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]), textarea, select, .app-select, .reminder-search, .sc-input-shell):not(.switch, .toggle-switch, .pet-brand-avatar, .sc-avatar, .reminder-window-close, .settings-window-close, .stitch-close, .v4-nav button, .stitch-system-buttons button, .reminder-system-buttons button, .settings-window-controls button) {
+  border-radius: min(var(--panel-corner), 8px);
+}
+
+/* 传送到 body 的弹窗、日期选择和菜单同样继承字体，不依赖主面板的 DOM 位置。 */
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"]) :is(.stitch-ui, .stitch-ui :is(button, input, select, textarea, code, pre)) {
+  font-family: var(--v4-font) !important;
+}
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-font-scale="custom"]
+  :is(.stitch-ui, .stitch-ui *):is(h1, h2, h3, h4, p, li, label, button, input, textarea, select, span, strong, small, output, time, a, summary, legend, dt, dd, th, td, code, pre) {
+  font-size: calc(var(--panel-original-font-size, 14px) * var(--panel-font-scale, 1)) !important;
+  line-height: 1.5 !important;
+}
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-font-scale="custom"] .stitch-ui :is(h1, h2, h3, h4) { line-height: 1.35 !important; }
+
+/* 通用背景用于普通页面。聊天若已单独选择背景，继续以其明确设置为准。 */
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-background="true"] :is(.desktop-v4 .stitch-workspace, .stitch-reminder-window, .quick-menu-surface, .stitch-chat:not([style*="--chat-background-image"]) .sc-workspace) {
+  background-image: linear-gradient(color-mix(in srgb, var(--v4-page) calc(100% - var(--panel-background-opacity, 24%)), transparent), color-mix(in srgb, var(--v4-page) calc(100% - var(--panel-background-opacity, 24%)), transparent)), var(--panel-background-image);
+  background-size: 100% 100%, contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+:root[data-window="panel"][data-panel-background="true"] .desktop-v4 :is(.v4-settings, .settings-form, .settings-fields, .v4-settings-content, .stitch-home, .sh-stage) { background: transparent; }
+
+/* 到期提醒保留紧急语义色，其余界面令牌与普通窗口保持一致。 */
+:root[data-window="reminder"] .stitch-reminder-window.has-due-reminder {
+  --due-page: var(--v4-page); --due-surface: var(--v4-surface); --due-card: var(--v4-control);
+  --due-text: var(--v4-text); --due-muted: var(--v4-muted); --due-line: var(--v4-line);
+  --due-primary: var(--v4-primary); --due-on-primary: var(--v4-on-primary);
+  --due-hover: var(--v4-hover); --due-badge: var(--v4-surface); --due-badge-text: var(--v4-muted); --due-window-hover: var(--v4-hover);
+}
+
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"]) .stitch-ui :is(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--v4-focus);
+  outline-offset: 2px;
+}
