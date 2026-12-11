@@ -38,25 +38,76 @@
 .stitch-reminder-window .reminder-window-footer { display: flex; flex: 0 0 40px; height: 40px; align-items: center; justify-content: space-between; padding: 0 14px; border-top: 1px solid var(--s-line); }
 .stitch-reminder-window .reminder-window-footer button, .stitch-reminder-window .reminder-due-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--s-muted); font-size: 14px; cursor: pointer; box-shadow: none; }
 .stitch-reminder-window .reminder-window-footer button:hover:not(:disabled), .stitch-reminder-window .reminder-due-link:hover:not(:disabled) { color: var(--s-accent); }
+/* Stitch 96a3e72652b54677adcb49f44329a6ff：到期态独立配色，不覆盖列表与其他窗口。 */
+.stitch-reminder-window.has-due-reminder {
+  --due-page: #fff; --due-surface: #f5f6f8; --due-card: #fff; --due-text: #191919; --due-muted: #65676b;
+  --due-line: #e2e4e8; --due-primary: #191919; --due-on-primary: #fff; --due-danger: #dc3545;
+  --due-danger-bg: #fff5f5; --due-danger-line: #ffd2d2; --due-hover: #eceef2; --due-badge: #f0f2f5; --due-badge-text: #505256;
+  --due-window-hover: #e8eaed; --due-close-hover: #e81123;
+  background: var(--due-page); color: var(--due-text); font-family: var(--v4-font, Montserrat, "Noto Sans SC", "Microsoft YaHei UI", sans-serif); font-size: 14px; line-height: 22px;
+}
+:root[data-theme="night"] .stitch-reminder-window.has-due-reminder {
+  --due-page: #1a1a1e; --due-surface: #24242a; --due-card: #1f1f24; --due-text: #ededf0; --due-muted: #9e9ea8;
+  --due-line: #33333c; --due-primary: #ededf0; --due-on-primary: #191919; --due-danger: #ff6b72;
+  --due-danger-bg: #351c20; --due-danger-line: #52272e; --due-hover: #2e2e36; --due-badge: #2c2c34; --due-badge-text: #bcbcc6; --due-window-hover: #2e2e36;
+}
+:root[data-theme="dawn"] .stitch-reminder-window.has-due-reminder {
+  --due-page: #faf7f2; --due-surface: #f2ece1; --due-card: #fff; --due-text: #2d2721; --due-muted: #7d746b;
+  --due-line: #e5dcd0; --due-primary: #2d2721; --due-on-primary: #faf7f2; --due-danger: #c84630;
+  --due-danger-bg: #fdf1ee; --due-danger-line: #f7d0c8; --due-hover: #e8e0d2; --due-badge: #ede5d8; --due-badge-text: #6b6258;
+  --due-window-hover: #e8e0d2; --due-close-hover: #c84630;
+}
+:root[data-theme="garden"] .stitch-reminder-window.has-due-reminder {
+  --due-page: #f6f8f6; --due-surface: #e8ece8; --due-card: #fff; --due-text: #1f2823; --due-muted: #63736a;
+  --due-line: #d6ded7; --due-primary: #1f2823; --due-on-primary: #f6f8f6; --due-danger: #bf4343;
+  --due-danger-bg: #fdf0f0; --due-danger-line: #f5d0d0; --due-hover: #dee6df; --due-badge: #dfe8e1; --due-badge-text: #516258;
+  --due-window-hover: #dee6df; --due-close-hover: #bf4343;
+}
+.stitch-reminder-window.has-due-reminder .reminder-titlebar { border-color: var(--due-line); background: var(--due-page); }
+.stitch-reminder-window.has-due-reminder .reminder-title-drag { gap: 8px; color: var(--due-text); font-size: 13px; font-weight: 500; letter-spacing: -.2px; }
+.stitch-reminder-window.has-due-reminder .reminder-system-buttons button { width: 44px; color: var(--due-text); }
+.stitch-reminder-window.has-due-reminder .reminder-system-buttons button:hover:not(:disabled) { color: var(--due-text); background: var(--due-window-hover); }
+.stitch-reminder-window.has-due-reminder .reminder-system-buttons .reminder-window-close:hover:not(:disabled) { color: #fff; background: var(--due-close-hover); }
+.stitch-reminder-window.has-due-reminder .reminder-system-buttons button:disabled { opacity: .55; }
 .stitch-reminder-window .reminder-due { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
-.stitch-reminder-window .reminder-due-content { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 12px; }
-.stitch-reminder-window .reminder-due-time { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--s-accent); font-size: 12px; font-weight: 600; }
-.stitch-reminder-window .reminder-due-time > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--primary-soft); }
-.stitch-reminder-window .reminder-due h1 { margin: 0 0 6px; color: var(--s-text); font-size: 22px; font-weight: 700; line-height: 30px; overflow-wrap: anywhere; }
-.stitch-reminder-window .reminder-due-note { margin: 0 0 12px; color: var(--s-text); font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.stitch-reminder-window .reminder-due-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; color: var(--s-muted); font-size: 12px; }
-.stitch-reminder-window .reminder-due-important { color: var(--s-accent); }
-.stitch-reminder-window .reminder-due-queue { margin: 8px 0 0; color: var(--s-muted); font-size: 12px; }
-.stitch-reminder-window .reminder-due-link { margin-top: 4px; }
-.stitch-reminder-window .reminder-due-footer { flex: 0 0 auto; display: grid; gap: 8px; padding: 10px 24px 14px; border-top: 1px solid var(--s-line); background: var(--s-surface); }
-.stitch-reminder-window .reminder-due-footer button { display: inline-flex; align-items: center; justify-content: center; height: 36px; min-height: 36px; padding: 0 12px; border: 1px solid var(--s-line); border-radius: 6px; background: var(--s-surface); color: var(--s-text); font-size: 14px; line-height: 1.5; cursor: pointer; box-shadow: none; transition: background-color 100ms, color 100ms; }
-.stitch-reminder-window .reminder-due-footer button:hover:not(:disabled) { border-color: var(--s-accent); color: var(--s-accent); background: var(--s-hover); }
-.stitch-reminder-window .reminder-due-footer .reminder-due-complete { color: var(--s-send-text); border-color: transparent; background: var(--s-send); }
-.stitch-reminder-window .reminder-due-footer .reminder-due-complete:hover:not(:disabled) { color: var(--s-send-text); background: var(--s-send-hover); }
+.stitch-reminder-window .reminder-due-content { display: flex; flex: 1 1 auto; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 24px 24px 20px; }
+.stitch-reminder-window .reminder-due-content > * { flex-shrink: 0; }
+.stitch-reminder-window .reminder-due-headline { display: flex; flex-direction: column; gap: 8px; }
+.stitch-reminder-window .reminder-due-time { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--due-muted); font-size: 13px; line-height: 20px; font-weight: 500; }
+.stitch-reminder-window .reminder-due h1 { margin: 0; color: var(--due-text); font-size: 22px; line-height: 30px; font-weight: 700; letter-spacing: -.3px; overflow-wrap: anywhere; }
+.stitch-reminder-window .reminder-due-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.stitch-reminder-window .reminder-due-meta > span { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; color: var(--due-badge-text); background: var(--due-badge); font-size: 12px; line-height: 18px; font-weight: 500; white-space: nowrap; }
+.stitch-reminder-window .reminder-due-meta > .reminder-due-important { border: 1px solid var(--due-danger-line); color: var(--due-danger); background: var(--due-danger-bg); font-weight: 600; }
+.stitch-reminder-window .reminder-due-note-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--due-line); border-radius: 10px; background: var(--due-surface); }
+.stitch-reminder-window .reminder-due-note { margin: 0; color: var(--due-text); font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stitch-reminder-window .reminder-due-secondary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; border-top: 1px dashed var(--due-line); font-size: 13px; line-height: 20px; }
+.stitch-reminder-window .reminder-due-queue { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--due-muted); }
+.stitch-reminder-window .reminder-due-queue > i { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--due-muted); }
+.stitch-reminder-window .reminder-due-link { min-height: 0; height: auto; flex-shrink: 0; margin: -4px -6px; padding: 4px 6px; border: 0; border-radius: 4px; background: none; color: var(--due-text); font-size: 13px; line-height: 20px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.stitch-reminder-window .reminder-due-link:hover:not(:disabled) { color: var(--due-text); opacity: .75; }
+.stitch-reminder-window .reminder-due-footer { flex: 0 0 auto; display: flex; flex-direction: column; gap: 14px; padding: 18px 24px 22px; border-top: 1px solid var(--due-line); background: var(--due-page); }
+.stitch-reminder-window .reminder-due-footer button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 16px; border: 1px solid var(--due-line); border-radius: 10px; background: var(--due-card); color: var(--due-text); font-family: inherit; font-size: 14px; line-height: 22px; font-weight: 500; cursor: pointer; box-shadow: none; transition: background-color 150ms, border-color 150ms; }
+.stitch-reminder-window .reminder-due-footer button:hover:not(:disabled) { background: var(--due-hover); }
+.stitch-reminder-window .reminder-due-footer button:active:not(:disabled) { transform: scale(.99); }
+.stitch-reminder-window .reminder-due-footer .reminder-due-complete { width: 100%; color: var(--due-on-primary); border-color: transparent; background: var(--due-primary); font-weight: 600; }
+.stitch-reminder-window .reminder-due-footer .reminder-due-complete:hover:not(:disabled) { background: var(--due-primary); opacity: .9; }
 .stitch-reminder-window .reminder-due-snooze { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.stitch-reminder-window .reminder-due-hint { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 0; color: var(--s-muted); font-size: 12px; }
-.stitch-reminder-window .reminder-due-error { max-height: 72px; margin: 0; overflow-y: auto; color: var(--s-text); font-size: 12px; overflow-wrap: anywhere; }
-.stitch-reminder-window .reminder-due button:disabled { opacity: .5; cursor: not-allowed; }
+.stitch-reminder-window .reminder-due-tomorrow { grid-column: span 2; }
+.stitch-reminder-window .reminder-due-hint { display: flex; justify-content: space-between; gap: 4px 12px; margin: 0; color: var(--due-muted); font-size: 12px; line-height: 18px; }
+.stitch-reminder-window .reminder-due-hint > :first-child { color: var(--due-text); font-weight: 600; }
+.stitch-reminder-window .reminder-due-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 14px; border: 1px solid var(--due-danger-line); border-radius: 8px; color: var(--due-danger); background: var(--due-danger-bg); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.stitch-reminder-window .reminder-due-error-copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.stitch-reminder-window .reminder-due-error-copy > svg { flex-shrink: 0; }
+.stitch-reminder-window .reminder-due-retry { height: 38px; min-height: 38px; flex-shrink: 0; padding: 0 14px; border: 1px solid var(--due-danger); border-radius: 10px; color: var(--due-danger); background: transparent; font: inherit; font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.stitch-reminder-window .reminder-due-retry:hover:not(:disabled) { color: #fff; background: var(--due-danger); }
+.stitch-reminder-window .reminder-due button:disabled { opacity: .55; cursor: not-allowed; }
+.stitch-reminder-window .reminder-due-footer .reminder-due-complete:disabled { background: var(--due-hover); color: var(--due-muted); }
+@media (max-width: 480px), (max-height: 500px) {
+  .stitch-reminder-window .reminder-due-content { padding: 16px 16px 14px; gap: 12px; }
+  .stitch-reminder-window .reminder-due-note-card { padding: 10px 12px; gap: 4px; }
+  .stitch-reminder-window .reminder-due-footer { padding: 12px 16px 14px; gap: 10px; }
+  .stitch-reminder-window .reminder-due-snooze { gap: 6px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .stitch-reminder-window *, .stitch-reminder-window *::before, .stitch-reminder-window *::after { transition: none; animation: none; scroll-behavior: auto; }
 }

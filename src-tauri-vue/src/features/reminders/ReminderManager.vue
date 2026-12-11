@@ -2,12 +2,13 @@
 import "./today.css";
 import NumberField from "../../components/NumberField.vue";
 import AppSelect from "../../components/AppSelect.vue";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   BellRing,
   Check,
   ChevronDown,
+  Clock3,
   EllipsisVertical,
   ExternalLink,
   History,
@@ -18,7 +19,6 @@ import {
   RotateCcw,
   Search,
   Trash2,
-  X,
 } from "@lucide/vue";
 import { runtimeApi, isTauri } from "../../api/runtime";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
@@ -26,17 +26,20 @@ import ModalDialog from "../../components/ModalDialog.vue";
 import DateTimePicker from "../../components/DateTimePicker.vue";
 import { pushToast } from "../../composables/feedback";
 import { toUserFacingError } from "../../composables/userError";
-import type { ReminderHistoryEvent, TodoInput, TodoSummary } from "../../types/runtime";
+import type { ReminderFocusTarget, ReminderHistoryEvent, TodoInput, TodoSummary } from "../../types/runtime";
 
-const props = withDefaults(defineProps<{ compact?: boolean; active?: boolean }>(), { compact: false, active: true });
-const emit = defineEmits<{ openPanel: [] }>();
+const props = withDefaults(defineProps<{ compact?: boolean; active?: boolean; focusTarget?: ReminderFocusTarget | null }>(), { compact: false, active: true, focusTarget: null });
+const emit = defineEmits<{ openPanel: []; focusFinished: [noticeId: string] }>();
+const managerRoot = ref<HTMLElement | null>(null);
 
-const categories = ["生活", "工作", "健康", "学习", "桌宠", "其他"];
+const categories = computed(() => [...new Set(["生活", "工作", "健康", "学习", "桌宠", "内容", "灵感", "纪念", "其他", ...todos.value.map(todo => todo.category).filter(Boolean)])]);
+const priorities = ["低", "普通", "重要", "紧急"];
 const repeats = [
   { id: "none", label: "不重复" },
   { id: "daily", label: "每天" },
   { id: "weekly", label: "每周" },
   { id: "monthly", label: "每月" },
+  { id: "yearly", label: "每年" },
 ];
 
 const todos = ref<TodoSummary[]>([]);
@@ -44,11 +47,20 @@ const history = ref<ReminderHistoryEvent[]>([]);
 const filter = ref<"open" | "done" | "all" | "deleted">("open");
 const query = ref("");
 const categoryFilter = ref("all");
-const showDetails = ref(false);
+const focusFilter = ref("all");
+const focusOptions = [{ id: "all", label: "全部范围" }, { id: "today", label: "今天" }, { id: "overdue", label: "逾期" }, { id: "important", label: "重要" }];
+const composerId = `reminder-composer-${crypto.randomUUID()}`;
+const editorId = `reminder-editor-${crypto.randomUUID()}`;
 const showHistory = ref(false);
 const historyLoading = ref(false);
 const loading = ref(true);
 const saving = ref(false);
+const parsing = ref(false);
+const parseText = ref("");
+const editParseText = ref("");
+const parseError = ref("");
+const parseMessage = ref("");
+let parseRevision = 0;
 const busyTodoId = ref("");
 const error = ref("");
 const loadError = ref("");
@@ -57,8 +69,15 @@ const createError = ref("");
 const editError = ref("");
 const deleteError = ref("");
 const creating = ref(false);
+const discardCreate = ref(false);
 const now = ref(Date.now());
 const snoozingTodoId = ref("");
+const snoozePopup = ref<HTMLElement | null>(null);
+const snoozePosition = ref<Record<string, string>>({});
+const snoozeMenuId = `reminder-snooze-${crypto.randomUUID()}`;
+const snoozeMinutes = [10, 15, 30, 60, 1440];
+const snoozingTodo = computed(() => todos.value.find(todo => todo.id === snoozingTodoId.value));
+let snoozeTrigger: HTMLElement | null = null;
 const expandedTodoId = ref("");
 const editing = ref<TodoSummary | null>(null);
 const editBaseline = ref("");
@@ -72,21 +91,38 @@ const form = reactive<TodoInput>({
   due_at: "",
   repeat: "none",
   important_interval_minutes: 0,
+  source_request_id: crypto.randomUUID(),
 });
 const editForm = reactive<TodoInput>({ title: "" });
 let unlisten: UnlistenFn | null = null;
 let minuteTimer: ReturnType<typeof setInterval> | undefined;
 let disposed = false;
+let loadRevision = 0;
+let focusRevision = 0;
+
+// 草稿和正在处理的提醒不能随进程退出丢弃。
+const hasCreateDraft = computed(() => Boolean(form.title || form.note || form.due_at || parseText.value
+  || form.category !== "生活" || form.priority !== "普通" || form.repeat !== "none" || Number(form.important_interval_minutes ?? 0) !== 0));
+const hasExitWork = computed(() => Boolean(hasCreateDraft.value || creating.value || editing.value || deleting.value || discardEdit.value || saving.value || parsing.value || busyTodoId.value));
+defineExpose({ hasExitWork, hasCreateDraft, reviewDraft });
 
 const visibleTodos = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase("zh-CN");
+  const start = new Date(now.value);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
   return todos.value.filter((todo) => {
     if (filter.value === "deleted" && !todo.deleted_at) return false;
     if (filter.value !== "deleted" && todo.deleted_at) return false;
     if (filter.value !== "all" && filter.value !== "deleted" && todo.status !== filter.value) return false;
     if (categoryFilter.value !== "all" && todo.category !== categoryFilter.value) return false;
+    const stamp = dueDate(todo)?.getTime();
+    if (focusFilter.value === "today" && (stamp === undefined || stamp < start.getTime() || stamp >= end.getTime())) return false;
+    if (focusFilter.value === "overdue" && (todo.status !== "open" || todo.deleted_at || stamp === undefined || stamp >= now.value)) return false;
+    if (focusFilter.value === "important" && !["重要", "紧急"].includes(todo.priority)) return false;
     if (!keyword) return true;
-    return `${todo.title} ${todo.note} ${todo.category}`.toLocaleLowerCase("zh-CN").includes(keyword);
+    return `${todo.title} ${todo.note} ${todo.category} ${todo.priority}`.toLocaleLowerCase("zh-CN").includes(keyword);
   });
 });
 const openCount = computed(() => todos.value.filter((todo) => todo.status === "open" && !todo.deleted_at).length);
@@ -137,7 +173,115 @@ const todoGroups = computed(() => {
 });
 
 function updateClock() { now.value = Date.now(); }
-watch(() => props.active, active => { if (active) updateClock(); });
+watch(() => props.active, active => { if (active) updateClock(); else { parseRevision++; parsing.value = false; closeSnooze(); } });
+
+function closeSnooze(restoreFocus = false) {
+  if (snoozePopup.value?.isConnected && snoozePopup.value.matches(":popover-open")) snoozePopup.value.hidePopover();
+  snoozingTodoId.value = "";
+  if (restoreFocus && snoozeTrigger?.isConnected && !snoozeTrigger.hasAttribute("disabled")) snoozeTrigger.focus();
+}
+
+function placeSnooze() {
+  if (!snoozingTodoId.value || !snoozeTrigger?.isConnected || !snoozePopup.value) return;
+  const rect = snoozeTrigger.getBoundingClientRect();
+  const scroll = snoozeTrigger.closest(props.compact ? ".todo-list" : ".today-content-scroll")?.getBoundingClientRect();
+  if (rect.bottom <= 0 || rect.top >= window.innerHeight || (scroll && (rect.bottom <= scroll.top || rect.top >= scroll.bottom))) { closeSnooze(); return; }
+  const width = Math.min(190, window.innerWidth - 24);
+  const below = window.innerHeight - rect.bottom - 12;
+  const above = rect.top - 12;
+  const up = below < 248 && above > below;
+  snoozePosition.value = {
+    left: `${Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))}px`,
+    top: up ? "auto" : `${rect.bottom + 6}px`,
+    bottom: up ? `${window.innerHeight - rect.top + 6}px` : "auto",
+    width: `${width}px`, maxHeight: `${Math.min(260, Math.max(38, (up ? above : below) - 6))}px`,
+  };
+}
+
+async function toggleSnooze(todo: TodoSummary, event: Event) {
+  if (busyTodoId.value || saving.value || !props.active || !(event.currentTarget instanceof HTMLElement)) return;
+  if (snoozingTodoId.value === todo.id) { closeSnooze(true); return; }
+  closeSnooze();
+  snoozeTrigger = event.currentTarget;
+  updateClock();
+  snoozingTodoId.value = todo.id;
+  await nextTick();
+  if (snoozingTodoId.value !== todo.id || !snoozePopup.value || disposed || !props.active) return;
+  placeSnooze();
+  if (!snoozingTodoId.value) return;
+  snoozePopup.value.showPopover();
+  snoozePopup.value.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+}
+
+function snoozeOutside(event: PointerEvent) {
+  if (!snoozingTodoId.value || !(event.target instanceof Node)) return;
+  if (!snoozeTrigger?.contains(event.target) && !snoozePopup.value?.contains(event.target)) closeSnooze(true);
+}
+
+function snoozeKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") { event.preventDefault(); closeSnooze(true); }
+  else if (event.key === "Tab") closeSnooze(true);
+  else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    event.preventDefault();
+    const options = Array.from(snoozePopup.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
+    const index = options.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : (index + (event.key === "ArrowUp" ? -1 : 1) + options.length) % options.length;
+    options[next]?.focus();
+  }
+}
+
+function snoozeTime(minutes: number) {
+  const time = new Date(now.value + minutes * 60_000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return minutes === 1440 ? `次日 ${time}` : time;
+}
+
+watch(snoozingTodoId, id => {
+  if (id) {
+    document.addEventListener("pointerdown", snoozeOutside, true);
+    window.addEventListener("resize", placeSnooze);
+    document.addEventListener("scroll", placeSnooze, true);
+  } else {
+    document.removeEventListener("pointerdown", snoozeOutside, true);
+    window.removeEventListener("resize", placeSnooze);
+    document.removeEventListener("scroll", placeSnooze, true);
+  }
+});
+watch(todos, () => {
+  if (snoozingTodoId.value && (!snoozingTodo.value || snoozingTodo.value.status !== "open" || snoozingTodo.value.deleted_at)) closeSnooze(true);
+});
+
+function startCreate() { parseError.value = ""; parseMessage.value = ""; creating.value = true; }
+function reviewDraft() {
+  if (hasCreateDraft.value && !editing.value && !deleting.value && !saving.value && !parsing.value) startCreate();
+}
+function confirmDiscardCreate() {
+  if (saving.value || parsing.value) return;
+  resetForm();
+  createError.value = "";
+  discardCreate.value = false;
+  creating.value = false;
+}
+function parseDraftKey(event: KeyboardEvent, mode: "create" | "edit") {
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  void parseDraft(mode);
+}
+async function parseDraft(mode: "create" | "edit") {
+  const text = (mode === "create" ? parseText.value : editParseText.value).trim();
+  if (!text || saving.value || parsing.value) return;
+  const request = ++parseRevision;
+  const editingId = mode === "edit" ? editing.value?.id : null;
+  parsing.value = true;
+  parseError.value = ""; parseMessage.value = "";
+  try {
+    const parsed = await runtimeApi.previewReminder(text);
+    if (request !== parseRevision || !props.active || (mode === "edit" ? editing.value?.id !== editingId : !creating.value)) return;
+    Object.assign(mode === "create" ? form : editForm, { title: parsed.title, due_at: parsed.due_at ?? "", category: parsed.category ?? "生活", priority: parsed.priority ?? "普通", repeat: parsed.repeat ?? "none", important_interval_minutes: parsed.important_interval_minutes ?? 0 });
+    parseMessage.value = "已填入下方字段，请核对后再保存。备注会保留。";
+  } catch (reason) {
+    if (request === parseRevision) parseError.value = toUserFacingError(reason, "没有识别到明确时间，请手动选择。");
+  } finally { if (request === parseRevision) parsing.value = false; }
+}
 
 function normalizeImportantInterval(value: number | undefined) {
   const minutes = Number(value ?? 0);
@@ -146,17 +290,59 @@ function normalizeImportantInterval(value: number | undefined) {
 }
 
 async function refresh() {
+  const revision = ++loadRevision;
   if (!todos.value.length) loading.value = true;
   loadError.value = "";
   try {
-    todos.value = await runtimeApi.listTodos(true);
+    const items = await runtimeApi.listTodos(true);
+    if (disposed || revision !== loadRevision) return false;
+    todos.value = items;
     if (showHistory.value) await refreshHistory();
+    return true;
   } catch (reason) {
-    loadError.value = toUserFacingError(reason, "暂时无法读取提醒，请重新读取。");
+    if (!disposed && revision === loadRevision) loadError.value = toUserFacingError(reason, "暂时无法读取提醒，请重新读取。");
+    return false;
   } finally {
-    loading.value = false;
+    if (!disposed && revision === loadRevision) loading.value = false;
   }
 }
+
+async function focusRequestedReminder() {
+  const target = props.focusTarget;
+  const revision = ++focusRevision;
+  if (!target || !props.active || props.compact || disposed) return;
+  const current = () => !disposed && revision === focusRevision && props.active && props.focusTarget === target;
+  try {
+    if (editing.value || creating.value || deleting.value || saving.value || parsing.value || busyTodoId.value) {
+      throw new Error("请先处理当前提醒草稿或操作，再从提醒窗口重新打开；原提醒仍保留。");
+    }
+    if (!(await refresh())) throw new Error(loadError.value || "提醒列表未完成读取，请重新打开这条提醒。");
+    if (!current()) return;
+    const todo = todos.value.find(item => item.id === target.todo_id);
+    if (!todo || todo.deleted_at || todo.status !== "open") throw new Error("这条提醒已经变化，请返回提醒窗口重新读取。");
+    filter.value = "open"; query.value = ""; categoryFilter.value = "all"; focusFilter.value = "all";
+    showHistory.value = false; expandedTodoId.value = todo.id;
+    await nextTick();
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    if (!current()) return;
+    const row = Array.from(managerRoot.value?.querySelectorAll<HTMLElement>("[data-reminder-id]") ?? [])
+      .find(element => element.dataset.reminderId === target.todo_id);
+    if (!row || !row.getBoundingClientRect().height) throw new Error("没有定位到提醒行，原提醒仍保留，请重试。");
+    row.scrollIntoView({ block: "center" });
+    row.focus({ preventScroll: true });
+    if (!current()) return;
+    if (document.activeElement !== row) throw new Error("提醒行未取得焦点，原提醒仍保留，请重试。");
+    await runtimeApi.confirmReminderDetailsOpened(target.notice_id);
+    if (current()) emit("focusFinished", target.notice_id);
+  } catch (reason) {
+    if (current()) {
+      error.value = toUserFacingError(reason, "提醒定位没有完成，原提醒仍保留。");
+      emit("focusFinished", target.notice_id);
+    }
+  }
+}
+
+watch(() => [props.focusTarget, props.active] as const, () => { void focusRequestedReminder(); }, { flush: "post" });
 
 async function refreshHistory() {
   historyLoading.value = true;
@@ -176,7 +362,7 @@ async function toggleHistory() {
 }
 
 async function create() {
-  if (!form.title?.trim() || saving.value) return;
+  if (!form.title?.trim() || saving.value || parsing.value) return;
   saving.value = true;
   error.value = "";
   createError.value = "";
@@ -190,6 +376,7 @@ async function create() {
       category: form.category ?? "生活",
       repeat: form.repeat ?? "none",
       important_interval_minutes: Number(form.important_interval_minutes ?? 0),
+      source_request_id: form.source_request_id,
     });
     resetForm();
     creating.value = false;
@@ -210,7 +397,8 @@ function resetForm() {
   form.category = "生活";
   form.repeat = "none";
   form.important_interval_minutes = 0;
-  showDetails.value = false;
+  form.source_request_id = crypto.randomUUID();
+  parseText.value = ""; parseMessage.value = ""; parseError.value = "";
 }
 
 async function withTodoBusy(todo: TodoSummary, action: () => Promise<void>, successMessage: string) {
@@ -244,13 +432,15 @@ function togglePin(todo: TodoSummary) {
   );
 }
 
-function snooze(todo: TodoSummary, minutes: number) {
-  void withTodoBusy(
+async function snooze(todo: TodoSummary, minutes: number) {
+  if (!snoozeMinutes.includes(minutes) || busyTodoId.value || saving.value || !props.active) return;
+  await withTodoBusy(
     todo,
     () => runtimeApi.snoozeTodo(todo.id, minutes).then(() => undefined),
     `已延后 ${minutes} 分钟。`,
   );
-  snoozingTodoId.value = "";
+  await nextTick();
+  if (snoozingTodoId.value === todo.id) closeSnooze(true);
 }
 
 function restore(todo: TodoSummary) {
@@ -262,6 +452,7 @@ function restore(todo: TodoSummary) {
 }
 
 function startEdit(todo: TodoSummary) {
+  editParseText.value = ""; parseError.value = ""; parseMessage.value = "";
   editError.value = "";
   discardEdit.value = false;
   editing.value = todo;
@@ -278,7 +469,7 @@ function startEdit(todo: TodoSummary) {
 }
 
 function closeEdit() {
-  if (saving.value) return;
+  if (saving.value || parsing.value) return;
   if (JSON.stringify(editForm) !== editBaseline.value) {
     discardEdit.value = true;
     return;
@@ -293,7 +484,7 @@ function confirmDiscardEdit() {
 }
 
 async function saveEdit() {
-  if (!editing.value || !editForm.title?.trim() || saving.value) return;
+  if (!editing.value || !editForm.title?.trim() || saving.value || parsing.value) return;
   saving.value = true;
   error.value = "";
   editError.value = "";
@@ -358,11 +549,11 @@ function formatStitchDue(todo: TodoSummary) {
 }
 
 function repeatLabel(repeat: string) {
-  return repeats.find((item) => item.id === repeat)?.label ?? "不重复";
+  return repeats.find((item) => item.id === repeat)?.label ?? `原重复规则：${repeat}`;
 }
 
 function historyLabel(type: string) {
-  return ({ created: "新建", edited: "修改", updated: "修改", completed: "完成", reopened: "重新打开", snoozed: "延后", deleted: "删除", restored: "恢复" } as Record<string, string>)[type] ?? type;
+  return ({ created: "新建", add: "新建", edited: "修改", edit: "修改", updated: "修改", completed: "完成", complete: "完成", reopened: "重新打开", reopen: "重新打开", snoozed: "延后", snooze: "延后", deleted: "删除", delete: "删除", restored: "恢复", restore: "恢复", remind: "到时提醒", repeat_create: "重复生成", pinned: "置顶", unpinned: "取消置顶" } as Record<string, string>)[type] ?? type;
 }
 
 onMounted(async () => {
@@ -378,47 +569,47 @@ onMounted(async () => {
     }
   }
   if (disposed) return;
-  await refresh();
+  if (props.focusTarget && props.active) await focusRequestedReminder();
+  else await refresh();
 });
 
-onBeforeUnmount(() => { disposed = true; unlisten?.(); clearInterval(minuteTimer); window.removeEventListener("focus", updateClock); });
+onBeforeUnmount(() => {
+  disposed = true; parseRevision++; loadRevision++; focusRevision++; closeSnooze(); unlisten?.(); clearInterval(minuteTimer); window.removeEventListener("focus", updateClock);
+  document.removeEventListener("pointerdown", snoozeOutside, true); window.removeEventListener("resize", placeSnooze); document.removeEventListener("scroll", placeSnooze, true);
+});
 </script>
 
 <template>
-  <section class="reminder-manager stitch-ui stitch-today" :class="{ compact: props.compact }">
+  <section ref="managerRoot" class="reminder-manager stitch-ui stitch-today" :class="{ compact: props.compact }">
     <header class="today-heading">
-      <div><h1>今天</h1><span>{{ todayLabel }}</span></div>
-      <button class="today-create" type="button" :disabled="saving || !active" @click="creating = true"><Plus :size="16" />{{ compact ? "新增" : "新建提醒" }}</button>
+      <div><h1>{{ compact ? "今天" : "提醒" }}</h1><span>{{ todayLabel }}</span></div>
+      <button class="today-create" type="button" :disabled="saving || parsing || !active" @click="startCreate"><Plus :size="16" />{{ hasCreateDraft ? "继续草稿" : compact ? "新增" : "新建提醒" }}</button>
     </header>
-    <ModalDialog v-if="active && creating" title="新建提醒" description="关闭后，未保存内容会暂留在此窗口。" :busy="saving" @close="creating = false">
-    <form class="reminder-composer" @submit.prevent="create">
+    <ModalDialog :class="{ 'reminder-sheet': !compact }" v-if="active && creating" title="新建提醒" :busy="saving || parsing || discardCreate" :inert="discardCreate" @close="creating = false">
+    <template #title><span class="reminder-dialog-title"><BellRing :size="20" />新建提醒</span></template>
+    <form :id="composerId" class="reminder-composer" @submit.prevent="create">
+      <section class="reminder-parse"><label :for="`${composerId}-parse`">自然语言快速识别</label><div><input :id="`${composerId}-parse`" v-model="parseText" :disabled="saving || parsing || !active" maxlength="512" placeholder="例如：30分钟后喝水" @keydown="parseDraftKey($event, 'create')" /><button class="button ghost" type="button" :disabled="saving || parsing || !parseText.trim()" @click="parseDraft('create')">{{ parsing ? "解析中…" : "快速解析" }}</button></div><p :class="{ error: parseError }" :role="parseError ? 'alert' : 'status'">{{ parseError || parseMessage || '解析只填表，不自动保存。' }}</p></section>
       <div class="reminder-form-fields">
         <label class="field grow-field">
-          <span>记住一件事</span>
-          <input v-model="form.title" maxlength="120" placeholder="例如：下午三点给妈妈回电话" :disabled="saving || !active" />
+          <span>提醒标题</span>
+          <input v-model="form.title" maxlength="120" placeholder="例如：下午三点给妈妈回电话" :disabled="saving || parsing || !active" />
         </label>
+        <label class="field grow-field"><span>备注说明（选填）</span><textarea v-model="form.note" :disabled="saving || parsing || !active" rows="3" maxlength="1200" placeholder="补充地点、联系人或要带的东西" /></label>
         <div class="field reminder-time-field">
-          <span>什么时候提醒</span>
-          <DateTimePicker v-model="form.due_at" variant="stitch" :disabled="saving || !active" />
+          <span>提醒时间</span>
+          <DateTimePicker v-model="form.due_at" variant="stitch" :disabled="saving || parsing || !active" />
         </div>
-        <label class="field small-field">
-          <span>优先级</span>
-          <AppSelect variant="stitch" label="优先级" v-model="form.priority" :disabled="saving || !active" :options="[{ id: '普通', label: '普通' }, { id: '重要', label: '重要' }, { id: '低', label: '低' }]" />
-        </label>
+        <div class="field"><span>优先级</span><div class="reminder-priorities" role="group" aria-label="优先级"><button v-for="priority in priorities" :key="priority" type="button" :class="{ active: form.priority === priority, urgent: priority === '紧急' }" :aria-pressed="form.priority === priority" :disabled="saving || parsing || !active" @click="form.priority = priority">{{ priority }}</button></div></div>
       </div>
-      <div class="reminder-composer-actions">
-        <button class="button ghost" type="button" :disabled="saving || !active" :aria-expanded="showDetails" @click="showDetails = !showDetails"><ChevronDown :size="16" />{{ showDetails ? "收起详情" : "补充详情" }}</button>
-        <button class="button ghost" type="button" :disabled="saving || !active" @click="creating = false">取消</button>
-        <button class="button primary reminder-submit" type="submit" :disabled="saving || !form.title?.trim()"><Plus :size="17" />{{ saving ? "保存中..." : "添加提醒" }}</button>
+      <label class="field"><span>所属分类</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="分类" v-model="form.category" :options="categories" /></label>
+      <div class="reminder-detail-fields">
+        <label class="field"><span>重复周期</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="重复" v-model="form.repeat" :options="repeats" /></label>
+        <div class="field"><span>自定义再次提醒间隔（分钟）</span><NumberField v-model="form.important_interval_minutes" :min="0" :max="10080" :step="5" :disabled="saving || parsing || !active" label="自定义再次提醒间隔" @blur="form.important_interval_minutes = normalizeImportantInterval(form.important_interval_minutes)" /></div>
       </div>
-      <div v-if="showDetails" class="reminder-detail-fields">
-        <label class="field"><span>分类</span><AppSelect variant="stitch" :disabled="saving || !active" label="分类" v-model="form.category" :options="categories" /></label>
-        <label class="field"><span>重复</span><AppSelect variant="stitch" :disabled="saving || !active" label="重复" v-model="form.repeat" :options="repeats" /></label>
-        <div class="field"><span>重要重复（分钟，0 关闭）</span><NumberField v-model="form.important_interval_minutes" :min="0" :max="10080" :step="5" :disabled="saving || !active" label="重要重复间隔" @blur="form.important_interval_minutes = normalizeImportantInterval(form.important_interval_minutes)" /></div>
-        <label class="field reminder-note-field"><span>备注</span><input v-model="form.note" :disabled="saving || !active" maxlength="1200" placeholder="补充地点、联系人或要带的东西" /></label>
-      </div>
+      <p class="reminder-field-hint">未启用（设为0）时，每5分钟再次提醒，直到完成或延后。</p>
       <p v-if="createError" class="inline-alert" role="alert">{{ createError }}</p>
     </form>
+    <template #footer><span class="reminder-draft-status">草稿仅保留在当前窗口，退出前请保存或放弃</span><button v-if="hasCreateDraft" class="button ghost" type="button" :disabled="saving || parsing || !active" @click="discardCreate = true">放弃草稿</button><button class="button ghost" type="button" :disabled="saving || parsing || !active" @click="creating = false">取消</button><button class="button primary" type="submit" :form="composerId" :disabled="saving || parsing || !active || !form.title?.trim()">{{ saving ? "保存中…" : "保存提醒" }}</button></template>
     </ModalDialog>
 
     <div class="reminder-list-toolbar">
@@ -427,9 +618,11 @@ onBeforeUnmount(() => { disposed = true; unlisten?.(); clearInterval(minuteTimer
       </div>
       <label class="reminder-search"><Search :size="15" /><input v-model="query" aria-label="搜索提醒" maxlength="120" placeholder="搜索提醒" /></label>
       <div class="reminder-category-filter"><AppSelect variant="stitch" :disabled="!active" v-model="categoryFilter" label="按分类筛选" :options="['全部分类', ...categories].map((label, i) => ({ id: i ? label : 'all', label }))" /></div>
+      <div class="reminder-focus-filter"><AppSelect variant="stitch" :disabled="!active" v-model="focusFilter" label="按范围筛选" :options="focusOptions" /></div>
       <button v-if="!compact" class="button ghost history-toggle" type="button" :class="{ active: showHistory }" :title="showHistory ? '收起历史' : '查看历史'" :aria-label="showHistory ? '收起历史' : '查看历史'" :aria-expanded="showHistory" @click="toggleHistory"><History :size="16" /></button>
     </div>
 
+    <div class="today-content-scroll">
     <p v-if="error" class="inline-alert" role="alert">{{ error }}</p>
     <div v-if="loadError" class="inline-alert" role="alert"><span>{{ loadError }}</span><button class="button ghost" type="button" @click="refresh">重新读取</button></div>
 
@@ -437,29 +630,28 @@ onBeforeUnmount(() => { disposed = true; unlisten?.(); clearInterval(minuteTimer
       <div v-if="loading" class="loading-state">正在读取提醒...</div>
       <div v-else-if="!visibleTodos.length && !loadError" class="empty-state compact-empty">
         <BellRing :size="24" />
-        <strong>{{ filter === "open" ? "现在没有未完成提醒" : "这里还没有记录" }}</strong>
-        <span>{{ query ? "换一个关键词试试。" : "需要的时候随时记下一件事。" }}</span>
+        <strong>{{ query || categoryFilter !== "all" || focusFilter !== "all" ? "没有符合条件的提醒" : filter === "open" ? "现在没有未完成提醒" : "这里还没有记录" }}</strong>
+        <span>{{ query || categoryFilter !== "all" || focusFilter !== "all" ? "调整筛选条件或关键词试试。" : "需要的时候随时记下一件事。" }}</span>
       </div>
       <section v-for="group in todoGroups" :key="group.id" class="today-group" :class="{ 'is-overdue': group.id === 'overdue' }" :aria-label="group.label || undefined">
       <h2 class="today-group-title">{{ group.label }}<span>{{ group.items.length }} 项</span></h2>
-      <article v-for="todo in group.items" :key="todo.id" class="todo-item" :class="{ completed: todo.status === 'done', important: todo.priority === '重要' }">
+      <article v-for="todo in group.items" :key="todo.id" :data-reminder-id="todo.id" tabindex="-1" class="todo-item" :class="{ completed: todo.status === 'done', important: ['重要', '紧急'].includes(todo.priority) }">
         <button v-if="!todo.deleted_at" class="todo-check" type="button" :title="todo.status === 'open' ? '标记完成' : '重新打开'" :aria-label="`${todo.status === 'open' ? '标记完成' : '重新打开'}：${todo.title}`" :disabled="Boolean(busyTodoId)" @click="toggleStatus(todo)"><Check v-if="todo.status === 'done'" :size="15" /></button>
         <span v-else class="todo-check deleted"><Trash2 :size="14" /></span>
         <time v-if="!compact" class="today-time" :title="(todo.snooze_until || todo.due_at).replace('T', ' ')">{{ formatStitchDue(todo) }}<small v-if="group.id === 'overdue'">已逾期</small><small v-else-if="todo.deleted_at">已删除</small><small v-else-if="todo.status === 'done'">已完成</small></time>
         <div class="todo-content">
-          <div class="todo-title-line"><strong :title="todo.title">{{ todo.title }}</strong><span v-if="todo.priority === '重要'" class="status-pill status-pill--danger-soft">重要</span><Pin v-if="todo.pinned" :size="13" /></div>
+          <div class="todo-title-line"><strong :title="todo.title">{{ todo.title }}</strong><span v-if="['重要', '紧急'].includes(todo.priority)" class="status-pill status-pill--danger-soft">{{ todo.priority }}</span><Pin v-if="todo.pinned" :size="13" /></div>
           <p v-if="todo.note">{{ todo.note }}</p>
           <span class="todo-metadata"><template v-if="compact"><time :class="{ 'today-time': group.id === 'overdue' }">{{ formatStitchDue(todo) }}</time><i /></template>{{ todo.category || "生活" }}<i />{{ repeatLabel(todo.repeat) }}</span>
         </div>
         <button v-if="compact && !todo.deleted_at" class="reminder-item-more" type="button" :aria-label="`更多操作：${todo.title}`" :aria-expanded="expandedTodoId === todo.id" @click="expandedTodoId = expandedTodoId === todo.id ? '' : todo.id"><EllipsisVertical :size="16" /></button>
         <div v-if="!todo.deleted_at && (!compact || expandedTodoId === todo.id)" class="todo-actions" @keydown.esc.stop="expandedTodoId = ''">
           <button type="button" :title="todo.pinned ? '取消置顶' : '置顶'" :aria-label="todo.pinned ? '取消置顶' : '置顶'" :disabled="Boolean(busyTodoId)" @click="togglePin(todo)"><PinOff v-if="todo.pinned" :size="15" /><Pin v-else :size="15" /></button>
-          <button v-if="todo.status === 'open'" type="button" title="稍后提醒" aria-label="稍后提醒" :disabled="Boolean(busyTodoId)" @click="snoozingTodoId = snoozingTodoId === todo.id ? '' : todo.id"><RotateCcw :size="15" /></button>
+          <button v-if="todo.status === 'open'" class="todo-snooze-trigger" type="button" title="稍后提醒" :aria-label="`稍后提醒：${todo.title}`" aria-haspopup="menu" :aria-expanded="snoozingTodoId === todo.id" :aria-controls="snoozeMenuId" :disabled="Boolean(busyTodoId) || saving || !active" @click="toggleSnooze(todo, $event)" @keydown.down.prevent.stop="toggleSnooze(todo, $event)"><Clock3 :size="14" /><span>稍后提醒</span><ChevronDown :size="12" /></button>
           <button type="button" title="编辑" aria-label="编辑提醒" :disabled="Boolean(busyTodoId)" @click="startEdit(todo)"><Pencil :size="15" /></button>
           <button type="button" title="移入已删除记录" aria-label="移入已删除记录" :disabled="Boolean(busyTodoId)" @click="deleteError = ''; deleting = todo"><Trash2 :size="15" /></button>
         </div>
         <div v-else-if="todo.deleted_at" class="todo-actions"><button type="button" title="恢复提醒" :disabled="busyTodoId === todo.id" @click="restore(todo)"><RotateCcw :size="15" /></button></div>
-        <div v-if="snoozingTodoId === todo.id" class="todo-snooze-options"><span>延后多久？</span><button v-for="minutes in [10, 30, 60]" :key="minutes" type="button" @click="snooze(todo, minutes)">{{ minutes }} 分钟</button><button type="button" title="关闭" @click="snoozingTodoId = ''"><X :size="14" /></button></div>
       </article>
       </section>
     </div>
@@ -469,22 +661,35 @@ onBeforeUnmount(() => { disposed = true; unlisten?.(); clearInterval(minuteTimer
       <div v-if="historyLoading" class="loading-state">正在读取历史...</div>
       <p v-else-if="historyError" class="inline-alert" role="alert">{{ historyError }}</p>
       <div v-else-if="!history.length" class="empty-state compact-empty"><History :size="22" /><span>这里会留下新建、完成、延后和删除的记录。</span></div>
-      <ol v-else><li v-for="event in history" :key="`${event.time}-${event.todo_id}-${event.event_type}`"><time>{{ formatDue(event.time) }}</time><strong>{{ historyLabel(event.event_type) }}</strong><span>{{ event.title }}</span></li></ol>
+      <template v-else><p class="reminder-history-summary">最近 {{ history.length }} 条 · 最新记录 {{ formatDue(history[0].time) }}</p><ol><li v-for="(event, index) in history" :key="`${event.time}-${event.todo_id}-${event.event_type}-${index}`"><time>{{ formatDue(event.time) }}</time><strong>{{ historyLabel(event.event_type) }}</strong><div><span>{{ event.title }}</span><p class="reminder-history-details">{{ event.category || '未记录分类' }} · {{ event.priority || '未记录级别' }} · {{ formatDue(event.due_at) }} · {{ repeatLabel(event.repeat) }}<template v-if="event.snooze_minutes != null"> · 延后 {{ event.snooze_minutes }} 分钟</template></p></div></li></ol></template>
     </section>
 
+    </div>
     <footer v-if="compact" class="reminder-window-footer"><button type="button" @click="emit('openPanel')"><ExternalLink :size="14" />在主面板打开</button><button type="button" :aria-expanded="showHistory" @click="toggleHistory"><History :size="14" />{{ showHistory ? "返回事项" : "触发历史" }}</button></footer>
 
-    <ModalDialog v-if="active && editing" title="编辑提醒" description="保存后会同步到桌宠。" :busy="saving" @close="closeEdit">
-      <form class="reminder-edit-modal" @submit.prevent="saveEdit">
-        <label class="field"><span>提醒内容</span><input v-model="editForm.title" :disabled="saving || !active" maxlength="120" /></label>
-        <label class="field"><span>备注</span><textarea v-model="editForm.note" :disabled="saving || !active" rows="3" maxlength="1200" /></label>
-        <div class="form-row"><div class="field"><span>时间</span><DateTimePicker variant="stitch" v-model="editForm.due_at" :disabled="saving || !active" /></div><label class="field"><span>优先级</span><AppSelect variant="stitch" :disabled="saving || !active" label="优先级" v-model="editForm.priority" :options="[{ id: '普通', label: '普通' }, { id: '重要', label: '重要' }, { id: '低', label: '低' }]" /></label></div>
-        <div class="form-row"><label class="field"><span>分类</span><AppSelect variant="stitch" :disabled="saving || !active" label="分类" v-model="editForm.category" :options="categories" /></label><label class="field"><span>重复</span><AppSelect variant="stitch" :disabled="saving || !active" label="重复" v-model="editForm.repeat" :options="repeats" /></label></div>
-        <div class="field"><span>重要重复（分钟，0 关闭）</span><NumberField v-model="editForm.important_interval_minutes" :min="0" :max="10080" :step="5" :disabled="saving || !active" label="重要重复间隔" @blur="editForm.important_interval_minutes = normalizeImportantInterval(editForm.important_interval_minutes)" /></div>
+    <Teleport to="body">
+      <div :id="snoozeMenuId" ref="snoozePopup" class="todo-snooze-options stitch-ui" popover="manual" role="menu" :aria-label="`稍后提醒：${snoozingTodo?.title ?? ''}`" tabindex="-1" :style="snoozePosition" @keydown.stop="snoozeKeydown" @click.stop>
+        <div class="todo-snooze-caption">选择稍后提醒时长</div>
+        <button v-for="minutes in snoozeMinutes" :key="minutes" type="button" role="menuitem" tabindex="-1" :disabled="Boolean(busyTodoId) || saving || !active || !snoozingTodo" @click="snoozingTodo && snooze(snoozingTodo, minutes)"><span>{{ minutes === 1440 ? '明天' : minutes === 60 ? '1小时' : `${minutes}分钟` }}</span><span class="todo-snooze-time">{{ minutes === 1440 ? '24小时后' : snoozeTime(minutes) }}</span></button>
+      </div>
+    </Teleport>
+
+    <ModalDialog :class="{ 'reminder-sheet': !compact }" v-if="active && editing" title="编辑提醒" :busy="saving || parsing" @close="closeEdit">
+      <template #title><span class="reminder-dialog-title"><BellRing :size="20" />编辑提醒</span></template>
+      <form :id="editorId" class="reminder-edit-modal" @submit.prevent="saveEdit">
+        <section class="reminder-parse"><label :for="`${editorId}-parse`">自然语言快速识别</label><div><input :id="`${editorId}-parse`" v-model="editParseText" :disabled="saving || parsing || !active" maxlength="512" placeholder="例如：明天下午三点复习" @keydown="parseDraftKey($event, 'edit')" /><button class="button ghost" type="button" :disabled="saving || parsing || !editParseText.trim()" @click="parseDraft('edit')">{{ parsing ? "解析中…" : "快速解析" }}</button></div><p :class="{ error: parseError }" :role="parseError ? 'alert' : 'status'">{{ parseError || parseMessage || '解析会更新提醒字段，核对后再保存。' }}</p></section>
+        <label class="field"><span>提醒标题</span><input v-model="editForm.title" :disabled="saving || parsing || !active" maxlength="120" /></label>
+        <label class="field"><span>备注说明（选填）</span><textarea v-model="editForm.note" :disabled="saving || parsing || !active" rows="3" maxlength="1200" /></label>
+        <div class="form-row"><div class="field"><span>时间</span><DateTimePicker variant="stitch" v-model="editForm.due_at" :disabled="saving || parsing || !active" /></div><div class="field"><span>优先级</span><div class="reminder-priorities" role="group" aria-label="优先级"><button v-for="priority in priorities" :key="priority" type="button" :class="{ active: editForm.priority === priority, urgent: priority === '紧急' }" :aria-pressed="editForm.priority === priority" :disabled="saving || parsing || !active" @click="editForm.priority = priority">{{ priority }}</button></div></div></div>
+        <label class="field"><span>所属分类</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="分类" v-model="editForm.category" :options="categories" /></label>
+        <div class="reminder-detail-fields"><label class="field"><span>重复周期</span><AppSelect variant="stitch" :disabled="saving || parsing || !active" label="重复" v-model="editForm.repeat" :options="repeats" /></label><div class="field"><span>自定义再次提醒间隔（分钟）</span><NumberField v-model="editForm.important_interval_minutes" :min="0" :max="10080" :step="5" :disabled="saving || parsing || !active" label="自定义再次提醒间隔" @blur="editForm.important_interval_minutes = normalizeImportantInterval(editForm.important_interval_minutes)" /></div></div>
+        <p class="reminder-field-hint">未启用（设为0）时，每5分钟再次提醒，直到完成或延后。</p>
         <p v-if="editError" class="inline-alert" role="alert">{{ editError }}</p>
-        <footer><button class="button ghost" type="button" :disabled="saving || !active" @click="closeEdit">取消</button><button class="button primary" type="submit" :disabled="saving || !editForm.title?.trim()">{{ saving ? "保存中..." : "保存修改" }}</button></footer>
       </form>
+      <template #footer><button class="button ghost" type="button" :disabled="saving || parsing || !active" @click="closeEdit">取消</button><button class="button primary" type="submit" :form="editorId" :disabled="saving || parsing || !active || !editForm.title?.trim()">{{ saving ? "保存中…" : "保存修改" }}</button></template>
     </ModalDialog>
+
+    <ConfirmDialog v-if="active && creating && discardCreate" title="放弃这份提醒草稿？" description="这份草稿尚未保存，放弃后会清空输入；已保存的提醒不受影响。" confirm-label="放弃草稿" :busy="saving || parsing" @cancel="discardCreate = false" @confirm="confirmDiscardCreate" />
 
     <ConfirmDialog v-if="active && editing && discardEdit" title="放弃未保存的提醒修改？" description="关闭编辑后，这次修改不会保留；已保存的提醒不受影响。" confirm-label="放弃修改" :busy="saving" @cancel="discardEdit = false" @confirm="confirmDiscardEdit" />
 

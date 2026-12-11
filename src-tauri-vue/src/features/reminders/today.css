@@ -1,45 +1,46 @@
 .stitch-today.reminder-manager {
-  display: block; width: 100%; height: 100%; min-height: 0; max-width: none;
-  margin: 0; padding: 20px 32px; overflow-y: auto; overflow-x: hidden;
-  color: var(--s-text); background: var(--s-surface); font-size: 14px; line-height: 1.5;
+  display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; max-width: none;
+  margin: 0; padding: 0; overflow: hidden;
+  color: var(--s-text); background: var(--s-surface); font-size: 14px; line-height: 22px;
   --today-overdue: #d9383a;
 }
 :root[data-theme="night"] .stitch-today { --today-overdue: #ff9699; }
-.stitch-today .today-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; }
+.stitch-today .today-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; min-height: 64px; padding: 10px 24px; border-bottom: 1px solid var(--v4-line); }
 .stitch-today .today-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
-.stitch-today .today-heading h1 { margin: 0; font-size: 22px; line-height: 1.5; font-weight: 600; letter-spacing: -.02em; }
+.stitch-today .today-heading h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 700; letter-spacing: 0; }
 .stitch-today .today-heading span { color: var(--s-muted); font-size: 12px; }
 .stitch-today button, .stitch-today input, .stitch-today textarea { font-family: inherit; }
-.stitch-today .button, .stitch-today .today-create { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-surface); color: var(--s-text); box-shadow: none; font-size: 14px; font-weight: 500; line-height: 1.5; cursor: pointer; }
+.stitch-today .button, .stitch-today .today-create { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 14px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-surface); color: var(--s-text); box-shadow: none; font-size: 14px; font-weight: 500; line-height: 1.5; cursor: pointer; }
 .stitch-today .today-create { flex-shrink: 0; padding-inline: 16px; }
 .stitch-today .button.primary, .stitch-today .today-create { border-color: transparent; background: var(--s-send); color: var(--s-send-text); }
 .stitch-today .button:hover:not(:disabled) { background: var(--s-hover); }
 .stitch-today .button.primary:hover:not(:disabled), .stitch-today .today-create:hover:not(:disabled) { background: var(--s-send-hover); color: var(--s-send-text); }
 .stitch-today button:disabled { opacity: .5; cursor: not-allowed; }
-.stitch-today .reminder-list-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--s-line); }
-.stitch-today .segmented-control { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; min-height: 36px; padding: 0; margin-right: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.stitch-today .segmented-control button { position: relative; display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--s-muted); font-size: 14px; }
-.stitch-today .segmented-control button.active { color: var(--s-text); font-weight: 600; }
-.stitch-today .segmented-control button.active::after { content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--s-accent); }
+.stitch-today .reminder-list-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; padding: 10px 24px; flex-shrink: 0; border-bottom: 1px solid var(--s-line); }
+.stitch-today .segmented-control { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-height: 38px; padding: 3px; margin-right: auto; border: 0; border-radius: 10px; background: var(--v4-surface); box-shadow: none; }
+.stitch-today .segmented-control button { position: relative; display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 10px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: var(--s-muted); font-size: 14px; }
+.stitch-today .segmented-control button.active { color: var(--s-text); font-weight: 600; background: var(--v4-control); }
+.stitch-today .today-content-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 24px 24px; }
+.stitch-today.compact .today-content-scroll { display: contents; }
 .stitch-today .segmented-control button span { color: var(--s-accent); font-size: 12px; font-weight: 500; }
-.stitch-today .reminder-search { display: flex; align-items: center; flex: 0 1 176px; gap: 8px; min-width: 130px; height: 36px; padding: 0 10px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-surface); color: var(--s-muted); }
+.stitch-today .reminder-search { display: flex; align-items: center; flex: 0 1 176px; gap: 8px; min-width: 130px; height: 36px; padding: 0 10px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-surface); color: var(--s-muted); }
 .stitch-today .reminder-search:focus-within { border-color: var(--s-accent); }
 .stitch-today .reminder-search input { min-width: 0; width: 100%; margin: 0; padding: 0; border: 0; outline: 0; box-shadow: none; color: var(--s-text); background: transparent; font-size: 14px; }
-.stitch-today .reminder-category-filter { display: block; flex: 0 0 120px; width: 120px; min-width: 0; height: 36px; margin: 0; padding: 0; border: 0; background: transparent; }
-.stitch-today .reminder-category-filter .choice-trigger { min-height: 36px; height: 36px; padding: 0 12px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--s-surface); font-size: 14px; color: var(--s-text); }
-.stitch-today .history-toggle { flex: 0 0 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; color: var(--s-muted); }
+.stitch-today .reminder-category-filter, .stitch-today .reminder-focus-filter { display: block; flex: 0 0 120px; width: 120px; min-width: 0; height: 38px; margin: 0; padding: 0; border: 0; background: transparent; }
+.stitch-today .reminder-category-filter .choice-trigger, .stitch-today .reminder-focus-filter .choice-trigger { min-height: 38px; height: 38px; padding: 0 12px; border: 1px solid var(--s-line); border-radius: 10px; background: var(--s-surface); font-size: 14px; line-height: 22px; color: var(--s-text); }
+.stitch-today .history-toggle { flex: 0 0 36px; width: 36px; height: 36px; min-height: 38px; padding: 0; color: var(--s-muted); }
 .stitch-today .history-toggle.active { color: var(--s-accent); border-color: var(--s-accent); }
 .stitch-today .todo-list { display: block; min-height: 0; max-height: none; margin: 0; padding: 4px 0 0; overflow: visible; border: 0; border-radius: 0; background: transparent; }
-.stitch-today .today-group { padding: 12px 0 4px; }
-.stitch-today .today-group + .today-group { border-top: 1px solid var(--s-line); }
-.stitch-today .today-group-title { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 0; color: var(--s-text); font-size: 12px; line-height: 1.5; font-weight: 600; }
+.stitch-today .today-group { padding: 8px 0 12px; }
+.stitch-today .today-group + .today-group { border-top: 0; }
+.stitch-today .today-group-title { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 0; color: var(--s-text); font-size: 12px; line-height: 1.5; font-weight: 600; }
 .stitch-today .today-group-title span { color: var(--s-muted); font-weight: 400; }
 .stitch-today .is-overdue .today-group-title, .stitch-today .is-overdue .today-time { color: var(--today-overdue); }
-.stitch-today .todo-item { display: grid; grid-template-columns: 36px 86px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 64px; padding: 8px 0; margin: 0; border: 0; border-radius: 8px; background: transparent; box-shadow: none; }
-.stitch-today .todo-item + .todo-item { border-top: 0; }
+.stitch-today .todo-item { display: grid; grid-template-columns: 36px 86px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 64px; padding: 10px 12px; margin: 0 0 8px; border: 1px solid var(--v4-line); border-radius: 10px; background: transparent; box-shadow: none; }
+.stitch-today .is-overdue .todo-item { border-color: color-mix(in srgb, var(--today-overdue) 40%, var(--v4-line)); }
 .stitch-today .todo-item:hover, .stitch-today .todo-item:focus-within { background: var(--s-hover); }
 .stitch-today .todo-item.completed { opacity: 1; }
-.stitch-today .todo-check { position: relative; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-width: 36px; padding: 0; border: 0; border-radius: 8px; color: var(--s-send-text); background: transparent; box-shadow: none; }
+.stitch-today .todo-check { position: relative; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-width: 36px; padding: 0; border: 0; border-radius: 10px; color: var(--s-send-text); background: transparent; box-shadow: none; }
 .stitch-today .todo-check::before { content: ""; position: absolute; width: 18px; height: 18px; border: 1px solid var(--s-line); border-radius: 50%; }
 .stitch-today .todo-check:hover::before { border-color: var(--s-accent); }
 .stitch-today .todo-item.completed .todo-check { background: transparent; border: 0; }
@@ -56,10 +57,18 @@
 .stitch-today .todo-metadata { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; color: var(--s-muted); font-size: 12px; }
 .stitch-today .status-pill { padding: 1px 6px; border: 1px solid var(--s-line); border-radius: 4px; color: var(--s-muted); background: transparent; font-size: 12px; }
 .stitch-today .todo-actions { display: flex; grid-column: auto; flex-wrap: nowrap; justify-content: flex-end; gap: 2px; opacity: 1; }
-.stitch-today .todo-actions button { display: flex; justify-content: center; align-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px; color: var(--s-muted); background: transparent; box-shadow: none; }
+.stitch-today .todo-actions button { display: flex; justify-content: center; align-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 10px; color: var(--s-muted); background: transparent; box-shadow: none; }
 .stitch-today .todo-actions button:hover:not(:disabled) { color: var(--s-text); background: var(--s-owner-bubble); }
-.stitch-today .todo-snooze-options { grid-column: 2 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0; color: var(--s-muted); font-size: 12px; }
-.stitch-today .todo-snooze-options button { min-height: 36px; padding: 0 10px; border: 1px solid var(--s-line); border-radius: 6px; color: var(--s-text); background: var(--s-surface); }
+.stitch-today .todo-actions .todo-snooze-trigger { width: auto; min-height: 38px; padding: 0 12px; gap: 6px; border: 1px solid var(--v4-line); border-radius: 10px; color: var(--v4-text); background: var(--v4-surface); font-size: 14px; line-height: 22px; white-space: nowrap; }
+.stitch-today .todo-actions .todo-snooze-trigger:is(:hover, [aria-expanded="true"]):not(:disabled) { border-color: var(--v4-primary); background: var(--v4-hover); }
+/* 同 AppSelect 的 manual popover 顶层定位，两个提醒列表共用，避免滚动容器裁剪。 */
+.todo-snooze-options.stitch-ui { position: fixed; inset: auto; display: none; flex-direction: column; gap: 2px; width: 190px; max-height: 260px; margin: 0; padding: 5px; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-text); box-shadow: 0 4px 18px rgb(0 0 0 / 10%); z-index: 100; }
+.todo-snooze-options.stitch-ui:popover-open { display: flex; }
+.todo-snooze-options .todo-snooze-caption { flex-shrink: 0; margin-bottom: 2px; padding: 4px 8px 6px; border-bottom: 1px dashed var(--v4-line); color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.todo-snooze-options.stitch-ui > button { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; width: 100%; height: 38px; min-height: 38px; padding: 0 10px; border: 0; border-radius: 6px; color: var(--v4-text); background: transparent; font-family: inherit; font-size: 14px; line-height: 22px; text-align: left; white-space: nowrap; cursor: pointer; }
+.todo-snooze-options.stitch-ui > button:is(:hover, :focus-visible):not(:disabled) { background: var(--v4-hover); outline: none; box-shadow: none; }
+.todo-snooze-options .todo-snooze-time { color: var(--v4-muted); font-size: 12px; line-height: 18px; }
+.todo-snooze-options.stitch-ui > button:disabled { opacity: .5; cursor: default; }
 .stitch-today .empty-state, .stitch-today .loading-state { border: 0; background: transparent; color: var(--s-muted); }
 .stitch-today .inline-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--s-line); border-radius: 6px; color: var(--today-overdue); background: var(--s-surface); font-size: 13px; overflow-wrap: anywhere; }
 .stitch-today .reminder-history { max-height: none; margin-top: 16px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--s-line); border-radius: 0; background: transparent; }
@@ -70,21 +79,19 @@
 .stitch-today .reminder-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .stitch-today .reminder-form-fields { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
 .stitch-today .reminder-form-fields > .grow-field { grid-column: 1 / -1; }
-.stitch-today .reminder-composer-actions { order: 3; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.stitch-today .reminder-composer-actions .button:first-child { margin-right: auto; }
-.stitch-today .reminder-composer-actions .reminder-submit { flex: 0 0 auto; }
 .stitch-today .reminder-detail-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .stitch-today .field { min-width: 0; }
 .stitch-today .field > span { color: var(--s-muted); font-size: 12px; font-weight: 500; }
-.stitch-today .field > input, .stitch-today .field > textarea { min-height: 36px; padding: 8px 12px; border: 1px solid var(--s-line); border-radius: 8px; color: var(--s-text); background: var(--s-surface); font-size: 14px; line-height: 1.5; box-shadow: none; }
+.stitch-today .field > input, .stitch-today .field > textarea { min-height: 38px; padding: 8px 12px; border: 1px solid var(--s-line); border-radius: 10px; color: var(--s-text); background: var(--s-surface); font-size: 14px; line-height: 1.5; box-shadow: none; }
 .stitch-today .field > input { height: 36px; padding-block: 0; }
 .stitch-today .field > input:focus, .stitch-today .field > textarea:focus { outline: 0; border-color: var(--s-accent); }
 .stitch-today .choice-trigger { color: var(--s-text); border-color: var(--s-line); background: var(--s-surface); }
-.stitch-today .field .choice-trigger { height: 36px; min-height: 36px; padding: 0 12px; font-size: 14px; }
+.stitch-today .field .choice-trigger { height: 36px; min-height: 38px; padding: 0 12px; font-size: 14px; }
 .stitch-today .reminder-edit-modal { gap: 12px; }
 .stitch-today .reminder-edit-modal .form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 @media (max-width: 759px) {
-  .stitch-today.reminder-manager { padding: 16px 20px; }
+  .stitch-today .today-heading, .stitch-today .reminder-list-toolbar { padding-left: 16px; padding-right: 16px; }
+  .stitch-today .today-content-scroll { padding-left: 16px; padding-right: 16px; }
   .stitch-today .reminder-list-toolbar .segmented-control { flex-basis: 100%; }
   .stitch-today .reminder-search { flex: 1 1 180px; }
   .stitch-today .todo-item { grid-template-columns: 36px 76px minmax(0, 1fr) auto; gap: 8px; }
@@ -96,3 +103,34 @@
   .stitch-today .todo-actions { grid-column: 2 / -1; }
   .stitch-today .reminder-form-fields, .stitch-today .reminder-edit-modal .form-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Stitch 提醒侧栏：宽窗保留列表上下文，窄窗仍可完整编辑。 */
+.desktop-v4 .modal-backdrop.reminder-sheet { display: flex; padding: 0; align-items: stretch; justify-content: flex-end; }
+.desktop-v4 .stitch-today .reminder-sheet .modal-dialog { width: min(400px, 100%); min-width: 0; max-width: 100%; max-height: 100%; height: 100%; margin: 0; border-radius: 0; border-width: 0 0 0 1px; }
+.desktop-v4 .stitch-today .reminder-sheet .modal-dialog-header { height: 64px; min-height: 64px; padding: 6px 20px; }
+.desktop-v4 .reminder-sheet .modal-dialog-body { padding: 20px; }
+.desktop-v4 .reminder-sheet .reminder-form-fields { grid-template-columns: 1fr; }
+.stitch-today .reminder-edit-modal { display: grid; gap: 16px; }
+.desktop-v4 .reminder-sheet .reminder-edit-modal > .form-row { grid-template-columns: 1fr; }
+.stitch-today .reminder-composer { gap: 16px; }
+.stitch-today .reminder-field-hint { margin: 0; color: var(--s-muted); font-size: 12px; line-height: 18px; }
+.stitch-today .reminder-draft-status { margin-right: auto; color: var(--s-muted); font-size: 12px; line-height: 18px; }
+.stitch-today .reminder-sheet .modal-dialog-footer { min-height: 56px; gap: 8px; padding: 8px 20px; }
+.stitch-today .reminder-sheet .field > span { color: var(--s-text); font-size: 14px; line-height: 22px; }
+.stitch-today .reminder-sheet .modal-dialog-header h2 { font-size: 22px; line-height: 30px; }
+.stitch-today .reminder-dialog-title { display: inline-flex; align-items: center; gap: 8px; }
+.stitch-today .reminder-dialog-title > svg { flex: 0 0 20px; }
+.stitch-today .reminder-sheet .modal-dialog-footer .button { height: 38px; min-height: 38px; border-radius: 10px; padding: 0 12px; font-size: 14px; line-height: 22px; }
+.stitch-today .reminder-parse { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--s-line); border-radius: 18px; background: var(--v4-surface); }
+.stitch-today .reminder-parse > label { font-size: 14px; line-height: 22px; font-weight: 500; }
+.stitch-today .reminder-parse > div { display: flex; gap: 8px; min-width: 0; }
+.stitch-today .reminder-parse input { flex: 1; min-width: 0; width: 0; }
+.stitch-today .reminder-parse button { height: 38px; min-height: 38px; flex-shrink: 0; border-radius: 10px; padding: 0 10px; font-size: 14px; line-height: 22px; }
+.stitch-today .reminder-parse p { margin: 0; color: var(--s-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.stitch-today .reminder-parse .error { color: var(--today-overdue); }
+.stitch-today .reminder-priorities { display: flex; gap: 3px; height: 38px; padding: 3px; border-radius: 10px; background: var(--v4-surface); }
+.stitch-today .reminder-priorities button { flex: 1; min-width: 0; height: 32px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; color: var(--s-muted); font-size: 14px; line-height: 22px; }
+.stitch-today .reminder-priorities button.active { background: var(--v4-control); color: var(--s-text); font-weight: 600; }
+.stitch-today .reminder-priorities button.active.urgent { color: var(--today-overdue); }
+.stitch-today .reminder-history-details, .stitch-today .reminder-history-summary { margin: 4px 0 0; color: var(--s-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.stitch-today .reminder-history li > div { min-width: 0; }
