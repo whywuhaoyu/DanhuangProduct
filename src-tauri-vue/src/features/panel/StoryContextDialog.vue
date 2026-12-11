@@ -12,10 +12,16 @@ const workspace = ref<StoryWorkspace | null>(null);
 const tab = ref<"summary" | "role">("summary");
 const summary = ref(""); const role = ref(""); const source = ref("manual");
 const loading = ref(true); const busy = ref(false); const error = ref(""); const discard = ref(false);
-const candidate = ref<(StoryCandidate & { kind: "summary" | "role" }) | null>(null);
+const candidates = ref<{ summary: StoryCandidate | null; role: StoryCandidate | null }>({ summary: null, role: null });
+const activeCandidate = computed(() => candidates.value[tab.value]);
 const preview = ref<StoryGenerationPreview | null>(null); const confirmStep = ref(0);
 let requestKind: "summary" | "role" = "summary"; let mounted = true;
-const dirty = computed(() => Boolean(workspace.value && (summary.value !== workspace.value.prompt_summary || role.value !== workspace.value.role_prompt)));
+const dirty = computed(() => Boolean(workspace.value && (
+  summary.value !== workspace.value.prompt_summary
+  || role.value !== workspace.value.role_prompt
+  || candidates.value.summary !== null
+  || candidates.value.role !== null
+)));
 watch(dirty, value => emit("dirtyChanged", value), { immediate: true });
 watch([busy, loading], ([a,b]) => emit("busyChanged", a || b), { immediate: true });
 async function load() {
@@ -35,7 +41,7 @@ async function save() {
 async function local() {
   if (busy.value || loading.value) return;
   const kind = tab.value; busy.value = true; error.value = "";
-  try { const result = await storyToolsApi.local(petId, kind); if (mounted) candidate.value = { ...result, kind }; }
+  try { const result = await storyToolsApi.local(petId, kind); if (mounted) candidates.value = { ...candidates.value, [kind]: result }; }
   catch (reason) { if (mounted) error.value = toUserFacingError(reason, "本地整理未完成"); }
   finally { if (mounted) busy.value = false; }
 }
@@ -59,11 +65,20 @@ async function confirmGeneration() {
     if (confirmStep.value === 1) { confirmStep.value = 2; return; }
     preview.value = null; confirmStep.value = 0;
     const result = await storyToolsApi.generate(pending.token);
-    if (mounted) candidate.value = { ...result, kind: requestKind };
+    if (mounted) candidates.value = { ...candidates.value, [requestKind]: result };
   } catch (reason) { if (mounted) { preview.value = null; confirmStep.value = 0; error.value = toUserFacingError(reason, "AI整理没有完成，可改用本地整理"); } }
   finally { if (mounted) busy.value = false; }
 }
-function adopt() { if (!candidate.value) return; if (candidate.value.kind === "summary") { summary.value = candidate.value.text; source.value = candidate.value.source; } else role.value = candidate.value.text; candidate.value = null; }
+function adopt() {
+  const current = activeCandidate.value;
+  if (!current) return;
+  if (tab.value === "summary") { summary.value = current.text; source.value = current.source; }
+  else role.value = current.text;
+  candidates.value = { ...candidates.value, [tab.value]: null };
+}
+function dismissCandidate() {
+  candidates.value = { ...candidates.value, [tab.value]: null };
+}
 onMounted(load);
 onBeforeUnmount(() => { mounted = false; const pending = preview.value; if (pending) void storyToolsApi.cancel(pending.token).catch(() => {}); emit("dirtyChanged", false); emit("busyChanged", false); });
 </script>
@@ -77,7 +92,7 @@ onBeforeUnmount(() => { mounted = false; const pending = preview.value; if (pend
       <label class="field" v-if="tab === 'summary'"><span>整只宠物的故事摘要</span><textarea v-model="summary" rows="7" maxlength="12000" :disabled="busy" placeholder="先写下故事，或手动补充一段摘要" @input="source = 'manual'" /></label>
       <label class="field" v-else><span>聊天使用的角色提示词</span><textarea v-model="role" rows="7" maxlength="12000" :disabled="busy" placeholder="描述它怎样说话、怎样提起已记录的故事" /></label>
       <p class="story-tool-note">保存后，聊天会使用这里的摘要与角色。生成结果先进入候选，采用后仍需保存；取消会保留原内容。</p>
-      <section v-if="candidate" class="story-context-candidate"><strong>{{ candidate.kind === 'summary' ? '摘要候选' : '角色候选' }} · {{ candidate.source === 'ai' ? 'AI整理' : '本地整理' }}</strong><textarea :value="candidate.text" readonly rows="5" aria-label="候选正文" /><div><button class="button ghost" type="button" @click="candidate = null">舍弃候选</button><button class="button primary" type="button" @click="adopt">采用并填入草稿</button></div></section>
+      <section v-if="activeCandidate" class="story-context-candidate"><strong>{{ tab === 'summary' ? '摘要候选' : '角色候选' }} · {{ activeCandidate.source === 'ai' ? 'AI整理' : '本地整理' }}</strong><textarea :value="activeCandidate.text" readonly rows="5" aria-label="候选正文" /><div><button class="button ghost" type="button" @click="dismissCandidate">舍弃候选</button><button class="button primary" type="button" @click="adopt">采用并填入草稿</button></div></section>
     </div>
     <p v-if="error" class="inline-alert" role="alert">{{ error }}<button v-if="!workspace" class="button ghost" type="button" @click="load">重新读取</button></p>
     <template #footer><span role="status">{{ busy ? '处理中…' : dirty ? '有未保存修改' : '没有未保存修改' }}</span><div class="story-tool-footer"><button class="button ghost" type="button" :disabled="busy" @click="close">取消</button><button class="button primary" type="button" :disabled="busy || !dirty" @click="save">保存</button></div></template>

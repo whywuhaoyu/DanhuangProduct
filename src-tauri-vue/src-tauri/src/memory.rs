@@ -157,6 +157,23 @@ pub struct MemoryUpdateInput {
     pub text: String,
     pub enabled: bool,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryCreateInput {
+    pub pet_id: String,
+    pub expected_revision: u64,
+    pub category: MemoryCategory,
+    pub text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryDeleteInput {
+    pub pet_id: String,
+    pub memory_id: String,
+    pub expected_revision: u64,
+}
 #[derive(Serialize)]
 pub struct MemoryExportResult {
     pub saved: bool,
@@ -803,6 +820,41 @@ pub(crate) fn update(
     snapshot(store, &input.pet_id)
 }
 
+pub(crate) fn create(
+    store: &RuntimeStore,
+    input: MemoryCreateInput,
+) -> Result<PetMemorySnapshot, String> {
+    let mut state = load(store, &input.pet_id)?;
+    require_revision(&state, input.expected_revision)?;
+    let text = checked_text(&input.text)?;
+    let now = now_text();
+    state.memories.push(ConfirmedMemory {
+        id: format!("manual-{}", Uuid::new_v4().simple()),
+        category: input.category,
+        text,
+        enabled: true,
+        created_at: now.clone(),
+        updated_at: now,
+    });
+    save(store, &input.pet_id, &mut state)?;
+    snapshot(store, &input.pet_id)
+}
+
+pub(crate) fn delete(
+    store: &RuntimeStore,
+    input: MemoryDeleteInput,
+) -> Result<PetMemorySnapshot, String> {
+    let mut state = load(store, &input.pet_id)?;
+    require_revision(&state, input.expected_revision)?;
+    let before = state.memories.len();
+    state.memories.retain(|memory| memory.id != input.memory_id);
+    if state.memories.len() == before {
+        return Err("这条记忆不存在".to_string());
+    }
+    save(store, &input.pet_id, &mut state)?;
+    snapshot(store, &input.pet_id)
+}
+
 pub(crate) fn prompt_context(store: &RuntimeStore, pet_id: &str) -> Result<String, String> {
     let state = load(store, pet_id)?;
     let entries = state
@@ -1186,5 +1238,42 @@ mod tests {
         let exported: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(exported["pet"]["id"], "pet-a");
         assert_eq!(exported["memories"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn manual_create_and_delete_memory_respect_revision_cas() {
+        let store = isolated_store();
+        let initial = snapshot(&store, "pet-a").unwrap();
+        let created = create(
+            &store,
+            MemoryCreateInput {
+                pet_id: "pet-a".into(),
+                expected_revision: initial.revision,
+                category: MemoryCategory::Profile,
+                text: "早上七点喝黑咖啡".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.memories.len(), 1);
+        let mem_id = created.memories[0].id.clone();
+        assert!(delete(
+            &store,
+            MemoryDeleteInput {
+                pet_id: "pet-a".into(),
+                memory_id: mem_id.clone(),
+                expected_revision: initial.revision,
+            },
+        )
+        .is_err());
+        let deleted = delete(
+            &store,
+            MemoryDeleteInput {
+                pet_id: "pet-a".into(),
+                memory_id: mem_id,
+                expected_revision: created.revision,
+            },
+        )
+        .unwrap();
+        assert!(deleted.memories.is_empty());
     }
 }

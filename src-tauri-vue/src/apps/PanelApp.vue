@@ -113,11 +113,11 @@ function discardMemoryAndContinue() {
   if (page) applyNavigation(page);
 }
 watch(archivesActive, value => { if (value) archivesVisited.value = true; }, { immediate: true });
-const storyContext = ref<{ id: string; name: string } | null>(null);
+const storyContext = ref<{ id: string; name: string; storyId?: string } | null>(null);
 const storyViewKey = ref(0);
-function manageArchiveStories(id: string, name: string) {
+function manageArchiveStories(id: string, name: string, storyId?: string) {
+  storyContext.value = { id, name, storyId };
   navigate("stories");
-  storyContext.value = { id, name };
 }
 const settingsSection = ref<"appearance" | "behavior" | "patrol" | "ai" | "security" | "settings">("appearance");
 type AiSettingsTab = "text" | "image" | "free";
@@ -928,7 +928,7 @@ onBeforeUnmount(() => {
       </section>
       <ArchivesPage v-if="archivesVisited && runtime" ref="archivesView" v-show="archivesActive" :current-pet-id="runtime.current_pet_id" :active="archivesActive" @selected-pet-changed="selectedArchivePetId = $event" @manage-stories="manageArchiveStories" @dirty-changed="memoryDirty = $event" @busy-changed="memoryBusy = $event" />
       <template v-if="petSection === 'stories' && (activePage === 'pet' || (activePage === 'settings' && settingsReturnPage === 'pet'))">
-        <StoriesPage v-if="runtime" :key="storyViewKey" v-show="activePage === 'pet'" :pet-id="storyContext?.id ?? runtime.current_pet_id" :pet-name="storyContext?.name ?? currentPet?.display_name ?? '桌宠'" @dirty-changed="storyDirty = $event" @busy-changed="formBusy = $event" @back="navigate('archives')" />
+        <StoriesPage v-if="runtime" :key="storyViewKey" v-show="activePage === 'pet'" :pet-id="storyContext?.id ?? runtime.current_pet_id" :pet-name="storyContext?.name ?? currentPet?.display_name ?? '桌宠'" :initial-story-id="storyContext?.storyId" @dirty-changed="storyDirty = $event" @busy-changed="formBusy = $event" @back="navigate('archives')" />
         <div v-else v-show="activePage === 'pet'" class="stitch-page-state" role="status">正在读取故事…</div>
       </template>
       <template v-if="activePage === 'operations'">

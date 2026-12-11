@@ -28,12 +28,9 @@
 :root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"]) :is(.stitch-ui, .stitch-ui :is(button, input, select, textarea, code, pre)) {
   font-family: var(--v4-font) !important;
 }
-:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-font-scale="custom"]
-  :is(.stitch-ui, .stitch-ui *):is(h1, h2, h3, h4, p, li, label, button, input, textarea, select, span, strong, small, output, time, a, summary, legend, dt, dd, th, td, code, pre) {
-  font-size: calc(var(--panel-original-font-size, 14px) * var(--panel-font-scale, 1)) !important;
-  line-height: 1.5 !important;
+:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-font-scale="custom"] body {
+  zoom: var(--panel-font-scale, 1);
 }
-:root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-font-scale="custom"] .stitch-ui :is(h1, h2, h3, h4) { line-height: 1.35 !important; }
 
 /* 通用背景用于普通页面。聊天若已单独选择背景，继续以其明确设置为准。 */
 :root:is([data-window="panel"], [data-window="chat"], [data-window="reminder"], [data-window="quick-menu"])[data-panel-background="true"] :is(.desktop-v4 .stitch-workspace, .stitch-reminder-window, .quick-menu-surface, .stitch-chat:not([style*="--chat-background-image"]) .sc-workspace) {

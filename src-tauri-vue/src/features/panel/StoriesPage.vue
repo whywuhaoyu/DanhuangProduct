@@ -15,7 +15,7 @@ import { runtimeApi } from "../../api/runtime";
 import { toUserFacingError } from "../../composables/userError";
 import type { StoryInput, StorySummary } from "../../types/runtime";
 
-const props = defineProps<{ petId: string; petName: string }>();
+const props = defineProps<{ petId: string; petName: string; initialStoryId?: string }>();
 const emit = defineEmits<{ dirtyChanged: [dirty: boolean]; busyChanged: [busy: boolean]; back: [] }>();
 const stories = ref<StorySummary[]>([]);
 const editing = ref<StorySummary | null>(null);
@@ -114,6 +114,13 @@ async function refresh() {
       if (updated && !dirty.value) applyEdit(updated);
       if (updated) await loadAssets([updated]);
       if (request !== revision) return;
+    } else if (props.initialStoryId && !dirty.value) {
+      const target = stories.value.find((story) => story.id === props.initialStoryId);
+      if (target) {
+        applyEdit(target);
+        await loadAssets([target]);
+        if (request !== revision) return;
+      }
     }
     if (reading.value) reading.value = stories.value.find((story) => story.id === reading.value?.id) ?? null;
   } catch (reason) {
@@ -351,7 +358,7 @@ function restoreDraft() { if (busy.value) return; if (editing.value) applyEdit(e
     </div>
     <StoryReader v-if="reading" :story="reading" :pet-name="petName" @close="reading = null" />
     <StoryContextDialog v-if="showContext" :key="petId" :pet-id="petId" :pet-name="petName" @close="showContext = false" @saved="refresh" @dirty-changed="toolDirty = $event" @busy-changed="toolBusy = $event" />
-    <StoryBackgroundDialog v-if="showBackground" :key="petId" :pet-id="petId" :pet-name="petName" @close="showBackground = false" @saved="refreshWritingBackground" @busy-changed="toolBusy = $event" />
+    <StoryBackgroundDialog v-if="showBackground" :key="petId" :pet-id="petId" :pet-name="petName" @close="showBackground = false" @saved="refreshWritingBackground" @dirty-changed="toolDirty = $event" @busy-changed="toolBusy = $event" />
     <ConfirmDialog v-if="pendingSelection" title="放弃未保存的故事修改？" description="切换故事后，当前标题、摘要、正文和角色提示词修改不会保留。" confirm-label="放弃并继续" @cancel="pendingSelection = null" @confirm="discardAndContinue" />
     <ConfirmDialog v-if="showDeleteConfirm" title="删除这段故事？" :description="`将移除“${editing?.title || '未命名故事'}”这条记录，已导入的图片文件仍保留在本地。`" confirm-label="删除故事" danger :busy="deleting" @cancel="showDeleteConfirm = false" @confirm="deleteCurrentStory" />
   </section>

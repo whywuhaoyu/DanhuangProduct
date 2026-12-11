@@ -633,9 +633,12 @@ export const runtimeApi = {
     }
     const snapshot = query.snapshot_pairs ?? pairs.length;
     if (snapshot > pairs.length) throw new Error("聊天记录已变化，请刷新后重新查询");
+    const kw = query.keyword?.trim().toLowerCase() ?? "";
     const filtered = pairs.slice(0, snapshot).filter(pair => {
       const date = pair[0].time.slice(0, 10);
-      return (!query.start_date || date >= query.start_date) && (!query.end_date || date <= query.end_date);
+      const inRange = (!query.start_date || date >= query.start_date) && (!query.end_date || date <= query.end_date);
+      const inKeyword = !kw || pair.some(msg => msg.content.toLowerCase().includes(kw));
+      return inRange && inKeyword;
     });
     const totalPages = Math.max(1, Math.ceil(filtered.length / query.page_size));
     const page = Math.min(query.page, totalPages);
@@ -768,6 +771,13 @@ export const runtimeApi = {
   async revealBackupFolder(): Promise<void> {
     if (isTauri()) {
       await invoke("reveal_backup_folder");
+      return;
+    }
+    throw new Error("浏览器设计预览不打开本机目录，请在桌面软件中执行。");
+  },
+  async revealExportFolder(): Promise<void> {
+    if (isTauri()) {
+      await invoke("reveal_export_folder");
       return;
     }
     throw new Error("浏览器设计预览不打开本机目录，请在桌面软件中执行。");

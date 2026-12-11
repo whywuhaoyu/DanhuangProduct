@@ -311,7 +311,10 @@ function patchForMode(): SettingsPatch {
     };
   }
   if (props.mode === "security") {
-    return { ai_enabled: draft.ai_enabled, ai_fallback_enabled: draft.ai_fallback_enabled };
+    return {
+      ai_enabled: draft.ai_enabled,
+      ...Object.fromEntries(directoryOptions.map(option => [option.key, draft[option.key]])),
+    };
   }
   return {
     always_on_top: draft.always_on_top,
@@ -319,7 +322,6 @@ function patchForMode(): SettingsPatch {
     lock_size_across_monitors: draft.lock_size_across_monitors,
     panel_advanced: draft.panel_advanced,
     panel_pinned: draft.panel_pinned,
-    ...Object.fromEntries(directoryOptions.map(option => [option.key, draft[option.key]])),
   };
 }
 
@@ -375,7 +377,9 @@ async function save() {
   message.value = "";
   messageIsError.value = false;
   try {
-    await stopPreview();
+    const bubbleFieldsChanged = ["bubble_style", "bubble_fill", "bubble_outline", "bubble_text", "bubble_duration"]
+      .some(key => Object.prototype.hasOwnProperty.call(patch, key));
+    if (bubbleFieldsChanged) await stopPreview();
     const result = await runtimeApi.updateSettings(patch, expected);
     updateSaved(result, patch);
     if (!saveFailed.value) message.value = "设置已自动保存";
@@ -472,7 +476,7 @@ watch([saving, autoSavePending, dirty, message, messageIsError, saveFailed], () 
     <template v-else-if="mode === 'patrol'">
       <div v-if="draft.roam_units_notice" class="s-feedback" :role="draft.roam_distance_unit === 'unknown' ? 'alert' : 'status'">
         <p>{{ draft.roam_units_notice }}</p>
-        <template v-if="draft.roam_distance_unit === 'unknown'"><button class="s-button" type="button" @click="Object.assign(draft, { roam_speed: 115, roam_distance: 0.55, roam_distance_unit: 'screen_fraction', roam_units_version: 2, roam_units_notice: '已选择 Tk 默认值：115 像素/秒、55% 屏幕宽度，保存后生效。' })">选择 Tk 默认速度与距离</button></template>
+        <template v-if="draft.roam_distance_unit === 'unknown'"><button class="s-button" type="button" @click="Object.assign(draft, { roam_speed: 115, roam_distance: 0.55, roam_distance_unit: 'screen_fraction', roam_units_version: 2, roam_units_notice: '已填入推荐巡游参数：115 像素/秒、55% 屏幕宽度，保存后生效。' })">恢复推荐巡游速度与距离</button></template>
       </div>
       <section class="content-section">
         <header class="section-heading"><h2>活动节奏</h2><button v-if="continuous" class="settings-defaults-button" type="button" aria-label="恢复桌面巡游默认设置" :disabled="busy" @click="openDefaults('patrol')"><RotateCcw :size="14" aria-hidden="true" />恢复默认</button><span v-else>保存时重新安排巡游</span></header>
@@ -579,6 +583,10 @@ watch([saving, autoSavePending, dirty, message, messageIsError, saveFailed], () 
         <div v-if="notes?.length" class="security-facts"><p v-for="note in notes" :key="note"><Check :size="16" /><span>{{ note }}</span></p></div>
       </section>
       <DataManagementPanel class="content-section settings-backup-section" @busy-changed="dataBusy = $event" />
+      <section class="content-section">
+        <header class="section-heading"><h2>默认文件目录</h2><span>留空时自动使用默认位置</span></header>
+        <div v-for="option in directoryOptions" :key="option.key" class="settings-directory-row"><label :for="`directory-${option.kind}`">{{ option.label }}</label><div><input :id="`directory-${option.kind}`" v-model="draft[option.key]" :aria-label="option.label" placeholder="自动选择默认位置" :disabled="busy" spellcheck="false" @focus="editingDirectory = option.key" @blur="editingDirectory = null; scheduleSave()" /><button class="button ghost" type="button" :disabled="busy" :aria-label="`选择${option.label}`" @click="chooseDirectory(option)"><FolderOpen :size="16" />选择</button></div><small>{{ option.help }}</small></div>
+      </section>
       <p class="settings-helper settings-data-note">备份与恢复独立执行；本页其他修改会自动保存。</p>
     </template>
 
@@ -593,10 +601,6 @@ watch([saving, autoSavePending, dirty, message, messageIsError, saveFailed], () 
       <section class="content-section">
         <header class="section-heading"><h2>操作偏好</h2><span>按需展开更多选项</span></header>
         <label class="switch-row"><span><strong>显示高级设置</strong><small>在“桌面巡游”中展示多屏与沿边规则</small></span><input v-model="draft.panel_advanced" type="checkbox" role="switch" /></label>
-      </section>
-      <section class="content-section">
-        <header class="section-heading"><h2>默认文件目录</h2><span>留空时自动使用默认位置</span></header>
-        <div v-for="option in directoryOptions" :key="option.key" class="settings-directory-row"><label :for="`directory-${option.kind}`">{{ option.label }}</label><div><input :id="`directory-${option.kind}`" v-model="draft[option.key]" :aria-label="option.label" placeholder="自动选择默认位置" :disabled="busy" spellcheck="false" @focus="editingDirectory = option.key" @blur="editingDirectory = null; scheduleSave()" /><button class="button ghost" type="button" :disabled="busy" :aria-label="`选择${option.label}`" @click="chooseDirectory(option)"><FolderOpen :size="16" />选择</button></div><small>{{ option.help }}</small></div>
       </section>
     </template>
 

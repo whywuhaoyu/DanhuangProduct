@@ -847,9 +847,8 @@ fn inspect_backup_archive(
     Ok((manifest, entries))
 }
 
-pub fn reveal_backup_folder(store: &RuntimeStore) -> Result<(), String> {
-    let folder = store.root().join(BACKUP_DIR);
-    fs::create_dir_all(&folder).map_err(|_| "无法打开备份目录".to_string())?;
+pub fn reveal_directory(folder: &Path) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|_| "无法打开目标目录".to_string())?;
     #[cfg(target_os = "windows")]
     let mut command = std::process::Command::new("explorer.exe");
     #[cfg(target_os = "macos")]
@@ -859,8 +858,13 @@ pub fn reveal_backup_folder(store: &RuntimeStore) -> Result<(), String> {
     command
         .arg(folder)
         .spawn()
-        .map_err(|_| "无法打开备份目录".to_string())?;
+        .map_err(|_| "无法打开目标目录".to_string())?;
     Ok(())
+}
+
+pub fn reveal_backup_folder(store: &RuntimeStore) -> Result<(), String> {
+    let folder = store.root().join(BACKUP_DIR);
+    reveal_directory(&folder).map_err(|_| "无法打开备份目录".to_string())
 }
 
 fn import_selected_asset(

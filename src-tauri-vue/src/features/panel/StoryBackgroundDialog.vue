@@ -8,12 +8,13 @@ import { toUserFacingError } from "../../composables/userError";
 import { useNativeImageDrop } from "../../composables/nativeImageDrop";
 import "./story-tools.css";
 const props = defineProps<{ petId: string; petName: string }>();
-const emit = defineEmits<{ close: []; saved: [asset: string]; busyChanged: [value: boolean] }>();
+const emit = defineEmits<{ close: []; saved: [asset: string]; dirtyChanged: [value: boolean]; busyChanged: [value: boolean] }>();
 const petId = props.petId;
 const target = ref<HTMLElement | null>(null);
 const initial = ref(""); const selected = ref(""); const mainAsset = ref(""); const image = ref("");
 const loading = ref(true); const busy = ref(false); const error = ref(""); let mounted = true; let imageRevision = 0;
 const changed = computed(() => selected.value !== initial.value);
+watch(changed, value => emit("dirtyChanged", value), { immediate: true });
 watch([busy, loading], ([a,b]) => emit("busyChanged", a || b), { immediate: true });
 async function preview(asset: string) {
   selected.value = asset; image.value = ""; const request = ++imageRevision;
@@ -41,7 +42,7 @@ async function save() {
   finally { if (mounted) busy.value = false; }
 }
 onMounted(load);
-onBeforeUnmount(() => { mounted = false; imageRevision++; emit("busyChanged", false); });
+onBeforeUnmount(() => { mounted = false; imageRevision++; emit("dirtyChanged", false); emit("busyChanged", false); });
 </script>
 <template>
   <ModalDialog class="story-background-dialog" title="写作背景" :description="`只影响${petName}的写作界面`" :busy="busy" @close="emit('close')">

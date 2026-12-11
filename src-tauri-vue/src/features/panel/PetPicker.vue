@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Check, ChevronDown, Search, X } from "@lucide/vue";
+import PetBrandAvatar from "../../components/PetBrandAvatar.vue";
 import type { PetSummary } from "../../types/runtime";
 import "./pet-picker.css";
 
@@ -107,7 +108,7 @@ onBeforeUnmount(() => { close(); stopListening(); });
 <template>
   <div class="pet-picker">
     <button ref="trigger" class="pet-picker-trigger" type="button" :disabled="disabled || !pets.length" :aria-label="`选择查看的宠物：${selected?.display_name || '暂无宠物'}`" aria-haspopup="dialog" :aria-expanded="opened" :aria-controls="popupId" @click.stop="open" @keydown.down.prevent.stop="open" @keydown.up.prevent.stop="open">
-      <span class="pet-picker-label">查看宠物</span><span class="pet-picker-name">{{ selected?.display_name || '暂无宠物' }}</span><ChevronDown :size="16" :class="{ expanded: opened }" />
+      <PetBrandAvatar v-if="selected" :pet="selected" /><span class="pet-picker-label">查看宠物</span><span class="pet-picker-name">{{ selected?.display_name || '暂无宠物' }}</span><ChevronDown :size="16" :class="{ expanded: opened }" />
     </button>
     <span class="pet-picker-count">共 {{ pets.length }} 只</span>
     <Teleport to="body">
@@ -115,7 +116,7 @@ onBeforeUnmount(() => { close(); stopListening(); });
         <div class="pet-picker-search-wrap"><Search :size="16" /><input ref="search" v-model="query" class="pet-picker-search" type="text" aria-label="搜索宠物" placeholder="搜索名字、种类或状态" autocomplete="off" :aria-controls="`${popupId}-list`" /><button v-if="query" class="pet-picker-clear" type="button" aria-label="清除搜索" @click="clearSearch"><X :size="16" /></button></div>
         <div :id="`${popupId}-list`" ref="list" class="pet-picker-list" role="listbox" aria-label="宠物列表" :style="{ maxHeight: listHeight }">
           <button v-for="pet in filtered" :key="pet.id" class="pet-picker-option" type="button" role="option" tabindex="-1" :aria-selected="pet.id === modelValue" :aria-label="`${pet.display_name}，${pet.species || '未填写种类'}，${status(pet)}`" :title="`${pet.display_name} · ${pet.species || '未填写种类'}`" @click="select(pet)">
-            <span class="pet-picker-option-name">{{ pet.display_name }}</span><span class="pet-picker-species">{{ pet.species }}</span><span class="pet-picker-status" :class="{ companion: pet.id === companionId, draft: pet.status !== 'ready' }">{{ status(pet) }}</span><Check v-if="pet.id === modelValue" :size="16" /><span v-else class="pet-picker-check-space" aria-hidden="true" />
+            <PetBrandAvatar :pet="pet" /><span class="pet-picker-option-name">{{ pet.display_name }}</span><span class="pet-picker-species">{{ pet.species }}</span><span class="pet-picker-status" :class="{ companion: pet.id === companionId, draft: pet.status !== 'ready' }">{{ status(pet) }}</span><Check v-if="pet.id === modelValue" :size="16" /><span v-else class="pet-picker-check-space" aria-hidden="true" />
           </button>
         </div>
         <div v-if="!filtered.length" class="pet-picker-empty" role="status"><span>未找到匹配宠物</span><button class="pet-picker-reset" type="button" @click="clearSearch">清除搜索</button></div>

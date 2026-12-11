@@ -2326,6 +2326,11 @@ pub fn query_chat_history(store: &RuntimeStore, query: ChatHistoryQuery) -> Resu
     if snapshot_pairs > pairs.len() {
         return Err("聊天记录已发生变化，请刷新后重新查看".to_string());
     }
+    let keyword = query
+        .keyword
+        .as_deref()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty());
     let filtered: Vec<(usize, &Value)> = pairs.iter().enumerate().take(snapshot_pairs)
         .filter(|(_, pair)| {
             let time = value_string(pair, "time", "");
@@ -2334,7 +2339,12 @@ pub fn query_chat_history(store: &RuntimeStore, query: ChatHistoryQuery) -> Resu
                 Some(date) => start.is_none_or(|bound| date >= bound) && end.is_none_or(|bound| date <= bound),
                 None => start.is_none() && end.is_none(),
             };
-            in_range && (!value_string(pair, "user", "").is_empty() || !value_string(pair, "reply", "").is_empty())
+            let user_text = value_string(pair, "user", "");
+            let reply_text = value_string(pair, "reply", "");
+            let matches_keyword = keyword.as_ref().is_none_or(|kw| {
+                user_text.to_lowercase().contains(kw) || reply_text.to_lowercase().contains(kw)
+            });
+            in_range && matches_keyword && (!user_text.is_empty() || !reply_text.is_empty())
         }).collect();
     let total_messages = filtered.iter().map(|(_, pair)| {
         usize::from(!value_string(pair, "user", "").is_empty()) + usize::from(!value_string(pair, "reply", "").is_empty())
@@ -3762,6 +3772,28 @@ mod reminder_migration_tests {
         ).unwrap();
         assert_eq!(resp.0, "世界");
         assert!(parse_sse_delta(r#"data: {"type":"response.completed"}"#, "responses").is_none());
+    }
+
+    #[test]
+    fn query_chat_history_filters_by_keyword_across_turns() {
+        let store = fixture();
+        store.write_value("pet-family.json", &json!({
+            "version": 1, "current_pet_id": "pet-a",
+            "pets": [{"id": "pet-a", "status": "ready", "display_name": "蛋黄"}]
+        })).unwrap();
+        store.write_value("pet-state/pet-a/chat-memory.json", &json!({
+            "version": 1,
+            "messages": [
+                {"time": "2026-10-30T09:00", "user": "今天去公园散步", "reply": "开心的一天"},
+                {"time": "2026-10-30T10:00", "user": "晚上想吃拉面", "reply": "热乎乎的拉面真不错"}
+            ]
+        })).unwrap();
+        let page = query_chat_history(&store, ChatHistoryQuery {
+            pet_id: "pet-a".into(), start_date: None, end_date: None,
+            keyword: Some("拉面".into()), page: 1, page_size: 25, snapshot_pairs: None,
+        }).unwrap();
+        assert_eq!(page.total_messages, 2);
+        assert!(page.messages.iter().all(|m| m.content.contains("拉面")));
     }
 
     #[test]

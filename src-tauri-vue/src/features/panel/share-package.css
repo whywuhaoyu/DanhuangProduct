@@ -56,3 +56,4 @@
   .share-package-pet-select { flex-basis: 100%; }
   .share-package-identity { margin-left: 26px; }
 }
+.share-package-receipt-actions { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; }

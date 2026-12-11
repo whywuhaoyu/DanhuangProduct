@@ -454,6 +454,7 @@ export interface ChatHistoryQuery {
   pet_id: string;
   start_date?: string;
   end_date?: string;
+  keyword?: string;
   page: number;
   page_size: number;
   snapshot_pairs?: number;

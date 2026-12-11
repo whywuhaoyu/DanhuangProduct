@@ -1,6 +1,6 @@
 use crate::content;
 use crate::features;
-use crate::memory::{self, MemoryExportResult, MemoryReviewInput, MemoryUpdateInput, PetMemorySnapshot};
+use crate::memory::{self, MemoryCreateInput, MemoryDeleteInput, MemoryExportResult, MemoryReviewInput, MemoryUpdateInput, PetMemorySnapshot};
 use crate::models::{
     ArchiveDetail, ArchivePetSummary, AssetImportRequest, BackupInspection, BackupRequest,
     BackupSummary, ChatAppearance, ChatAppearancePatch, ChatHistoryPage, ChatHistoryQuery, ChatRoleSkill, ChatSendRequest,
@@ -1281,6 +1281,32 @@ pub fn update_pet_memory(app: AppHandle, state: State<'_, AppState>, input: Memo
     let result = memory::update(&store(&app)?, input)?;
     let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
     Ok(result)
+}
+
+#[tauri::command]
+pub fn create_pet_memory(app: AppHandle, state: State<'_, AppState>, input: MemoryCreateInput) -> CommandResult<PetMemorySnapshot> {
+    let _guard = state.lock_io("记忆写入锁不可用")?;
+    let pet_id = input.pet_id.clone();
+    let result = memory::create(&store(&app)?, input)?;
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn delete_pet_memory(app: AppHandle, state: State<'_, AppState>, input: MemoryDeleteInput) -> CommandResult<PetMemorySnapshot> {
+    let _guard = state.lock_io("记忆删除锁不可用")?;
+    let pet_id = input.pet_id.clone();
+    let result = memory::delete(&store(&app)?, input)?;
+    let _ = app.emit("pet-memory-changed", json!({"pet_id": pet_id}));
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn reveal_export_folder(app: AppHandle) -> CommandResult<()> {
+    let runtime = store(&app)?;
+    let directory = content::dialog_directory(&runtime, "default_export_dir")?;
+    content::reveal_directory(&directory).map_err(|_| "导出目录暂时无法打开".to_string())?;
+    Ok(())
 }
 
 #[tauri::command]

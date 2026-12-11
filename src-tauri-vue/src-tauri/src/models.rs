@@ -586,6 +586,8 @@ pub struct ChatHistoryQuery {
     pub pet_id: String,
     pub start_date: Option<String>,
     pub end_date: Option<String>,
+    #[serde(default)]
+    pub keyword: Option<String>,
     pub page: usize,
     pub page_size: usize,
     pub snapshot_pairs: Option<usize>,

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauri } from "./runtime";
-import type { MemoryCandidate, MemoryReviewInput, MemoryUpdateInput, PetMemorySnapshot } from "../types/memory";
+import type { MemoryCandidate, MemoryCreateInput, MemoryDeleteInput, MemoryReviewInput, MemoryUpdateInput, PetMemorySnapshot } from "../types/memory";
 
 // 浏览器使用虚构、仅留在当前页面内存里的演示内容，不读写本机数据。
 const previews = new Map<string, PetMemorySnapshot>();
@@ -90,6 +90,21 @@ export const memoryApi = {
     const item = state.memories.find(memory => memory.id === input.memory_id);
     if (!item) throw new Error("这条记忆已不存在，请刷新后重试。");
     Object.assign(item, { category: input.category, text: input.text.trim(), enabled: input.enabled, updated_at: new Date().toISOString() });
+    return changed(state);
+  },
+  async create(input: MemoryCreateInput): Promise<PetMemorySnapshot> {
+    if (isTauri()) return invoke("create_pet_memory", { input });
+    const state = preview(input.pet_id);
+    expectRevision(state, input.expected_revision);
+    const now = new Date().toISOString();
+    state.memories.push({ id: `manual-${crypto.randomUUID()}`, category: input.category, text: input.text.trim(), enabled: true, created_at: now, updated_at: now });
+    return changed(state);
+  },
+  async delete(input: MemoryDeleteInput): Promise<PetMemorySnapshot> {
+    if (isTauri()) return invoke("delete_pet_memory", { input });
+    const state = preview(input.pet_id);
+    expectRevision(state, input.expected_revision);
+    state.memories = state.memories.filter(memory => memory.id !== input.memory_id);
     return changed(state);
   },
   async export(petId: string): Promise<{ saved: boolean }> {

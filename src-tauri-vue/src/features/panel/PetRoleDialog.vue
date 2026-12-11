@@ -85,7 +85,7 @@ onBeforeUnmount(() => { emit("dirtyChanged", false); emit("busyChanged", false);
           <p v-if="inferredClassification" class="ai-help">尚未保存分类，下方为根据宠物资料推测的选项；请选择并保存后生效。</p>
           <PetCategoryFields :model="categoryModel" :disabled="saving || targetChanged" @change="updateClassification" />
         </section>
-        <label>和主人的关系<input v-model="draft.relationship" maxlength="2400" placeholder="描述你和它的关系" /></label>
+        <label>和主人的关系<textarea v-model="draft.relationship" maxlength="2400" rows="2" placeholder="描述你和它的关系" /></label>
         <label v-for="field in fields" :key="field.id">{{ field.label }}<textarea v-model="draft[field.id]" :placeholder="field.placeholder" maxlength="2400" rows="3" /></label>
         <p class="ai-help">保存到本机，仅对{{ target.display_name }}生效；开启 AI 聊天后，这些资料会用于当前服务的对话上下文。</p>
       </fieldset>

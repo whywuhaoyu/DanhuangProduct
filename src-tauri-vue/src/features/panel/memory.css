@@ -113,3 +113,7 @@
   .stitch-ui .memory-learning-footer > div { flex-basis: 100%; }
   .stitch-ui .memory-review-footer .recall-button { margin-left: auto; }
 }
+.stitch-ui .memory-confirmed-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stitch-ui .memory-search { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px solid var(--s-line); border-radius: 8px; background: var(--v4-control); color: var(--s-muted); }
+.stitch-ui .memory-search input { width: 140px; border: 0; background: transparent; color: var(--s-text); outline: 0; font-size: 13px; }
+.stitch-ui .memory-row-actions .danger { color: var(--dn-danger, #c43d3d); }

@@ -89,3 +89,8 @@
   .stitch-ui .recall-date-fields { grid-template-columns: 1fr; }
   .stitch-ui .recall-toolbar-actions .recall-range { flex: 1; }
 }
+.stitch-ui .recall-search-box { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border: 1px solid var(--v4-line); border-radius: 10px; background: var(--v4-control); color: var(--v4-muted); min-width: 160px; max-width: 240px; }
+.stitch-ui .recall-search-box input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--v4-text); outline: 0; font-size: 13px; }
+.stitch-ui .recall-search-box button { border: 0; background: transparent; color: var(--v4-muted); padding: 2px; cursor: pointer; display: inline-flex; }
+.stitch-ui .recall-source-link { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--v4-line); border-radius: 6px; padding: 2px 8px; background: var(--v4-control); color: var(--v4-primary); font-size: 12px; cursor: pointer; }
+.stitch-ui .recall-source-link:hover { background: var(--v4-hover); }

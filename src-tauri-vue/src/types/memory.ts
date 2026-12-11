@@ -44,3 +44,16 @@ export interface MemoryUpdateInput {
   text: string;
   enabled: boolean;
 }
+
+export interface MemoryCreateInput {
+  pet_id: string;
+  expected_revision: number;
+  category: MemoryCategory;
+  text: string;
+}
+
+export interface MemoryDeleteInput {
+  pet_id: string;
+  memory_id: string;
+  expected_revision: number;
+}

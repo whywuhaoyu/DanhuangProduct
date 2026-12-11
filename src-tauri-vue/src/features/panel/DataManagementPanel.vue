@@ -31,6 +31,7 @@ const memoryScope = ref("chat");
 const showRestoreConfirm = ref(false);
 const showSharePackage = ref(false);
 const showMacBuild = ref(false);
+const showDevTools = import.meta.env.DEV;
 let mounted = true;
 let loadRevision = 0;
 let stopRuntime: UnlistenFn | null = null;
@@ -237,8 +238,8 @@ async function openFolder() {
     </section>
     <section class="data-settings-card"><header><h3>分享与便携包制作</h3><p>干净模板不含宠物资料；Windows 便携包可带所选宠物的原动作素材和当前程序。</p></header>
       <div class="data-setting-row"><div><strong>干净运行模板</strong><p>保留现有模板入口。模板不含宠物照片、故事、聊天、密钥和本机路径。</p></div><button class="button ghost" type="button" :disabled="blocked" @click="createTemplate"><PackageCheck :size="16" />准备干净模板</button></div>
-      <div class="data-setting-row"><div><strong>Windows 便携包</strong><p>选择已完成宠物，核对两次后制作本机 ZIP；主图单独勾选，接收方需 WebView2 Runtime。</p></div><button class="button ghost" type="button" :disabled="blocked" @click="showSharePackage = true">制作便携包</button></div>
-      <div class="data-setting-row"><div><strong>Mac 本地构建准备</strong><p>保存本地配置，准备工作流模板与所选宠物输入；未联网核验，不上传素材，尚不生成 Mac 程序。</p></div><button class="button ghost" type="button" :disabled="blocked" @click="showMacBuild = true">准备 Mac 构建文件</button></div>
+      <div class="data-setting-row"><div><strong>Windows 便携包</strong><p>选择已完成宠物，核对范围后制作本机 ZIP；主图单独勾选，接收方需 WebView2 Runtime。</p></div><button class="button ghost" type="button" :disabled="blocked" @click="showSharePackage = true">制作便携包</button></div>
+      <div v-if="showDevTools" class="data-setting-row"><div><strong>Mac 本地构建准备（开发模式）</strong><p>保存本地配置，准备工作流模板与所选宠物输入；未联网核验，不上传素材。</p></div><button class="button ghost" type="button" :disabled="blocked" @click="showMacBuild = true">准备 Mac 构建文件</button></div>
       <p class="data-security-note"><ShieldCheck :size="16" />私人故事与照片不进入干净模板；公开分享前需单独核对。</p>
     </section>
     <section class="data-settings-card data-danger-card"><header><h3>单宠重置与快照恢复</h3><p>{{ loading ? '正在读取当前宠物…' : workspace?.pet_name ? `当前目标：${workspace.pet_name}。执行前会保存对应范围快照，操作需两次确认。` : '尚无当前宠物，创建或启用宠物后可用。' }}</p></header>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { BookOpen, Check, Download, Pause, RefreshCw, Sparkles } from "@lucide/vue";
+import { BookOpen, Check, Download, Pause, Plus, RefreshCw, Search, Sparkles, Trash2 } from "@lucide/vue";
 import AppSelect from "../../components/AppSelect.vue";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import ModalDialog from "../../components/ModalDialog.vue";
@@ -31,6 +31,11 @@ const reviewDialog = ref(false);
 const editing = ref<SemanticMemory | null>(null);
 const editBaseline = ref("");
 const editRevision = ref<number | null>(null);
+const creating = ref(false);
+const createCategory = ref<MemoryCategory>("preference");
+const createText = ref("");
+const deletingMemory = ref<SemanticMemory | null>(null);
+const memoryQuery = ref("");
 const discardAction = ref<(() => void) | null>(null);
 let requestRevision = 0;
 let disposed = false;
@@ -45,9 +50,14 @@ const selectedCount = computed(() => candidates.value.filter(item => item.save).
 const invalidSelection = computed(() => candidates.value.some(item => item.save && !item.text.trim()));
 const confirmedCount = computed(() => snapshot.value?.memories.filter(item => item.enabled).length ?? 0);
 const disabledCount = computed(() => snapshot.value?.memories.filter(item => !item.enabled).length ?? 0);
-const memoryGroups = computed(() => categories.map(category => ({ ...category,
-  items: snapshot.value?.memories.filter(memory => memory.category === category.id) ?? [],
-})).filter(group => group.items.length));
+const memoryGroups = computed(() => {
+  const kw = memoryQuery.value.trim().toLowerCase();
+  return categories.map(category => ({ ...category,
+    items: (snapshot.value?.memories ?? []).filter(memory =>
+      memory.category === category.id && (!kw || memory.text.toLowerCase().includes(kw)),
+    ),
+  })).filter(group => group.items.length);
+});
 const extracting = computed(() => snapshot.value?.status === "extracting" || busy.value === "extract");
 const reviewBatch = computed(() => snapshot.value?.status === "review" ? snapshot.value.pending_batch : null);
 const actionLocked = computed(() => Boolean(busy.value) || loading.value || stale.value);
@@ -193,6 +203,27 @@ async function toggleMemory(item: SemanticMemory) {
   const input = { pet_id: props.petId, memory_id: item.id, expected_revision: snapshot.value.revision, category: item.category, text: item.text, enabled: !item.enabled };
   await mutate("memory-toggle", () => memoryApi.update(input), item.enabled ? "已停用这条记忆，后续聊天不再使用" : "已启用这条记忆");
 }
+function openCreateMemory() {
+  if (!snapshot.value || actionLocked.value) return;
+  createCategory.value = "preference";
+  createText.value = "";
+  creating.value = true;
+}
+async function createMemory() {
+  if (!snapshot.value || !createText.value.trim() || actionLocked.value) return;
+  const rev = snapshot.value.revision;
+  const category = createCategory.value;
+  const text = createText.value.trim();
+  await mutate("create", petId => memoryApi.create({ pet_id: petId, expected_revision: rev, category, text }), "已添加这条记忆");
+  if (!error.value) { creating.value = false; createText.value = ""; }
+}
+async function confirmDeleteMemory() {
+  const target = deletingMemory.value;
+  if (!target || !snapshot.value || actionLocked.value) return;
+  const rev = snapshot.value.revision;
+  deletingMemory.value = null;
+  await mutate("delete", petId => memoryApi.delete({ pet_id: petId, memory_id: target.id, expected_revision: rev }), "已永久删除这条记忆");
+}
 async function exportMemory() {
   if (busy.value) return;
   if (preview) { notice.value = "演示模式不保存文件。桌面版会打开本机保存对话框。"; return; }
@@ -270,7 +301,7 @@ defineExpose({ refresh: requestRefresh, discardDraft });
       <section class="memory-learning" aria-labelledby="memory-learning-title">
         <div class="memory-learning-heading"><span class="memory-icon"><Sparkles :size="18" /></span><div><h3 id="memory-learning-title">AI 记忆整理 <span class="memory-state-pill" :class="{ enabled: snapshot.enabled }">{{ snapshot.enabled ? '已开启' : '未开启' }}</span></h3><p>仅整理开启后的新对话，不补读之前或关闭期间的聊天。</p></div><button class="memory-switch" type="button" role="switch" :aria-checked="snapshot.enabled" aria-label="AI 记忆整理" :disabled="actionLocked" @click="requestToggle"><span /></button></div>
         <p class="memory-privacy">整理时，会额外将待整理的新对话发送给当前配置的 AI 服务。候选经你确认后，才会用于聊天。</p>
-        <div class="memory-learning-footer"><div><p class="memory-progress"><Pause v-if="reviewBatch" :size="14" /><RefreshCw v-else-if="extracting" :size="14" class="memory-spinning" /><span>{{ progressLabel }}</span></p><span v-if="snapshot.enabled && !reviewBatch && !extracting" class="memory-progress-track" aria-hidden="true"><i :style="{ width: `${Math.min(100, snapshot.pending_turn_count / snapshot.threshold * 100)}%` }" /></span></div><button class="recall-button" type="button" :disabled="actionLocked || !snapshot.enabled || Boolean(reviewBatch) || extracting || (snapshot.pending_turn_count === 0 && snapshot.status !== 'failed')" @click="extract">{{ extracting ? '整理中…' : snapshot.status === 'failed' ? '重试整理' : '整理新对话' }}</button></div>
+        <div class="memory-learning-footer"><div><p class="memory-progress"><Pause v-if="reviewBatch" :size="14" /><RefreshCw v-else-if="extracting" :size="14" class="memory-spinning" /><span>{{ progressLabel }}</span></p><span v-if="snapshot.enabled && !reviewBatch && !extracting" class="memory-progress-track" aria-hidden="true"><i :style="{ width: `${Math.min(100, snapshot.pending_turn_count / Math.max(1, snapshot.threshold) * 100)}%` }" /></span></div><button class="recall-button" type="button" :disabled="actionLocked || !snapshot.enabled || Boolean(reviewBatch) || extracting || (snapshot.pending_turn_count === 0 && snapshot.status !== 'failed')" @click="extract">{{ extracting ? '整理中…' : snapshot.status === 'failed' ? '重试整理' : '整理新对话' }}</button></div>
         <div v-if="snapshot.status === 'failed'" class="memory-inline-error" role="alert"><strong>这次整理没有完成</strong><p>{{ snapshot.last_error || '请检查 AI 配置后手动重试。已有记忆没有改动。' }}</p><span>失败后不会自动重复发送，点击“重试整理”再试一次。</span></div>
       </section>
 
@@ -286,13 +317,20 @@ defineExpose({ refresh: requestRefresh, discardDraft });
       </section>
 
       <section class="memory-confirmed" aria-labelledby="memory-confirmed-title">
-        <div class="memory-section-heading"><div><h3 id="memory-confirmed-title">已确认的记忆 <span class="memory-count">{{ confirmedCount }}</span></h3><p>启用中的记忆会用于后续聊天。{{ disabledCount ? `另有 ${disabledCount} 条已停用。` : '' }}</p></div></div>
-        <div v-if="!snapshot.memories.length" class="memory-empty"><BookOpen :size="21" /><div><strong>还没有确认过的记忆</strong><p>开启整理后，每条记忆都由你决定是否留下。</p></div></div>
+        <div class="memory-section-heading">
+          <div><h3 id="memory-confirmed-title">已确认的记忆 <span class="memory-count">{{ confirmedCount }}</span></h3><p>启用中的记忆会用于后续聊天。{{ disabledCount ? `另有 ${disabledCount} 条已停用。` : '' }}</p></div>
+          <div class="memory-confirmed-tools">
+            <label v-if="snapshot.memories.length" class="memory-search"><Search :size="14" aria-hidden="true" /><input v-model="memoryQuery" type="text" placeholder="搜索记忆…" aria-label="搜索已确认记忆" /></label>
+            <button class="recall-button" type="button" :disabled="actionLocked" @click="openCreateMemory"><Plus :size="14" />手动新增</button>
+          </div>
+        </div>
+        <div v-if="!snapshot.memories.length" class="memory-empty"><BookOpen :size="21" /><div><strong>还没有确认过的记忆</strong><p>你可以手动新增，或开启 AI 自动整理后审核留下。</p></div></div>
+        <div v-else-if="!memoryGroups.length" class="memory-empty"><Search :size="20" /><div><strong>没有匹配的记忆</strong><p>换个关键词试试。</p></div></div>
         <section v-for="group in memoryGroups" :key="group.id" class="memory-group" :aria-label="group.label">
           <h4>{{ group.label }}</h4>
           <article v-for="memory in group.items" :key="memory.id" class="memory-saved-row" :class="{ inactive: !memory.enabled }">
             <div><p>{{ memory.text }}</p><span v-if="!memory.enabled" class="memory-muted">已停用</span></div>
-            <div class="memory-row-actions"><button class="recall-button recall-ghost" type="button" :disabled="actionLocked" @click="editMemory(memory)">编辑</button><button class="recall-button recall-ghost" type="button" :disabled="actionLocked" @click="toggleMemory(memory)">{{ memory.enabled ? '停用' : '启用' }}</button></div>
+            <div class="memory-row-actions"><button class="recall-button recall-ghost" type="button" :disabled="actionLocked" @click="editMemory(memory)">编辑</button><button class="recall-button recall-ghost" type="button" :disabled="actionLocked" @click="toggleMemory(memory)">{{ memory.enabled ? '停用' : '启用' }}</button><button class="recall-button recall-ghost danger" type="button" :disabled="actionLocked" title="删除这条记忆" aria-label="删除这条记忆" @click="deletingMemory = memory"><Trash2 :size="14" /></button></div>
           </article>
         </section>
       </section>
@@ -308,7 +346,15 @@ defineExpose({ refresh: requestRefresh, discardDraft });
       <p class="memory-export-note">导出仅包含所选宠物已确认且启用的记忆、学习统计和常用表达，不包含完整聊天、待审候选或来源原文。</p>
     </template>
 
-    <ConfirmDialog v-if="enableDialog && active" title="开启 AI 记忆整理？" :description="`开启后，会将和${petName}新发生的对话额外发送给当前配置的 AI 服务，生成记忆候选。每满 10 轮自动整理，也可以手动整理；候选只有经你确认后才会用于聊天。`" confirm-label="开启并从新对话开始" @cancel="enableDialog = false" @confirm="setEnabled(true)"><p class="memory-dialog-note">过去的聊天及关闭期间的聊天不会补读。你可以随时关闭；关闭整理不会停用已确认的记忆。</p></ConfirmDialog>
+    <ConfirmDialog v-if="enableDialog && active" title="开启 AI 记忆整理？" :description="`开启后，会将和${petName}新发生的对话额外发送给当前配置的 AI 服务，生成记忆候选。每满 ${snapshot?.threshold ?? 10} 轮自动整理，也可以手动整理；候选只有经你确认后才会用于聊天。`" confirm-label="开启并从新对话开始" @cancel="enableDialog = false" @confirm="setEnabled(true)"><p class="memory-dialog-note">过去的聊天及关闭期间的聊天不会补读。你可以随时关闭；关闭整理不会停用已确认的记忆。</p></ConfirmDialog>
+    <ModalDialog v-if="creating && active" title="手动新增陪伴记忆" description="直接记录希望宠物记住的偏好或经历，会用于后续对话。" :busy="Boolean(busy)" @close="creating = false">
+      <div class="memory-edit-fields">
+        <div class="field"><span>记忆分类</span><AppSelect v-model="createCategory" variant="stitch" :options="categories" label="记忆分类" :disabled="actionLocked" /></div>
+        <label>记忆内容<textarea v-model="createText" rows="3" maxlength="300" placeholder="例如：喜欢晚上喝热牛奶，不喜欢太晚熬夜" :disabled="actionLocked" /></label>
+      </div>
+      <template #footer><button class="recall-button" type="button" :disabled="Boolean(busy)" @click="creating = false">取消</button><button class="recall-button recall-primary" type="button" :disabled="actionLocked || !createText.trim()" @click="createMemory">{{ busy === 'create' ? '正在添加…' : '保存记忆' }}</button></template>
+    </ModalDialog>
+    <ConfirmDialog v-if="deletingMemory && active" title="永久删除这条记忆？" :description="`删除后将不再保留「${deletingMemory.text.slice(0, 60)}」，后续聊天也不会再引用。`" confirm-label="确认删除" danger :busy="Boolean(busy)" @cancel="deletingMemory = null" @confirm="confirmDeleteMemory" />
     <ConfirmDialog v-if="reviewDialog && active" :title="selectedCount ? '保存选中的记忆？' : '忽略这批候选？'" :description="`将保存 ${selectedCount} 条记忆，并忽略其余 ${candidates.length - selectedCount} 条候选。保存的记忆会用于和${petName}之后的聊天。`" :confirm-label="selectedCount ? '确认保存' : '确认忽略'" @cancel="reviewDialog = false" @confirm="review" />
     <ModalDialog v-if="editing && active" title="编辑这条记忆" description="修改后会用于之后的聊天；停用后仍保留在列表中。" :busy="Boolean(busy)" @close="closeEditor"><div class="memory-edit-fields"><label>记忆分类<AppSelect v-model="editing.category" variant="stitch" :options="categories" label="记忆分类" :disabled="actionLocked" /></label><label>记忆内容<textarea v-model="editing.text" rows="4" maxlength="300" :disabled="actionLocked" /></label><label class="memory-edit-enabled"><input v-model="editing.enabled" type="checkbox" :disabled="actionLocked" />用于后续聊天</label><p v-if="stale" class="memory-inline-error">记忆已更新。当前编辑已保留，请关闭编辑框并重新读取后再修改。</p><p v-if="error" class="memory-inline-error" role="alert">{{ error }}</p></div><template #footer><button class="recall-button" type="button" :disabled="Boolean(busy)" @click="closeEditor">取消</button><button class="recall-button recall-primary" type="button" :disabled="actionLocked || !editing.text.trim() || !editDirty" @click="saveMemory">{{ busy === 'edit' ? '保存中…' : '保存修改' }}</button></template></ModalDialog>
     <ConfirmDialog v-if="discardAction && active" title="放弃未保存的修改？" description="尚未保存的候选选择或文字修改不会保留，已保存的记忆不受影响。" confirm-label="放弃修改" @cancel="discardAction = null" @confirm="confirmDiscard" />

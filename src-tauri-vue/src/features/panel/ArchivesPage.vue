@@ -1,24 +1,29 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, MessageCircle, RefreshCw } from "@lucide/vue";
+import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, ExternalLink, MessageCircle, RefreshCw, Search, X } from "@lucide/vue";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import AppSelect from "../../components/AppSelect.vue";
 import DateTimePicker from "../../components/DateTimePicker.vue";
+import PetBrandAvatar from "../../components/PetBrandAvatar.vue";
 import StoryReader from "./StoryReader.vue";
 import ModalDialog from "../../components/ModalDialog.vue";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import MemoryWorkspace from "./MemoryWorkspace.vue";
-import { runtimeApi } from "../../api/runtime";
+import { isTauri, runtimeApi } from "../../api/runtime";
 import { listenMemoryChanges } from "../../api/memory";
 import { toUserFacingError } from "../../composables/userError";
 import type { ArchiveDetail, ArchivePetSummary, ChatHistoryPage, StorySummary } from "../../types/runtime";
 import "./recall.css";
 
 const props = defineProps<{ currentPetId: string; active: boolean }>();
-const emit = defineEmits<{ manageStories: [petId: string, petName: string]; selectedPetChanged: [petId: string]; dirtyChanged: [value: boolean]; busyChanged: [value: boolean] }>();
+const emit = defineEmits<{ manageStories: [petId: string, petName: string, storyId?: string]; selectedPetChanged: [petId: string]; dirtyChanged: [value: boolean]; busyChanged: [value: boolean] }>();
 const archives = ref<ArchivePetSummary[]>([]);
 const selectedId = ref(props.currentPetId);
 watch(selectedId, petId => emit("selectedPetChanged", petId), { immediate: true, flush: "sync" });
-const petName = computed(() => archives.value.find(item => item.pet.id === selectedId.value)?.pet.display_name ?? "桌宠");
+const selectedArchivePet = computed(() => archives.value.find(item => item.pet.id === selectedId.value)?.pet ?? null);
+const petName = computed(() => selectedArchivePet.value?.display_name ?? "桌宠");
+const chatKeyword = ref("");
+let keywordTimer = 0;
 const tab = ref<"messages" | "stories" | "memory">("messages");
 const tabs = [{ id: "messages" as const, label: "对话记录" }, { id: "memory" as const, label: "AI 记忆" }, { id: "stories" as const, label: "故事" }];
 const petsLoading = ref(false);
@@ -132,7 +137,7 @@ async function loadContent(page = 1, fresh = false, preserveScroll = false) {
   try {
     if (currentTab === "messages") {
       const result = await runtimeApi.queryChatHistory({ pet_id: petId, start_date: start.value || undefined,
-        end_date: end.value || undefined, page, page_size: 25,
+        end_date: end.value || undefined, keyword: chatKeyword.value.trim() || undefined, page, page_size: 25,
         snapshot_pairs: fresh ? undefined : history.value?.snapshot_pairs });
       if (request !== revision) return;
       history.value = result;
@@ -203,9 +208,35 @@ function dateLabel(value: string, time = false) {
     ? { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }
     : { year: "numeric", month: "long", day: "numeric" });
 }
+function scheduleKeywordSearch() {
+  window.clearTimeout(keywordTimer);
+  keywordTimer = window.setTimeout(() => {
+    history.value = null;
+    void loadContent(1, true);
+  }, 260);
+}
+function clearKeyword() {
+  chatKeyword.value = "";
+  history.value = null;
+  void loadContent(1, true);
+}
+function editReadingStory() {
+  const id = reading.value?.id;
+  reading.value = null;
+  emit("manageStories", selectedId.value, petName.value, id);
+}
+async function openSourceUrl(url: string) {
+  if (!/^https?:\/\//i.test(url)) return;
+  try {
+    if (isTauri()) await openUrl(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+  } catch {
+    error.value = "外部链接暂时无法打开，请稍后重试。";
+  }
+}
 watch(() => props.active, active => {
   if (!active) { rangeOpen.value = false; reading.value = null; }
-  else { void loadPets(); void loadContent(1, true); }
+  else { void loadPets(); void loadContent(tab.value === "messages" ? (history.value?.page ?? 1) : 1, true, true); }
 });
 onMounted(async () => {
   void loadPets(true);
@@ -218,7 +249,7 @@ onMounted(async () => {
     if (disposed) stop(); else unlistenChanges = stop;
   } catch { /* 页面重新进入和手动刷新仍可重新读取；记忆组件会显示自动刷新提示。 */ }
 });
-onBeforeUnmount(() => { disposed = true; revision++; petsRevision++; unlistenChanges?.(); });
+onBeforeUnmount(() => { disposed = true; window.clearTimeout(keywordTimer); revision++; petsRevision++; unlistenChanges?.(); });
 </script>
 
 <template>
@@ -229,7 +260,10 @@ onBeforeUnmount(() => { disposed = true; revision++; petsRevision++; unlistenCha
     <div class="recall-toolbar">
       <nav class="recall-tabs" aria-label="回忆内容"><button v-for="item in tabs" :key="item.id" type="button" :disabled="memoryBusy" :class="{ active: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" @click="selectTab(item.id)">{{ item.label }}</button></nav>
       <div class="recall-toolbar-actions">
-        <template v-if="tab === 'messages'"><button class="recall-button recall-range" type="button" :disabled="!selectedId" aria-haspopup="dialog" :aria-expanded="rangeOpen" :title="`按日期查看：${rangeLabel}`" @click="openRange"><CalendarDays :size="16" /><span>{{ rangeLabel }}</span></button><button v-if="start || end" class="recall-button recall-ghost" type="button" @click="applyRange(true)">清除筛选</button></template>
+        <template v-if="tab === 'messages'">
+          <label class="recall-search-box"><Search :size="14" aria-hidden="true" /><input v-model="chatKeyword" type="text" placeholder="搜索对话内容…" aria-label="搜索对话内容" :disabled="!selectedId" @input="scheduleKeywordSearch" /><button v-if="chatKeyword" type="button" aria-label="清除搜索词" @click="clearKeyword"><X :size="13" /></button></label>
+          <button class="recall-button recall-range" type="button" :disabled="!selectedId" aria-haspopup="dialog" :aria-expanded="rangeOpen" :title="`按日期查看：${rangeLabel}`" @click="openRange"><CalendarDays :size="16" /><span>{{ rangeLabel }}</span></button><button v-if="start || end" class="recall-button recall-ghost" type="button" @click="applyRange(true)">清除筛选</button>
+        </template>
         <button v-else-if="tab === 'stories'" class="recall-button" type="button" :disabled="!selectedId" @click="emit('manageStories', selectedId, petName)">管理{{ petName }}的故事</button>
         <span v-else class="recall-note">记忆由你确认，也可以随时编辑或停用</span>
         <button class="recall-button recall-refresh" type="button" aria-label="刷新记录" title="重新读取最新记录" :disabled="loading || petsLoading || memoryBusy" @click="refreshContent"><RefreshCw :size="16" /></button>
@@ -246,8 +280,8 @@ onBeforeUnmount(() => { disposed = true; revision++; petsRevision++; unlistenCha
           <template v-for="(message, index) in history.messages" :key="message.id">
             <p v-if="index === 0 || dateLabel(message.time) !== dateLabel(history.messages[index - 1].time)" class="recall-day">{{ dateLabel(message.time) }}</p>
             <article class="recall-message" :class="message.role === 'owner' ? 'owner' : 'pet'" :data-message-id="message.id">
-              <span class="recall-avatar" :title="message.role === 'owner' ? '我' : petName"><span v-if="message.role === 'owner'">我</span><MessageCircle v-else :size="16" /></span>
-              <div class="recall-message-body"><div class="recall-message-author"><span>{{ message.role === 'owner' ? '我' : petName }}</span><time :datetime="message.time">{{ dateLabel(message.time, true) }}</time></div><div class="recall-bubble"><p>{{ message.content }}</p><div v-if="message.sources.length" class="recall-sources"><a v-for="source in message.sources" :key="source.url" :href="/^https?:\/\//i.test(source.url) ? source.url : undefined" target="_blank" rel="noopener noreferrer">{{ source.label }}</a></div></div></div>
+              <span class="recall-avatar" :title="message.role === 'owner' ? '我' : petName"><span v-if="message.role === 'owner'">我</span><PetBrandAvatar v-else :pet="selectedArchivePet" /></span>
+              <div class="recall-message-body"><div class="recall-message-author"><span>{{ message.role === 'owner' ? '我' : petName }}</span><time :datetime="message.time">{{ dateLabel(message.time, true) }}</time></div><div class="recall-bubble"><p>{{ message.content }}</p><div v-if="message.sources.length" class="recall-sources"><button v-for="source in message.sources" :key="source.url" type="button" class="recall-source-link" :title="source.url" @click="openSourceUrl(source.url)"><ExternalLink :size="12" aria-hidden="true" /><span>{{ source.label }}</span></button></div></div></div>
             </article>
           </template>
         </div>
@@ -261,12 +295,12 @@ onBeforeUnmount(() => { disposed = true; revision++; petsRevision++; unlistenCha
     <footer v-if="tab === 'messages'" class="recall-pagination"><span aria-live="polite">{{ history ? '第 ' + history.page + ' / ' + history.total_pages + ' 页 · 共 ' + history.total_messages + ' 条消息' : '对话记录' }}</span><div><button class="recall-button" type="button" :disabled="loading || !history || history.page <= 1" @click="loadContent((history?.page ?? 1) - 1)"><ChevronLeft :size="15" />上一页</button><button class="recall-button" type="button" :disabled="loading || !history || history.page >= history.total_pages" @click="loadContent((history?.page ?? 1) + 1)">下一页<ChevronRight :size="15" /></button></div></footer>
     <ModalDialog v-if="rangeOpen && active" class="recall-range-modal" title="按日期查看对话" description="选择常用范围，或自定义起止日期。起止日均包含在范围内，留空表示不限。" @close="rangeOpen = false">
       <div class="recall-range-presets" role="group" aria-label="常用日期范围"><button v-for="preset in rangePresets" :key="preset.id" class="recall-button" type="button" :aria-pressed="selectedRangePreset === preset.id" @click="chooseRangePreset(preset.id)">{{ preset.label }}</button></div>
-      <div class="recall-date-fields"><label>开始日期<DateTimePicker v-model="draftStart" date-only variant="stitch" label="开始日期" /></label><label>结束日期<DateTimePicker v-model="draftEnd" date-only variant="stitch" label="结束日期" /></label></div>
+      <div class="recall-date-fields"><label>开始日期<DateTimePicker v-model="draftStart" date-only label="开始日期" /></label><label>结束日期<DateTimePicker v-model="draftEnd" date-only label="结束日期" /></label></div>
       <p class="recall-range-summary" aria-live="polite">查询范围：{{ draftRangeLabel }}</p>
       <p v-if="rangeError" class="recall-range-error" role="alert">{{ rangeError }}</p>
       <template #footer><button class="recall-button" type="button" @click="rangeOpen = false">取消</button><button class="recall-button recall-primary" type="button" @click="applyRange()">应用筛选</button></template>
     </ModalDialog>
-    <StoryReader v-if="reading && active" :story="reading" :pet-name="petName" editable @close="reading = null" @edit="reading = null; emit('manageStories', selectedId, petName)" />
+    <StoryReader v-if="reading && active" :story="reading" :pet-name="petName" editable @close="reading = null" @edit="editReadingStory" />
     <ConfirmDialog v-if="pendingMemoryNavigation && active" title="放弃未保存的记忆修改？" description="切换后，尚未保存的候选选择或文字修改不会保留。已保存的记忆不受影响。" confirm-label="放弃并切换" @cancel="pendingMemoryNavigation = null" @confirm="continueMemoryNavigation" />
   </section>
 </template>
