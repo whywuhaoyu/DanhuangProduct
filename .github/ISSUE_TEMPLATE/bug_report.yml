@@ -1,0 +1,60 @@
+name: 问题反馈 (Bug Report)
+description: 反馈桌宠互动、AI 对话、宠灵工坊、提醒、手记、多屏缩放或数据安全中的异常
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈！请尽量提供准确的复现步骤。上传截图或日志前请先遮挡个人照片、聊天内容和 API Key。
+  - type: input
+    id: version
+    attributes:
+      label: 蛋黄桌宠版本
+      placeholder: 例如 v0.1.5（安装版 / 便携版 / 源码运行）
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: 问题所属模块
+      options:
+        - 桌面透明桌宠 / 拖拽 / 巡游 / 气泡 / 右键菜单
+        - 宠灵工坊（AI 制作 / 本机 ComfyUI / 云端生图 / 手动导入）
+        - 聊天对话与 AI 记忆
+        - 今天与日程提醒 / 独立提醒窗
+        - 回忆与故事手记
+        - 伙伴管理 / 角色人设 / 便携分享包
+        - 外观主题 / 布局 / 设置中心
+        - 数据备份与安全 / 安装升级
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows 版本与屏幕 DPI 环境
+      placeholder: 例如 Windows 11 24H2，双屏 150% + 100% 缩放
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开……
+        2. 点击或操作……
+        3. 观察到……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望表现与实际表现
+      placeholder: 简要说明本来应该发生什么，实际发生了什么
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图或补充说明（可选）
+      placeholder: 可粘贴已脱敏截图或关键报错提示

@@ -1,0 +1,39 @@
+name: 功能建议 (Feature Request)
+description: 提出新功能、桌宠陪伴体验优化或宠灵工坊改进想法
+title: "[建议]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: 建议所属模块
+      options:
+        - 桌面陪伴与互动体验
+        - 宠灵工坊与动作素材
+        - AI 对话与记忆管理
+        - 日程提醒与待办
+        - 故事手记与回忆
+        - 外观主题与交互细节
+        - 工程化与开源文档
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      placeholder: 描述你在什么日常场景下遇到了不便或卡点
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式
+      placeholder: 你希望这个功能长什么样、如何操作最顺手？
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 参考或补充（可选）
+      placeholder: 如有线框草图、工作流示例或补充说明可附在这里

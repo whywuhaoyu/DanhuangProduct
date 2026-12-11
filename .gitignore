@@ -7,6 +7,19 @@ qa/
 docs/product/current-audit/
 docs/product/当前审计/
 
+# Local AI/automation debug artifacts and machine-only Cargo config
+.qoder/
+.playwright-cli/
+.cargo/config.toml
+src-tauri-vue/test-*.mjs
+
+# Stitch design drafts and branding explorations (archived outside public repo)
+docs/产品文档/**/Stitch原稿/
+docs/产品文档/**/Stitch输入/
+docs/产品文档/**/*.html
+docs/产品文档/**/*.png
+assets/branding/历史应用资源*/
+
 # Runtime and private data
 *.log
 *.lock
@@ -54,7 +67,8 @@ target/
 bin/
 obj/
 
-# Windows and IDE noise
+# OS and IDE noise
 .vs/
+.DS_Store
 Thumbs.db
 Desktop.ini

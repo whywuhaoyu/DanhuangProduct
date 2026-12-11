@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 更新记录与版本历史
+    url: https://github.com/whywuhaoyu/DanhuangProduct/blob/main/CHANGELOG.md
+    about: 查看各版本的新增功能、修复项与已知边界
+  - name: 参与贡献与本地构建
+    url: https://github.com/whywuhaoyu/DanhuangProduct/blob/main/CONTRIBUTING.md
+    about: 了解开发环境、测试自检与提交规范
+  - name: 安全与隐私策略
+    url: https://github.com/whywuhaoyu/DanhuangProduct/blob/main/SECURITY.md
+    about: 了解本地优先隐私边界与私密漏洞报告渠道
